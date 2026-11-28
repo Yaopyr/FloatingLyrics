@@ -27,7 +27,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly NeteaseClient _netease;
     private readonly HotkeyManager _hotkeys;
     private readonly DispatcherTimer _refreshTimer;
-    private bool _previewing;
     private bool _allowClose;
     private bool _disposed;
 
@@ -80,6 +79,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
             WindowState = WindowState.Normal;
         }
 
+        PreviewButton.Content = _overlay.IsPreviewVisible ? "停止预览" : "实时预览";
         Activate();
     }
 
@@ -127,28 +127,21 @@ public sealed partial class SettingsWindow : Window, IDisposable
             return;
         }
 
-        if (_previewing)
+        if (_overlay.IsPreviewVisible)
         {
             StopPreview();
             return;
         }
 
         _overlay.ShowPreview("让歌词漂浮在屏幕之上", "实时预览");
-        _previewing = true;
         PreviewButton.Content = "停止预览";
         StatusText.Text = "正在显示预览歌词";
     }
 
     private void StopPreview()
     {
-        if (!_previewing)
-        {
-            return;
-        }
-
-        _previewing = false;
         PreviewButton.Content = "实时预览";
-        _overlay.ClearAll(animate: true);
+        _overlay.StopPreview();
         StatusText.Text = "就绪";
     }
 

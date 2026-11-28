@@ -31,6 +31,7 @@ public sealed class OverlayManager : IDisposable
     private readonly Dictionary<LyricLineWindow, PixelRect> _fading = new();
     private readonly List<DispatcherTimer> _previewTimers = new();
     private readonly DispatcherTimer _monitorRefreshTimer;
+    private VisibleLine? _previewLine;
     private bool _userVisible = true;
     private bool _fullscreenHidden;
     private bool _disposed;
@@ -81,6 +82,20 @@ public sealed class OverlayManager : IDisposable
         }
 
         StopPreviewTimers();
+
+        if (_previewLine is not null)
+        {
+            var preview = _previewLine;
+            _previewLine = null;
+            if (animate)
+            {
+                BeginFade(preview.Window, preview.Anchor, animate: true);
+            }
+            else
+            {
+                CloseWindow(preview.Window);
+            }
+        }
 
         if (!animate)
         {
@@ -137,11 +152,19 @@ public sealed class OverlayManager : IDisposable
             var monitor = FindContainingMonitor(visible.Anchor, eligible);
             Rebuild(visible, monitor, preserveAnchor: monitor is not null);
         }
+
+        if (_previewLine is not null)
+        {
+            RebuildPreview(_previewLine, eligible);
+        }
     }
 
+    /// <summary>True while a synthetic preview line is on screen.</summary>
+    public bool IsPreviewVisible => !_disposed && _previewLine is not null;
+
     /// <summary>
-    /// Shows a synthetic line without going through the scheduler. Each call
-    /// fades out the previous preview line so repeated calls stay readable.
+    /// Shows a synthetic line without going through the scheduler. An existing
+    /// preview is replaced; real lyric lines are left untouched.
     /// </summary>
     public void ShowPreview(string text, string? translation = null)
     {
@@ -150,7 +173,14 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        ClearAll(animate: true);
+        StopPreviewTimers();
+
+        var previousAnchor = _previewLine?.Anchor;
+        if (_previewLine is not null)
+        {
+            CloseWindow(_previewLine.Window);
+            _previewLine = null;
+        }
 
         var monitor = PickMonitor();
         if (monitor is null)
@@ -159,9 +189,9 @@ public sealed class OverlayManager : IDisposable
         }
 
         var line = CreatePreviewLine(text.Trim(), translation);
-        var prepared = Prepare(line, 0, monitor, anchorOverride: null);
+        var prepared = Prepare(line, 0, monitor, anchorOverride: null, reservedAnchor: previousAnchor);
         var visible = new VisibleLine(0, line, prepared.Window, prepared.Visual, prepared.Anchor, monitor.DpiScale);
-        _lines[0] = visible;
+        _previewLine = visible;
 
         prepared.Window.Show();
         prepared.Window.PlaceAt(prepared.Anchor);
@@ -179,7 +209,7 @@ public sealed class OverlayManager : IDisposable
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PreviewUnitIntervalMs) };
         timer.Tick += (_, _) =>
         {
-            if (_disposed || unitIndex >= line.Units.Count)
+            if (_disposed || !ReferenceEquals(_previewLine, visible) || unitIndex >= line.Units.Count)
             {
                 timer.Stop();
                 _previewTimers.Remove(timer);
@@ -196,6 +226,20 @@ public sealed class OverlayManager : IDisposable
         prepared.Visual.ShowTranslation();
     }
 
+    /// <summary>Closes or fades only the preview window; real lyrics are untouched.</summary>
+    public void StopPreview()
+    {
+        if (_disposed || _previewLine is null)
+        {
+            return;
+        }
+
+        StopPreviewTimers();
+        var preview = _previewLine;
+        _previewLine = null;
+        BeginFade(preview.Window, preview.Anchor, animate: true);
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -208,6 +252,12 @@ public sealed class OverlayManager : IDisposable
         _monitorRefreshTimer.Stop();
         _monitorRefreshTimer.Tick -= OnMonitorRefreshTick;
         StopPreviewTimers();
+
+        if (_previewLine is not null)
+        {
+            CloseWindow(_previewLine.Window);
+            _previewLine = null;
+        }
 
         foreach (var line in _lines.Values)
         {
@@ -329,7 +379,50 @@ public sealed class OverlayManager : IDisposable
         prepared.Visual.ShowTranslation();
     }
 
-    private PreparedLine Prepare(LyricLine line, int lineIndex, MonitorInfo monitor, PixelRect? anchorOverride)
+    private void RebuildPreview(VisibleLine preview, IReadOnlyList<MonitorInfo> eligible)
+    {
+        var containing = FindContainingMonitor(preview.Anchor, eligible);
+        var target = containing ?? PickMonitor();
+        if (target is null)
+        {
+            _previewLine = null;
+            CloseWindow(preview.Window);
+            return;
+        }
+
+        StopPreviewTimers();
+        var prepared = Prepare(
+            preview.Line,
+            0,
+            target,
+            containing is not null ? preview.Anchor : null);
+        CloseWindow(preview.Window);
+
+        var replacement = new VisibleLine(
+            0,
+            preview.Line,
+            prepared.Window,
+            prepared.Visual,
+            prepared.Anchor,
+            target.DpiScale)
+        {
+            ShownUnitCount = preview.ShownUnitCount,
+        };
+
+        _previewLine = replacement;
+        prepared.Window.Show();
+        prepared.Window.PlaceAt(prepared.Anchor);
+        ApplyVisibility(prepared.Window);
+        ShowUnitsStatically(replacement, replacement.ShownUnitCount);
+        prepared.Visual.ShowTranslation();
+    }
+
+    private PreparedLine Prepare(
+        LyricLine line,
+        int lineIndex,
+        MonitorInfo monitor,
+        PixelRect? anchorOverride,
+        PixelRect? reservedAnchor = null)
     {
         var config = _config.Current;
         var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
@@ -361,8 +454,8 @@ public sealed class OverlayManager : IDisposable
 
         var window = new LyricLineWindow(visual, WindowPadding);
         var anchor = anchorOverride is { } preferred
-            ? FitAnchor(preferred, visual, monitor, dpiScale, config)
-            : PlaceWindow(visual, monitor, dpiScale, config);
+            ? FitAnchor(preferred, visual, monitor, dpiScale, config, reservedAnchor)
+            : PlaceWindow(visual, monitor, dpiScale, config, reservedAnchor);
 
         return new PreparedLine(window, visual, anchor);
     }
@@ -372,7 +465,8 @@ public sealed class OverlayManager : IDisposable
         LyricLineVisual visual,
         MonitorInfo monitor,
         double dpiScale,
-        AppConfig config)
+        AppConfig config,
+        PixelRect? reservedAnchor)
     {
         var width = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
         var height = (visual.ContentSize.Height + WindowPadding * 2) * dpiScale;
@@ -382,21 +476,26 @@ public sealed class OverlayManager : IDisposable
         // a fresh random placement inside the monitor instead of clipping it.
         return clamped.Width + 0.5 >= width && clamped.Height + 0.5 >= height
             ? clamped
-            : PlaceWindow(visual, monitor, dpiScale, config);
+            : PlaceWindow(visual, monitor, dpiScale, config, reservedAnchor);
     }
 
     private PixelRect PlaceWindow(
         LyricLineVisual visual,
         MonitorInfo monitor,
         double dpiScale,
-        AppConfig config)
+        AppConfig config,
+        PixelRect? reservedAnchor = null)
     {
         var width = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
         var height = (visual.ContentSize.Height + WindowPadding * 2) * dpiScale;
         var margin = Math.Max(0, config.Layout.Margin) * dpiScale;
         var gap = Math.Max(0, config.Layout.Gap) * dpiScale;
         IReadOnlyList<PixelRect> occupied = config.Layout.AvoidOverlap
-            ? _lines.Values.Select(line => line.Anchor).Concat(_fading.Values).ToList()
+            ? _lines.Values
+                .Select(line => line.Anchor)
+                .Concat(_fading.Values)
+                .Concat(reservedAnchor is { } reserved ? new[] { reserved } : Array.Empty<PixelRect>())
+                .ToList()
             : Array.Empty<PixelRect>();
 
         return PlacementEngine.Place(
