@@ -65,6 +65,10 @@ public partial class AnimationTab : UserControl
             JitterPixelsSlider.Value = animation.JitterPixels;
             JitterDegreesSlider.Value = animation.JitterDegrees;
             FadeOutSlider.Value = animation.FadeOutMs;
+            DepthSlider.Value = animation.DepthStrength * 100.0;
+            FloatAmplitudeSlider.Value = animation.FloatAmplitude;
+            FloatSpeedSlider.Value = animation.FloatSpeed;
+            ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
         }
         finally
         {
@@ -95,6 +99,10 @@ public partial class AnimationTab : UserControl
                 animation.JitterPixels = JitterPixelsSlider.Value;
                 animation.JitterDegrees = JitterDegreesSlider.Value;
                 animation.FadeOutMs = (int)Math.Round(FadeOutSlider.Value);
+                animation.DepthStrength = DepthSlider.Value / 100.0;
+                animation.FloatAmplitude = FloatAmplitudeSlider.Value;
+                animation.FloatSpeed = FloatSpeedSlider.Value;
+                animation.ShakeAmplitude = ShakeAmplitudeSlider.Value;
             });
         }
         finally
@@ -132,5 +140,9 @@ public partial class AnimationTab : UserControl
         JitterPixelsValue.Text = $"{JitterPixelsSlider.Value:0.0} px";
         JitterDegreesValue.Text = $"{JitterDegreesSlider.Value:0.0}°";
         FadeOutValue.Text = $"{FadeOutSlider.Value:0} ms";
+        DepthValue.Text = $"{DepthSlider.Value:0}%";
+        FloatAmplitudeValue.Text = $"{FloatAmplitudeSlider.Value:0.0} px";
+        FloatSpeedValue.Text = $"{FloatSpeedSlider.Value:0.00}×";
+        ShakeAmplitudeValue.Text = $"{ShakeAmplitudeSlider.Value:0.0} px";
     }
 }

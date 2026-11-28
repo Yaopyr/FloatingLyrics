@@ -1,75 +1,181 @@
 <UserControl x:Class="FloatingLyrics.App.Settings.AnimationTab"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Background="White">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,16">
+             Background="Transparent">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <StackPanel>
 
-            <TextBlock Text="效果" FontSize="14" FontWeight="SemiBold" Foreground="#39424E" Margin="0,0,0,10" />
+            <TextBlock Text="入场效果" Style="{DynamicResource SectionTitle}" />
+            <Border Style="{DynamicResource CardBorder}" Margin="0,0,0,16">
+                <StackPanel>
+                    <CheckBox x:Name="ElasticCheck" Content="弹性缩放（逐字出现时回弹）"
+                              Style="{DynamicResource DarkCheckBox}" Margin="0,0,0,10"
+                              Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                    <CheckBox x:Name="RotateCheck" Content="旋转（逐字出现时轻微摆动）"
+                              Style="{DynamicResource DarkCheckBox}" Margin="0,0,0,10"
+                              Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                    <CheckBox x:Name="FlyInCheck" Content="飞入（逐字从下方进入）"
+                              Style="{DynamicResource DarkCheckBox}" Margin="0,0,0,10"
+                              Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                    <CheckBox x:Name="ColorGlowCheck" Content="彩色光晕（随机彩色模式下发光）"
+                              Style="{DynamicResource DarkCheckBox}"
+                              Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                </StackPanel>
+            </Border>
 
-            <CheckBox x:Name="ElasticCheck" Content="弹性缩放（逐字出现时回弹）"
-                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
-            <CheckBox x:Name="RotateCheck" Content="旋转（逐字出现时轻微摆动）"
-                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
-            <CheckBox x:Name="FlyInCheck" Content="飞入（逐字从下方进入）"
-                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
-            <CheckBox x:Name="ColorGlowCheck" Content="彩色光晕（随机彩色模式下发光）"
-                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <TextBlock Text="节奏" Style="{DynamicResource SectionTitle}" />
+            <Border Style="{DynamicResource CardBorder}" Margin="0,0,0,16">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="动画速度倍率" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="SpeedSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0.3" Maximum="2"
+                                TickFrequency="0.05" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="SpeedValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
 
-            <TextBlock Text="节奏" FontSize="14" FontWeight="SemiBold" Foreground="#39424E" Margin="0,16,0,10" />
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="位置抖动" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="JitterPixelsSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="8"
+                                TickFrequency="0.5" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="JitterPixelsValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
 
-            <Grid Margin="0,0,0,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="64" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="动画速度倍率" VerticalAlignment="Center" />
-                <Slider x:Name="SpeedSlider" Grid.Column="1" Minimum="0.3" Maximum="2"
-                        TickFrequency="0.05" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
-                <TextBlock x:Name="SpeedValue" Grid.Column="2" VerticalAlignment="Center"
-                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
-            </Grid>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="旋转抖动" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="JitterDegreesSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="10"
+                                TickFrequency="0.5" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="JitterDegreesValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
 
-            <Grid Margin="0,0,0,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="64" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="位置抖动" VerticalAlignment="Center" />
-                <Slider x:Name="JitterPixelsSlider" Grid.Column="1" Minimum="0" Maximum="8"
-                        TickFrequency="0.5" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
-                <TextBlock x:Name="JitterPixelsValue" Grid.Column="2" VerticalAlignment="Center"
-                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
-            </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="旧句淡出时长" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="FadeOutSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="1000"
+                                TickFrequency="50" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="FadeOutValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+                </StackPanel>
+            </Border>
 
-            <Grid Margin="0,0,0,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="64" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="旋转抖动" VerticalAlignment="Center" />
-                <Slider x:Name="JitterDegreesSlider" Grid.Column="1" Minimum="0" Maximum="10"
-                        TickFrequency="0.5" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
-                <TextBlock x:Name="JitterDegreesValue" Grid.Column="2" VerticalAlignment="Center"
-                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
-            </Grid>
+            <TextBlock Text="2.5D 立体与漂浮" Style="{DynamicResource SectionTitle}" />
+            <Border Style="{DynamicResource CardBorder}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="立体纵深" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="DepthSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="100"
+                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="DepthValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+                    <TextBlock Text="立体纵深：让各行歌词具有不同的远近与倾斜，0 时完全平铺，调高后倾斜更明显。"
+                               Style="{DynamicResource SettingHint}"
+                               Margin="0,0,0,14" />
 
-            <Grid Margin="0,0,0,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="140" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="64" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="旧句淡出时长" VerticalAlignment="Center" />
-                <Slider x:Name="FadeOutSlider" Grid.Column="1" Minimum="0" Maximum="1000"
-                        TickFrequency="50" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                        ValueChanged="OnSliderChanged" />
-                <TextBlock x:Name="FadeOutValue" Grid.Column="2" VerticalAlignment="Center"
-                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
-            </Grid>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="漂浮幅度" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="FloatAmplitudeSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="12"
+                                TickFrequency="0.1" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="FloatAmplitudeValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="漂浮速度" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="FloatSpeedSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0.2" Maximum="2.5"
+                                TickFrequency="0.1" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="FloatSpeedValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+                    <TextBlock Text="漂浮：歌词在纵向缓慢起伏，幅度控制距离，速度控制节奏。"
+                               Style="{DynamicResource SettingHint}"
+                               Margin="0,0,0,14" />
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="抖动幅度" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="ShakeAmplitudeSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="4"
+                                TickFrequency="0.1" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="ShakeAmplitudeValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+                    <TextBlock Text="抖动：叠加随机的微小位移，营造 2.5D 空间中的浮动感。"
+                               Style="{DynamicResource SettingHint}" />
+                </StackPanel>
+            </Border>
 
         </StackPanel>
     </ScrollViewer>

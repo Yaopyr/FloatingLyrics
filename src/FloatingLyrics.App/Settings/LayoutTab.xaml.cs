@@ -104,7 +104,9 @@ public partial class LayoutTab : UserControl
             MonitorPanel.Children.Add(new TextBlock
             {
                 Text = "未检测到显示器",
-                Foreground = System.Windows.Media.Brushes.Gray,
+                Foreground = TryFindResource("BrushMuted") as System.Windows.Media.Brush
+                    ?? System.Windows.Media.Brushes.Gray,
+                FontSize = 12,
             });
             return;
         }
@@ -123,6 +125,7 @@ public partial class LayoutTab : UserControl
                 Content = label,
                 Tag = monitor.Id,
                 Margin = new Thickness(0, 0, 0, 6),
+                Style = TryFindResource("DarkCheckBox") as Style,
                 IsChecked = selected.Contains(monitor.Id, StringComparer.OrdinalIgnoreCase),
             };
             checkBox.Checked += OnMonitorChanged;
