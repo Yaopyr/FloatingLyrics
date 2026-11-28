@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
@@ -14,16 +15,17 @@ using UserControl = System.Windows.Controls.UserControl;
 namespace FloatingLyrics.App.Settings;
 
 /// <summary>
-/// System settings: fullscreen auto-hide, per-user autostart, the three global
-/// hotkeys, config directory access and a confirmed reset to defaults. Hotkey
-/// edits are validated by <see cref="HotkeyManager.TryRegister"/> before they
-/// are written to the configuration; a rejected combination restores both the
-/// manager and the text boxes.
+/// System settings: fullscreen auto-hide, per-user autostart, the taskbar
+/// widget switch, the three global hotkeys, config directory access, a
+/// confirmed reset to defaults and an about card. Hotkey edits are validated
+/// by <see cref="HotkeyManager.TryRegister"/> before they are written to the
+/// configuration; a rejected combination restores both the manager and the
+/// text boxes.
 /// </summary>
 public partial class SystemTab : UserControl
 {
-    private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x7D, 0x32));
-    private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xB0, 0x3A, 0x2E));
+    private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(0x7B, 0xD8, 0x8F));
+    private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x94));
 
     private readonly ConfigService _config;
     private readonly HotkeyManager _hotkeys;
@@ -47,9 +49,24 @@ public partial class SystemTab : UserControl
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         InitializeComponent();
+        AboutVersionText.Text = $"版本 {GetVersion()}";
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         _loading = false;
+    }
+
+    private static string GetVersion()
+    {
+        var assembly = typeof(SystemTab).Assembly;
+        var informational = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            return informational.Split('+')[0];
+        }
+
+        return assembly.GetName().Version?.ToString(3) ?? "1.0.0";
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -82,6 +99,7 @@ public partial class SystemTab : UserControl
         {
             HideOnFullscreenCheck.IsChecked = system.HideOnFullscreen;
             AutoStartCheck.IsChecked = AutoStart.IsEnabled();
+            ShowTaskbarWidgetCheck.IsChecked = system.ShowTaskbarWidget;
             ToggleHotkeyBox.Text = system.ToggleHotkey;
             PauseHotkeyBox.Text = system.PauseHotkey;
             SettingsHotkeyBox.Text = system.SettingsHotkey;
@@ -163,6 +181,27 @@ public partial class SystemTab : UserControl
         }
 
         SetHotkeyStatus(actual ? "已开启开机自启" : "已关闭开机自启", SuccessBrush);
+        _onSaved();
+    }
+
+    private void OnShowTaskbarWidgetChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _applying)
+        {
+            return;
+        }
+
+        var show = ShowTaskbarWidgetCheck.IsChecked == true;
+        _applying = true;
+        try
+        {
+            _config.Update(config => config.System.ShowTaskbarWidget = show);
+        }
+        finally
+        {
+            _applying = false;
+        }
+
         _onSaved();
     }
 
