@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -33,6 +34,7 @@ public sealed class OverlayManager : IDisposable
     private readonly Dictionary<LyricLineWindow, PixelRect> _fading = new();
     private readonly List<DispatcherTimer> _previewTimers = new();
     private readonly DispatcherTimer _monitorRefreshTimer;
+    private readonly DispatcherTimer _idleTrimTimer;
     private VisibleLine? _previewLine;
     private string _glyphFontFamily;
     private string _glyphWeight;
@@ -60,6 +62,12 @@ public sealed class OverlayManager : IDisposable
         };
         _monitorRefreshTimer.Tick += OnMonitorRefreshTick;
         _monitors.Changed += OnMonitorsChanged;
+
+        _idleTrimTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(1200),
+        };
+        _idleTrimTimer.Tick += OnIdleTrimTick;
     }
 
     public void Handle(LyricEvent evt, LyricDocument document)
@@ -187,6 +195,7 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
+        _idleTrimTimer.Stop();
         StopPreviewTimers();
 
         var previousAnchor = _previewLine?.Anchor;
@@ -252,6 +261,44 @@ public sealed class OverlayManager : IDisposable
         var preview = _previewLine;
         _previewLine = null;
         BeginFade(preview.Window, preview.Anchor, animate: true);
+        ClearIdleGlyphCache();
+    }
+
+    /// <summary>
+    /// Releases baked glyphs when no lyric or preview line is left on screen.
+    /// Called after the preview stops and when the settings window hides, so an
+    /// idle overlay does not keep hundreds of bitmaps alive.
+    /// </summary>
+    public void ClearIdleGlyphCache()
+    {
+        if (_disposed || _lines.Count > 0 || _previewLine is not null)
+        {
+            return;
+        }
+
+        _cache.Clear();
+        AppLog.Info("Glyph cache cleared while the overlay is idle.");
+
+        // Fade-out windows still reference their bitmaps; collect once they are
+        // gone so the idle process actually returns the memory.
+        _idleTrimTimer.Stop();
+        _idleTrimTimer.Start();
+    }
+
+    private void OnIdleTrimTick(object? sender, EventArgs e)
+    {
+        _idleTrimTimer.Stop();
+        if (_disposed || _lines.Count > 0 || _previewLine is not null)
+        {
+            return;
+        }
+
+        GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
+
+        var before = Environment.WorkingSet;
+        NativeMethods.TrimWorkingSet();
+        AppLog.Info(
+            $"Idle overlay memory trim completed (working set {before / (1024 * 1024)} MB -> {Environment.WorkingSet / (1024 * 1024)} MB).");
     }
 
     public void Dispose()
@@ -265,6 +312,8 @@ public sealed class OverlayManager : IDisposable
         _monitors.Changed -= OnMonitorsChanged;
         _monitorRefreshTimer.Stop();
         _monitorRefreshTimer.Tick -= OnMonitorRefreshTick;
+        _idleTrimTimer.Stop();
+        _idleTrimTimer.Tick -= OnIdleTrimTick;
         StopPreviewTimers();
 
         if (_previewLine is not null)
@@ -294,6 +343,8 @@ public sealed class OverlayManager : IDisposable
         {
             return;
         }
+
+        _idleTrimTimer.Stop();
 
         if (_lines.Remove(lineIndex, out var existing))
         {
@@ -781,6 +832,25 @@ public sealed class OverlayManager : IDisposable
         }
 
         _previewTimers.Clear();
+    }
+
+    private static class NativeMethods
+    {
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessWorkingSetSize(
+            IntPtr process,
+            IntPtr minimumWorkingSetSize,
+            IntPtr maximumWorkingSetSize);
+
+        /// <summary>
+        /// Pages out an idle working set without releasing committed memory.
+        /// Called only when no lyric/preview window is on screen.
+        /// </summary>
+        internal static void TrimWorkingSet() =>
+            SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
     }
 
     private static LyricLine CreatePreviewLine(string text, string? translation)

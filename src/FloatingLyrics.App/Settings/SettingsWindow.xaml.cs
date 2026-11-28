@@ -168,6 +168,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
         e.Cancel = true;
         StopPreview();
+        _overlay.ClearIdleGlyphCache();
         Hide();
     }
 }

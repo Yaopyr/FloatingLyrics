@@ -17,13 +17,14 @@ public sealed class ConfigService : IDisposable
     private readonly DispatcherTimer _reloadTimer;
     private readonly FileSystemWatcher? _watcher;
     private long _suppressWatcherUntilTicks;
+    private bool _usingFallbackDefaults;
     private bool _disposed;
 
     public ConfigService(ConfigStore store)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
-        Current = LoadOrDefault();
+        Current = LoadOrDefault(out _usingFallbackDefaults);
 
         _saveTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = SaveDebounce };
         _saveTimer.Tick += OnSaveTimerTick;
@@ -55,6 +56,7 @@ public sealed class ConfigService : IDisposable
         try
         {
             Current = _store.Load();
+            _usingFallbackDefaults = false;
             RaiseChanged();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -70,6 +72,11 @@ public sealed class ConfigService : IDisposable
         _saveTimer.Stop();
         _reloadTimer.Stop();
         Volatile.Write(ref _suppressWatcherUntilTicks, DateTime.UtcNow.Add(SelfSaveSuppression).Ticks);
+
+        if (!CanOverwriteConfigurationFile())
+        {
+            return;
+        }
 
         try
         {
@@ -94,7 +101,7 @@ public sealed class ConfigService : IDisposable
         _saveTimer.Stop();
         _reloadTimer.Stop();
 
-        if (hadPendingSave)
+        if (hadPendingSave && CanOverwriteConfigurationFile())
         {
             try
             {
@@ -125,16 +132,48 @@ public sealed class ConfigService : IDisposable
         _saveTimer.Start();
     }
 
-    private AppConfig LoadOrDefault()
+    private AppConfig LoadOrDefault(out bool usedFallback)
     {
         try
         {
+            usedFallback = false;
             return _store.Load();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             AppLog.Error("Configuration load failed; using defaults.", ex);
+            usedFallback = true;
             return AppConfig.CreateDefault();
+        }
+    }
+
+    /// <summary>
+    /// Guards against overwriting a valid-but-temporarily-unreadable config with
+    /// the fallback defaults. While the startup load is still unresolved, probe
+    /// the file again; if it is readable, the current in-memory config (which
+    /// includes the user's pending change) may be saved, otherwise the write is
+    /// skipped and logged.
+    /// </summary>
+    private bool CanOverwriteConfigurationFile()
+    {
+        if (!_usingFallbackDefaults)
+        {
+            return true;
+        }
+
+        try
+        {
+            // Probe only; the in-memory config already holds pending edits.
+            _ = _store.Load();
+            _usingFallbackDefaults = false;
+            AppLog.Info("Configuration file is readable again; saving current settings.");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn(
+                $"Configuration save skipped: the startup load failed and the file is still unreadable ({ex.GetType().Name}: {ex.Message}).");
+            return false;
         }
     }
 
