@@ -31,7 +31,7 @@ public sealed partial class AcrylicMenuWindow : Window
     // The acrylic surface supplies most of the background; the tint only adds
     // enough darkness for text contrast. The near-opaque tint is reserved for
     // the fallback where no blur is available.
-    private static readonly Brush AcrylicTintBrush = CreateBrush(Color.FromArgb(0x80, 0x1A, 0x1B, 0x20));
+    private static readonly Brush AcrylicTintBrush = CreateBrush(Color.FromArgb(0x59, 0x1A, 0x1B, 0x20));
     private static readonly Brush FallbackTintBrush = CreateBrush(Color.FromArgb(0xE6, 0x1A, 0x1B, 0x20));
 
     private readonly IReadOnlyList<AppMenuItem> _items;

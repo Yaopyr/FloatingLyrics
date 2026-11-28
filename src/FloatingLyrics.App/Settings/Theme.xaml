@@ -20,7 +20,7 @@
 
     <!-- The window tint is chosen at runtime depending on whether the system
          acrylic blur could be applied. -->
-    <SolidColorBrush x:Key="BrushSurfaceAcrylic" Color="#D90F1115" />
+    <SolidColorBrush x:Key="BrushSurfaceAcrylic" Color="#590F1115" />
     <SolidColorBrush x:Key="BrushSurfaceFallback" Color="#F70F1115" />
     <SolidColorBrush x:Key="BrushPopup" Color="#F21A1E24" />
 

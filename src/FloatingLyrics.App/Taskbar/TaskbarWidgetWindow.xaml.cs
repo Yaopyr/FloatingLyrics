@@ -1,19 +1,16 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
-using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.Core.Placement;
-using Brush = System.Windows.Media.Brush;
-using Color = System.Windows.Media.Color;
 
 namespace FloatingLyrics.App.Taskbar;
 
 /// <summary>
 /// Borderless, non-activating now-playing pill hosted above the shell taskbar.
-/// It never takes focus or enters Alt+Tab, applies the same acrylic material as
-/// the shared menu, and is positioned exclusively through <see cref="PlaceAt"/>
-/// so the physical pixel rectangle from <c>TaskbarLayout</c> is authoritative.
+/// It never takes focus or enters Alt+Tab, stays fully transparent so only the
+/// cover, controls and progress line are painted, and is positioned exclusively
+/// through <see cref="PlaceAt"/> so the physical pixel rectangle from
+/// <c>TaskbarLayout</c> is authoritative.
 /// </summary>
 public partial class TaskbarWidgetWindow : Window
 {
@@ -31,9 +28,6 @@ public partial class TaskbarWidgetWindow : Window
     private const uint SwpShowWindow = 0x0040;
 
     private static readonly IntPtr HwndTopmost = new(-1);
-
-    private static readonly Brush AcrylicTintBrush = CreateBrush(Color.FromArgb(0x80, 0x1A, 0x1B, 0x20));
-    private static readonly Brush FallbackTintBrush = CreateBrush(Color.FromArgb(0xE6, 0x1A, 0x1B, 0x20));
 
     private double _progressRatio;
 
@@ -152,9 +146,6 @@ public partial class TaskbarWidgetWindow : Window
         NativeMethods.SetWindowLongPtr(handle, GwlExStyle, new IntPtr(style));
 
         HwndSource.FromHwnd(handle)?.AddHook(WndProc);
-
-        var acrylic = AcrylicBackdrop.Apply(this);
-        RootBorder.Background = acrylic ? AcrylicTintBrush : FallbackTintBrush;
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -188,13 +179,6 @@ public partial class TaskbarWidgetWindow : Window
 
     private void OnNextClick(object sender, RoutedEventArgs e) =>
         NextRequested?.Invoke(this, EventArgs.Empty);
-
-    private static Brush CreateBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 
     private static class NativeMethods
     {

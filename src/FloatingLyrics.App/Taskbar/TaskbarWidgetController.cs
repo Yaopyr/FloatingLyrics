@@ -40,9 +40,9 @@ public sealed record TaskbarWidgetState(
 /// </remarks>
 public sealed class TaskbarWidgetController : IDisposable
 {
-    private const double WidgetWidthDip = 152;
+    private const double WidgetWidthDip = 120;
     private const double MinWidgetHeightDip = 32;
-    private const double TaskbarVerticalPaddingDip = 12;
+    private const double TaskbarVerticalPaddingDip = 16;
     private const double MinVisibleRatio = 0.6;
     private const int CoverCacheCapacity = 8;
 
