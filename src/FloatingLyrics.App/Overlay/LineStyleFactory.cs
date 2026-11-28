@@ -18,7 +18,11 @@ public sealed record LineStyle(
     bool RandomColorGlow,
     IReadOnlyList<Color> Palette,
     double JitterPixels,
-    double JitterDegrees);
+    double JitterDegrees)
+{
+    /// <summary>Real DPI scale the glyphs must be baked at; 0 means "detect at render time".</summary>
+    public double DpiScale { get; init; }
+}
 
 public sealed record TranslationStyle(double Scale, double Opacity);
 
@@ -95,7 +99,10 @@ public sealed class LineStyleFactory
             randomColorGlow,
             palette,
             Math.Max(0, animation.JitterPixels),
-            Math.Max(0, animation.JitterDegrees));
+            Math.Max(0, animation.JitterDegrees))
+        {
+            DpiScale = dpiScale > 0 ? dpiScale : 1.0,
+        };
     }
 
     private static IReadOnlyList<Color> ResolvePalette(AppearanceConfig appearance) => appearance.Palette switch

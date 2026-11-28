@@ -42,7 +42,9 @@ public sealed class LyricLineVisual : Canvas
         IsHitTestVisible = false;
         Opacity = Math.Clamp(style.Opacity, 0, 1);
 
-        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var dpi = style.DpiScale > 0
+            ? style.DpiScale
+            : VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var padding = GlyphBitmapCache.ComputePadding(
             CreateGlyphStyle(style, style.BaseColor, style.FontSize, style.Weight, dpi));
 
@@ -106,6 +108,8 @@ public sealed class LyricLineVisual : Canvas
                 IsHitTestVisible = false,
             };
 
+            // A long translation must widen the line instead of being clipped.
+            contentWidth = Math.Max(contentWidth, image.Width);
             var top = contentHeight + TranslationGap;
             SetLeft(image, Math.Max(0, (contentWidth - image.Width) / 2));
             SetTop(image, top);

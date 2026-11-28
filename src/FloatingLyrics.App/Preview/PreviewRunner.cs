@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.Core.Config;
@@ -28,8 +30,11 @@ public sealed class PreviewRunner
 
     public PreviewRunner()
     {
+        // The preview deliberately exercises the translation subline; the product
+        // default (ShowTranslation = false) is unchanged.
+        _config.Lyrics.ShowTranslation = true;
         _lines = CreateSampleLines();
-        _dpiScale = GetPrimaryDpiScale();
+        _dpiScale = GetSystemDpiScale();
     }
 
     public void Start()
@@ -89,13 +94,17 @@ public sealed class PreviewRunner
         var screen = System.Windows.Forms.Screen.PrimaryScreen;
         var originX = screen?.Bounds.Left ?? 0;
         var originY = screen?.Bounds.Top ?? 0;
-        var width = visual.ContentSize.Width + WindowPadding * 2;
-        var height = visual.ContentSize.Height + WindowPadding * 2;
+        var dpiScale = VisualTreeHelper.GetDpi(window).PixelsPerDip;
+        if (dpiScale <= 0)
+        {
+            dpiScale = _dpiScale;
+        }
+
         window.PlaceAt(new PixelRect(
-            originX + dipX * _dpiScale,
-            originY + dipY * _dpiScale,
-            width * _dpiScale,
-            height * _dpiScale));
+            originX + dipX * dpiScale,
+            originY + dipY * dpiScale,
+            (visual.ContentSize.Width + WindowPadding * 2) * dpiScale,
+            (visual.ContentSize.Height + WindowPadding * 2) * dpiScale));
 
         var unitIndex = 0;
         var unitTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(UnitIntervalMs) };
@@ -115,10 +124,10 @@ public sealed class PreviewRunner
         unitTimer.Start();
     }
 
-    private static double GetPrimaryDpiScale()
+    private static double GetSystemDpiScale()
     {
-        using var graphics = System.Drawing.Graphics.FromHwnd(IntPtr.Zero);
-        return Math.Max(0.1, graphics.DpiX / 96.0);
+        var dpi = NativeMethods.GetDpiForSystem();
+        return dpi > 0 ? dpi / 96.0 : 1.0;
     }
 
     private static LyricLine[] CreateSampleLines() =>
@@ -149,5 +158,11 @@ public sealed class PreviewRunner
                 unit.SpaceBefore))
             .ToArray();
         return new LyricLine(TimeSpan.Zero, TimeSpan.FromSeconds(8), text, translation, unitList);
+    }
+
+    private static class NativeMethods
+    {
+        [DllImport("user32.dll")]
+        internal static extern uint GetDpiForSystem();
     }
 }
