@@ -23,6 +23,13 @@ public enum LyricSplitMode
     Word,
 }
 
+public enum DepthDirection
+{
+    Random,
+    LeftFarRightNear,
+    RightFarLeftNear,
+}
+
 public sealed class AppearanceConfig
 {
     public const string DefaultFontFamily = "Microsoft YaHei UI";
@@ -75,13 +82,15 @@ public sealed class AnimationConfig
 
     public int FadeOutMs { get; set; } = 350;
 
-    public double DepthStrength { get; set; } = 0.6;
+    public double DepthStrength { get; set; } = 0.8;
 
-    public double FloatAmplitude { get; set; } = 4;
+    public DepthDirection DepthDirection { get; set; } = DepthDirection.Random;
+
+    public double FloatAmplitude { get; set; } = 6;
 
     public double FloatSpeed { get; set; } = 1;
 
-    public double ShakeAmplitude { get; set; } = 1.2;
+    public double ShakeAmplitude { get; set; } = 3;
 }
 
 public sealed class LayoutConfig
@@ -172,6 +181,7 @@ public sealed class AppConfig
             JitterDegrees = Animation.JitterDegrees,
             FadeOutMs = Animation.FadeOutMs,
             DepthStrength = Animation.DepthStrength,
+            DepthDirection = Animation.DepthDirection,
             FloatAmplitude = Animation.FloatAmplitude,
             FloatSpeed = Animation.FloatSpeed,
             ShakeAmplitude = Animation.ShakeAmplitude,
@@ -239,9 +249,14 @@ public sealed class AppConfig
         animation.JitterDegrees = Math.Clamp(animation.JitterDegrees, 0, 10);
         animation.FadeOutMs = Math.Max(0, animation.FadeOutMs);
         animation.DepthStrength = Math.Clamp(animation.DepthStrength, 0, 1);
-        animation.FloatAmplitude = Math.Clamp(animation.FloatAmplitude, 0, 12);
+        if (!Enum.IsDefined(animation.DepthDirection))
+        {
+            animation.DepthDirection = DepthDirection.Random;
+        }
+
+        animation.FloatAmplitude = Math.Clamp(animation.FloatAmplitude, 0, 16);
         animation.FloatSpeed = Math.Clamp(animation.FloatSpeed, 0.2, 2.5);
-        animation.ShakeAmplitude = Math.Clamp(animation.ShakeAmplitude, 0, 4);
+        animation.ShakeAmplitude = Math.Clamp(animation.ShakeAmplitude, 0, 8);
 
         var layout = Layout;
         layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);
