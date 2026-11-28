@@ -20,6 +20,28 @@ public class UnitTimingTests
     }
 
     [Fact]
+    public void Distribute_SingleUnit_IsPlacedAtStart()
+    {
+        var drafts = new[] { new LyricUnitDraft("x", false) };
+
+        var timed = UnitTiming.Distribute(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), drafts);
+
+        var unit = Assert.Single(timed);
+        Assert.Equal(TimeSpan.FromSeconds(1), unit.AppearAt);
+    }
+
+    [Fact]
+    public void Distribute_NonPositiveDuration_PlacesUnitsAtStart()
+    {
+        var units = LyricUnitSplitter.Split("一二");
+
+        var timed = UnitTiming.Distribute(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2), units);
+
+        Assert.Equal(2, timed.Count);
+        Assert.All(timed, unit => Assert.Equal(TimeSpan.FromSeconds(2), unit.AppearAt));
+    }
+
+    [Fact]
     public void Distribute_EmptyUnits_ReturnsEmpty()
     {
         var timed = UnitTiming.Distribute(TimeSpan.Zero, TimeSpan.FromSeconds(1), Array.Empty<LyricUnitDraft>());

@@ -9,10 +9,12 @@ public sealed class LyricDocumentBuilder
     public LyricDocument Build(string? lrc, string? translationLrc, string? yrc)
     {
         var translations = LrcParser.Parse(translationLrc);
-        var yrcLines = YrcParser.TryParse(yrc);
+        var usableYrcLines = YrcParser.TryParse(yrc)?
+            .Where(line => !string.IsNullOrWhiteSpace(line.Text))
+            .ToList();
 
-        return yrcLines is { Count: > 0 }
-            ? BuildFromYrc(yrcLines, translations)
+        return usableYrcLines is { Count: > 0 }
+            ? BuildFromYrc(usableYrcLines, translations)
             : BuildFromLrc(LrcParser.Parse(lrc), translations);
     }
 
@@ -21,7 +23,6 @@ public sealed class LyricDocumentBuilder
         IReadOnlyList<TimedText> translations)
     {
         var ordered = yrcLines
-            .Where(line => !string.IsNullOrWhiteSpace(line.Text))
             .OrderBy(line => line.Start)
             .ToList();
 

@@ -29,9 +29,13 @@ public class LyricDocumentBuilderTests
     [Fact]
     public void Build_PrefersYrcUnitTimes()
     {
-        var doc = new LyricDocumentBuilder().Build(null, null, "[1000,2000](1000,300,0)你(1300,400,0)好");
+        var doc = new LyricDocumentBuilder().Build(
+            "[00:02.00]LRC text",
+            null,
+            "[1000,2000](1000,300,0)你(1300,400,0)好");
 
         var line = Assert.Single(doc.Lines);
+        Assert.Equal("你好", line.Text);
         Assert.Equal(TimeSpan.FromMilliseconds(1000), line.Start);
         Assert.Equal(TimeSpan.FromMilliseconds(3000), line.End);
         Assert.Equal(new[] { "你", "好" }, line.Units.Select(unit => unit.Text));
@@ -88,6 +92,24 @@ public class LyricDocumentBuilderTests
         var doc = new LyricDocumentBuilder().Build(null, null, "[1000,0](1000,300,0)你");
 
         Assert.Equal(TimeSpan.FromMilliseconds(2000), doc.Lines[0].End);
+    }
+
+    [Fact]
+    public void Build_WhitespaceOnlyYrc_FallsBackToLrc()
+    {
+        var doc = new LyricDocumentBuilder().Build("[00:01.00]LRC line", null, "[1000,2000]   ");
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal("LRC line", line.Text);
+    }
+
+    [Fact]
+    public void Build_DuplicateTimestamps_KeepPositiveDurations()
+    {
+        var doc = new LyricDocumentBuilder().Build("[00:01.00]A\n[00:01.00]B", null, null);
+
+        Assert.Equal(2, doc.Lines.Count);
+        Assert.All(doc.Lines, line => Assert.True(line.End > line.Start));
     }
 
     [Fact]
