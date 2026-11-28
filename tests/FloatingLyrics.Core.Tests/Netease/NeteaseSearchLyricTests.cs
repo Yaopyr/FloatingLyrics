@@ -20,8 +20,8 @@ public class NeteaseSearchLyricTests
         Assert.Equal(325, s.Duration.TotalSeconds);
 
         var request = Assert.Single(handler.Requests);
-        Assert.Equal(HttpMethod.Post, request.Method);
-        Assert.Equal("/weapi/cloudsearch/get/web", request.RequestUri!.AbsolutePath);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("/api/search/get/web", request.RequestUri!.AbsolutePath);
     }
 
     [Fact]
@@ -41,18 +41,84 @@ public class NeteaseSearchLyricTests
         Assert.Equal("晴天", s.Title);
         Assert.Equal("周杰伦", s.Artist);
         Assert.Equal(269, s.Duration.TotalSeconds);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("/api/search/get/web", request.RequestUri!.AbsolutePath);
+        Assert.Contains("s=" + Uri.EscapeDataString("晴天 周杰伦"), request.RequestUri!.Query);
+        Assert.Contains("type=1", request.RequestUri.Query);
+        Assert.Contains("limit=10", request.RequestUri.Query);
+        Assert.Contains("offset=0", request.RequestUri.Query);
+    }
+
+    [Fact]
+    public async Task Search_FallsBackToWeapiWhenPublicSearchHasNoResults()
+    {
+        var handler = new StubHandler(
+            """{"result":{"songs":[]}}""",
+            """{"result":{"songs":[{"id":4,"name":"大海","ar":[{"name":"张雨生"}],"dt":281000}]}}""");
+        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+
+        var songs = await client.SearchAsync("大海 张雨生", default);
+
+        var s = Assert.Single(songs);
+        Assert.Equal(4, s.Id);
+        Assert.Equal("张雨生", s.Artist);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(HttpMethod.Get, handler.Requests[0].Method);
+        Assert.Equal("/api/search/get/web", handler.Requests[0].RequestUri!.AbsolutePath);
+        Assert.Equal(HttpMethod.Post, handler.Requests[1].Method);
+        Assert.Equal("/weapi/cloudsearch/get/web", handler.Requests[1].RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task Search_FallsBackToWeapiWhenPublicSearchFails()
+    {
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
+        handler.Enqueue(
+            HttpStatusCode.OK,
+            """{"result":{"songs":[{"id":5,"name":"大海","ar":[{"name":"张雨生"}],"dt":281000}]}}""");
+        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+
+        var songs = await client.SearchAsync("大海 张雨生", default);
+
+        var s = Assert.Single(songs);
+        Assert.Equal(5, s.Id);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.All(handler.Requests.Take(3), request => Assert.Equal(HttpMethod.Get, request.Method));
+        Assert.Equal(HttpMethod.Post, handler.Requests[3].Method);
+        Assert.Equal("/weapi/cloudsearch/get/web", handler.Requests[3].RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task Search_EmptyQueryReturnsEmptyWithoutNetwork()
+    {
+        var handler = new StubHandler();
+        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+
+        var songs = await client.SearchAsync("   ", default);
+
+        Assert.Empty(songs);
+        Assert.Empty(handler.Requests);
     }
 
     [Fact]
     public async Task Search_ReturnsEmptyOnMalformedJson()
     {
-        var handler = new StubHandler("{\"result\":", "{\"result\":", "{\"result\":");
+        var handler = new StubHandler(
+            "{\"result\":",
+            "{\"result\":",
+            "{\"result\":",
+            "{\"result\":",
+            "{\"result\":",
+            "{\"result\":");
         using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
 
         var songs = await client.SearchAsync("起风了", default);
 
         Assert.Empty(songs);
-        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal(6, handler.Requests.Count);
     }
 
     [Fact]

@@ -12,6 +12,7 @@ public sealed class NeteaseClient : IDisposable
     private const string UnikeyPath = "/weapi/login/qrcode/unikey";
     private const string ClientLoginPath = "/weapi/login/qrcode/client/login";
     private const string CloudSearchPath = "/weapi/cloudsearch/get/web";
+    private const string PublicSearchPath = "/api/search/get/web";
     private const string LyricPath = "/api/song/lyric";
     private const string YrcEndpoint = "/api/song/lyric/v1";
     private const int MaxAttempts = 3;
@@ -161,6 +162,48 @@ public sealed class NeteaseClient : IDisposable
             return Array.Empty<SongCandidate>();
         }
 
+        // The public GET endpoint works anonymously on every machine observed so far;
+        // weapi cloudsearch is kept as a fallback for when it fails or has no results.
+        var songs = await SearchPublicAsync(query, cancellationToken).ConfigureAwait(false);
+        if (songs.Count > 0)
+        {
+            return songs;
+        }
+
+        return await SearchCloudSearchAsync(query, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<SongCandidate>> SearchPublicAsync(
+        string query,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var path = $"{PublicSearchPath}?s={Uri.EscapeDataString(query)}&type=1&limit=10&offset=0";
+            using var document = await GetApiJsonAsync(path, cancellationToken).ConfigureAwait(false);
+            if (document is null)
+            {
+                Trace.TraceWarning("Netease public search request failed after retries.");
+                return Array.Empty<SongCandidate>();
+            }
+
+            return ParseSongs(document.RootElement);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogFailure("public search", ex);
+            return Array.Empty<SongCandidate>();
+        }
+    }
+
+    private async Task<IReadOnlyList<SongCandidate>> SearchCloudSearchAsync(
+        string query,
+        CancellationToken cancellationToken)
+    {
         try
         {
             var payload = JsonSerializer.Serialize(new
@@ -175,7 +218,7 @@ public sealed class NeteaseClient : IDisposable
                 .ConfigureAwait(false);
             if (document is null)
             {
-                Trace.TraceWarning("Netease search request failed after retries.");
+                Trace.TraceWarning("Netease cloud search request failed after retries.");
                 return Array.Empty<SongCandidate>();
             }
 
@@ -187,7 +230,7 @@ public sealed class NeteaseClient : IDisposable
         }
         catch (Exception ex)
         {
-            LogFailure("search", ex);
+            LogFailure("cloud search", ex);
             return Array.Empty<SongCandidate>();
         }
     }
