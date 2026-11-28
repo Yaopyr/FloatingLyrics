@@ -79,6 +79,12 @@ public sealed class TaskbarWidgetController : IDisposable
 
     public void Start()
     {
+        if (!_dispatcher.CheckAccess())
+        {
+            Post(Start);
+            return;
+        }
+
         if (_disposed || _started)
         {
             return;
@@ -92,6 +98,12 @@ public sealed class TaskbarWidgetController : IDisposable
 
     public void SetEnabled(bool enabled)
     {
+        if (!_dispatcher.CheckAccess())
+        {
+            Post(() => SetEnabled(enabled));
+            return;
+        }
+
         if (_disposed || _enabled == enabled)
         {
             return;
@@ -103,6 +115,12 @@ public sealed class TaskbarWidgetController : IDisposable
 
     public void SetFullscreenHidden(bool hidden)
     {
+        if (!_dispatcher.CheckAccess())
+        {
+            Post(() => SetFullscreenHidden(hidden));
+            return;
+        }
+
         if (_disposed || _fullscreenHidden == hidden)
         {
             return;
@@ -114,10 +132,16 @@ public sealed class TaskbarWidgetController : IDisposable
 
     /// <summary>
     /// Re-locates the taskbar, applies hide conditions, positions the pill and
-    /// refreshes the displayed state. Runs on the UI thread.
+    /// refreshes the displayed state. Marshals to the UI thread when needed.
     /// </summary>
     public void RefreshPosition()
     {
+        if (!_dispatcher.CheckAccess())
+        {
+            Post(RefreshPosition);
+            return;
+        }
+
         if (_disposed)
         {
             return;
@@ -182,6 +206,16 @@ public sealed class TaskbarWidgetController : IDisposable
     }
 
     private void OnTimerTick(object? sender, EventArgs e) => RefreshPosition();
+
+    private void Post(Action action)
+    {
+        if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, action);
+    }
 
     private void OnSampleReceived(PlaybackSample? sample)
     {
@@ -409,15 +443,19 @@ public sealed class TaskbarWidgetController : IDisposable
             NativeMethods.SetForegroundWindow(handle);
         }
 
-        var cursor = System.Windows.Forms.Cursor.Position;
+        if (!NativeMethods.GetCursorPos(out var cursor))
+        {
+            return;
+        }
+
         var scale = GetScaleForPoint(cursor);
         window.ShowAt(cursor.X / scale, cursor.Y / scale);
     }
 
-    private static double GetScaleForPoint(System.Drawing.Point point)
+    private static double GetScaleForPoint(NativePoint point)
     {
         var monitor = NativeMethods.MonitorFromPoint(
-            new NativePoint { X = point.X, Y = point.Y },
+            point,
             NativeMethods.MonitorDefaultToNearest);
         if (monitor != IntPtr.Zero
             && NativeMethods.GetDpiForMonitor(monitor, 0, out var dpiX, out _) == 0
@@ -442,6 +480,10 @@ public sealed class TaskbarWidgetController : IDisposable
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         internal static extern IntPtr MonitorFromPoint(NativePoint point, int flags);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        internal static extern bool GetCursorPos(out NativePoint point);
 
         [System.Runtime.InteropServices.DllImport("Shcore.dll")]
         internal static extern int GetDpiForMonitor(
