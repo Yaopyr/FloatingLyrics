@@ -57,7 +57,7 @@ public static class AutoStart
 
     private static string ExecutablePath =>
         Environment.ProcessPath
-        ?? System.Reflection.Assembly.GetExecutingAssembly().Location;
+        ?? System.IO.Path.Combine(AppContext.BaseDirectory, "FloatingLyrics.exe");
 
     private static string Unquote(string value)
     {

@@ -9,6 +9,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>FloatingLyrics</AssemblyName>
     <RootNamespace>FloatingLyrics.App</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyTitle>FloatingLyrics</AssemblyTitle>
+    <Product>FloatingLyrics</Product>
+    <Company>FloatingLyrics</Company>
   </PropertyGroup>
 
   <ItemGroup>
