@@ -32,6 +32,12 @@ public sealed record TaskbarWidgetState(
 /// the interpolated progress. Playback samples arrive on a background thread
 /// and are marshalled to the UI thread before touching any WPF state.
 /// </summary>
+/// <remarks>
+/// The controller owns the <see cref="IPlaybackWatcher"/> it is given: it must
+/// be a widget-dedicated, NetEase-only watcher (never the configurable lyrics
+/// watcher). <see cref="Start"/> subscribes and starts polling, and
+/// <see cref="Dispose"/> stops and disposes it with a synchronous wait.
+/// </remarks>
 public sealed class TaskbarWidgetController : IDisposable
 {
     private const double WidgetWidthDip = 152;
@@ -43,6 +49,7 @@ public sealed class TaskbarWidgetController : IDisposable
     private readonly IPlaybackWatcher _watcher;
     private readonly IPlaybackController _playback;
     private readonly AppMenu _menu;
+    private readonly Action<string?> _openNetease;
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _timer;
     private readonly PlaybackClock _clock = new();
@@ -63,11 +70,13 @@ public sealed class TaskbarWidgetController : IDisposable
     public TaskbarWidgetController(
         IPlaybackWatcher watcher,
         IPlaybackController playback,
-        AppMenu menu)
+        AppMenu menu,
+        Action<string?> openNetease)
     {
         _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
         _playback = playback ?? throw new ArgumentNullException(nameof(playback));
         _menu = menu ?? throw new ArgumentNullException(nameof(menu));
+        _openNetease = openNetease ?? throw new ArgumentNullException(nameof(openNetease));
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
         _timer = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher)
@@ -93,6 +102,7 @@ public sealed class TaskbarWidgetController : IDisposable
         _started = true;
         _watcher.SampleReceived += OnSampleReceived;
         _timer.Start();
+        _ = StartWatcherAsync();
         RefreshPosition();
     }
 
@@ -196,6 +206,18 @@ public sealed class TaskbarWidgetController : IDisposable
         {
             _watcher.SampleReceived -= OnSampleReceived;
             _started = false;
+
+            try
+            {
+                // The widget watcher's poll loop uses ConfigureAwait(false) and
+                // marshals samples through BeginInvoke, so this bounded wait
+                // cannot deadlock the UI thread.
+                _watcher.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Taskbar widget playback watcher failed to stop.", ex);
+            }
         }
 
         _menuWindow?.Close();
@@ -203,6 +225,18 @@ public sealed class TaskbarWidgetController : IDisposable
 
         _window?.Close();
         _window = null;
+    }
+
+    private async Task StartWatcherAsync()
+    {
+        try
+        {
+            await _watcher.StartAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Taskbar widget playback watcher failed to start.", ex);
+        }
     }
 
     private void OnTimerTick(object? sender, EventArgs e) => RefreshPosition();
@@ -412,10 +446,8 @@ public sealed class TaskbarWidgetController : IDisposable
             return;
         }
 
-        if (NeteaseLauncher.TryOpen(_sample?.SourceId))
-        {
-            AppLog.Info("NetEase client opened from the taskbar widget.");
-        }
+        AppLog.Info("NetEase client open requested from the taskbar widget.");
+        _openNetease(_sample?.SourceId);
     }
 
     private void ShowMenu()

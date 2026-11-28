@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using FloatingLyrics.App.Infrastructure;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
@@ -35,7 +36,9 @@ public sealed partial class AcrylicMenuWindow : Window
 
     private readonly IReadOnlyList<AppMenuItem> _items;
     private readonly List<Row> _rows = [];
+    private readonly DispatcherTimer _outsideClickTimer;
     private int _highlighted = -1;
+    private bool _leftButtonReleasedSinceShown;
 
     public AcrylicMenuWindow(IReadOnlyList<AppMenuItem> items)
     {
@@ -44,9 +47,19 @@ public sealed partial class AcrylicMenuWindow : Window
         InitializeComponent();
         BuildRows();
 
+        // The widget cannot activate its host surface, so SetForegroundWindow
+        // may be refused and Deactivated never fires. Poll the cursor while the
+        // menu is open and close on a left click outside its bounds.
+        _outsideClickTimer = new DispatcherTimer(DispatcherPriority.Input)
+        {
+            Interval = TimeSpan.FromMilliseconds(120),
+        };
+        _outsideClickTimer.Tick += OnOutsideClickTick;
+
         SourceInitialized += OnSourceInitialized;
         Deactivated += OnDeactivated;
         PreviewKeyDown += OnPreviewKeyDown;
+        Closed += (_, _) => StopOutsideClickWatch();
     }
 
     /// <summary>
@@ -67,6 +80,11 @@ public sealed partial class AcrylicMenuWindow : Window
         UpdateLayout();
         PositionAt(screenLeft, screenTop);
         Activate();
+
+        // Ignore the click that opened the menu: require a release before a
+        // held left button can be treated as an outside click.
+        _leftButtonReleasedSinceShown = false;
+        _outsideClickTimer.Start();
     }
 
     private void BuildRows()
@@ -187,11 +205,48 @@ public sealed partial class AcrylicMenuWindow : Window
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
+        StopOutsideClickWatch();
         if (IsVisible)
         {
             Close();
         }
     }
+
+    private void OnOutsideClickTick(object? sender, EventArgs e)
+    {
+        if (!IsVisible)
+        {
+            StopOutsideClickWatch();
+            return;
+        }
+
+        if ((NativeMethods.GetAsyncKeyState(NativeMethods.VkLeftButton) & 0x8000) == 0)
+        {
+            _leftButtonReleasedSinceShown = true;
+            return;
+        }
+
+        if (!_leftButtonReleasedSinceShown)
+        {
+            return;
+        }
+
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero
+            || !NativeMethods.GetWindowRect(handle, out var bounds)
+            || !NativeMethods.GetCursorPos(out var cursor))
+        {
+            return;
+        }
+
+        if (cursor.X < bounds.Left || cursor.X >= bounds.Right
+            || cursor.Y < bounds.Top || cursor.Y >= bounds.Bottom)
+        {
+            Close();
+        }
+    }
+
+    private void StopOutsideClickWatch() => _outsideClickTimer.Stop();
 
     private void PositionAt(double leftDip, double topDip)
     {
@@ -292,6 +347,7 @@ public sealed partial class AcrylicMenuWindow : Window
     private static class NativeMethods
     {
         internal const int MonitorDefaultToNearest = 2;
+        internal const int VkLeftButton = 0x01;
         internal static readonly IntPtr HwndTopmost = new(-1);
         internal const uint SwpNoSize = 0x0001;
         internal const uint SwpNoActivate = 0x0010;
@@ -299,6 +355,17 @@ public sealed partial class AcrylicMenuWindow : Window
 
         [DllImport("user32.dll")]
         internal static extern IntPtr MonitorFromPoint(NativePoint point, int flags);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowRect")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetCursorPos(out NativePoint point);
+
+        [DllImport("user32.dll")]
+        internal static extern short GetAsyncKeyState(int virtualKey);
 
         [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
         [return: MarshalAs(UnmanagedType.Bool)]

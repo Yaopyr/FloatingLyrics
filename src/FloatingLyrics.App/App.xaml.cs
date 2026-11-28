@@ -46,6 +46,7 @@ public partial class App : System.Windows.Application
     private bool _isFullscreen;
     private bool _exitRequested;
     private bool _exiting;
+    private bool _neteaseWarningShown;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -99,11 +100,15 @@ public partial class App : System.Windows.Application
         _fullscreen.FullscreenChanged += OnFullscreenChanged;
         _fullscreen.Start();
 
-        _appMenu = new AppMenu(_config, _engine, _overlay, OpenSettings, RequestExit, NeteaseLauncher.TryOpen);
+        _appMenu = new AppMenu(_config, _engine, _overlay, OpenSettings, RequestExit, OpenNetease);
         _tray = new TrayIcon(_engine, _appMenu, OpenSettings);
         AppLog.Info("Tray icon created.");
 
-        _taskbarWidget = new TaskbarWidgetController(_watcher, _watcher, _appMenu);
+        // The widget must always mirror the NetEase session, even when the
+        // lyrics engine follows any player, so it gets a dedicated NetEase-only
+        // watcher. TaskbarWidgetController takes ownership and disposes it.
+        var widgetWatcher = new SmtcPlaybackWatcher(followAnyPlayer: false);
+        _taskbarWidget = new TaskbarWidgetController(widgetWatcher, widgetWatcher, _appMenu, OpenNetease);
         _taskbarWidget.Start();
         _taskbarWidget.SetFullscreenHidden(_fullscreen.IsFullscreen);
         _taskbarWidget.SetEnabled(_config.Current.System.ShowTaskbarWidget);
@@ -406,6 +411,42 @@ public partial class App : System.Windows.Application
         }
 
         _settingsWindow.ShowOrActivate();
+    }
+
+    /// <summary>
+    /// Shared entry point for "open NetEase" from the tray/menu and the taskbar
+    /// widget cover. The launcher enumerates processes, reads the registry and
+    /// windows, so it always runs on a worker thread, and a failure shows the
+    /// tray hint at most once per session.
+    /// </summary>
+    private void OpenNetease(string? sourceId) => _ = OpenNeteaseAsync(sourceId);
+
+    private async Task OpenNeteaseAsync(string? sourceId)
+    {
+        bool opened;
+        try
+        {
+            opened = await Task.Run(() => NeteaseLauncher.TryOpen(sourceId)).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("NetEase client open failed unexpectedly.", ex);
+            opened = false;
+        }
+
+        if (opened)
+        {
+            AppLog.Info("NetEase client opened.");
+            return;
+        }
+
+        if (_neteaseWarningShown)
+        {
+            return;
+        }
+
+        _neteaseWarningShown = true;
+        _tray?.ShowWarning("无法打开网易云音乐客户端，请手动启动");
     }
 
     private void RequestExit()

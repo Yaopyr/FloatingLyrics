@@ -28,7 +28,7 @@ public sealed class AppMenu
     private readonly OverlayManager _overlay;
     private readonly Action _openSettings;
     private readonly Action _exit;
-    private readonly Func<string?, bool> _openNetease;
+    private readonly Action<string?> _openNetease;
     private readonly Dispatcher _dispatcher;
 
     public AppMenu(
@@ -37,7 +37,7 @@ public sealed class AppMenu
         OverlayManager overlay,
         Action openSettings,
         Action exit,
-        Func<string?, bool> openNetease)
+        Action<string?> openNetease)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
@@ -89,10 +89,8 @@ public sealed class AppMenu
 
     private void OpenNetease() => Dispatch(() =>
     {
-        if (_openNetease(null))
-        {
-            AppLog.Info("NetEase client opened from menu.");
-        }
+        AppLog.Info("NetEase client open requested from menu.");
+        _openNetease(null);
     });
 
     private void OpenSettings() => Dispatch(() =>
