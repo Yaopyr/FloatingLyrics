@@ -1,0 +1,113 @@
+namespace FloatingLyrics.Core.Lyrics;
+
+public sealed class LyricDocumentBuilder
+{
+    private static readonly TimeSpan TranslationWindow = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MinLineDuration = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan LastLineDuration = TimeSpan.FromSeconds(4);
+
+    public LyricDocument Build(string? lrc, string? translationLrc, string? yrc)
+    {
+        var translations = LrcParser.Parse(translationLrc);
+        var yrcLines = YrcParser.TryParse(yrc);
+
+        return yrcLines is { Count: > 0 }
+            ? BuildFromYrc(yrcLines, translations)
+            : BuildFromLrc(LrcParser.Parse(lrc), translations);
+    }
+
+    private static LyricDocument BuildFromYrc(
+        IReadOnlyList<YrcLine> yrcLines,
+        IReadOnlyList<TimedText> translations)
+    {
+        var ordered = yrcLines
+            .Where(line => !string.IsNullOrWhiteSpace(line.Text))
+            .OrderBy(line => line.Start)
+            .ToList();
+
+        var lines = new List<LyricLine>(ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var source = ordered[i];
+            var nextStart = i + 1 < ordered.Count ? ordered[i + 1].Start : (TimeSpan?)null;
+            var end = ResolveYrcEnd(source, nextStart);
+
+            var units = source.Units.Count > 0
+                ? source.Units.Select(unit => new LyricUnit(unit.Text, unit.AppearAt, false)).ToList()
+                : DistributeUnits(source.Text, source.Start, end);
+
+            lines.Add(new LyricLine(
+                source.Start,
+                end,
+                source.Text,
+                FindTranslation(translations, source.Start),
+                units));
+        }
+
+        return new LyricDocument(lines);
+    }
+
+    private static LyricDocument BuildFromLrc(
+        IReadOnlyList<TimedText> lrcLines,
+        IReadOnlyList<TimedText> translations)
+    {
+        var ordered = lrcLines
+            .Where(line => !string.IsNullOrWhiteSpace(line.Text))
+            .OrderBy(line => line.Time)
+            .ToList();
+
+        var lines = new List<LyricLine>(ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var source = ordered[i];
+            var end = i + 1 < ordered.Count
+                ? ResolveLrcEnd(source.Time, ordered[i + 1].Time)
+                : source.Time + LastLineDuration;
+
+            lines.Add(new LyricLine(
+                source.Time,
+                end,
+                source.Text,
+                FindTranslation(translations, source.Time),
+                DistributeUnits(source.Text, source.Time, end)));
+        }
+
+        return new LyricDocument(lines);
+    }
+
+    private static TimeSpan ResolveYrcEnd(YrcLine line, TimeSpan? nextStart)
+    {
+        if (line.End > line.Start)
+        {
+            return line.End;
+        }
+
+        return nextStart is { } next && next > line.Start ? next : line.Start + MinLineDuration;
+    }
+
+    private static TimeSpan ResolveLrcEnd(TimeSpan start, TimeSpan nextStart) =>
+        nextStart > start ? nextStart : start + MinLineDuration;
+
+    private static IReadOnlyList<LyricUnit> DistributeUnits(string text, TimeSpan start, TimeSpan end) =>
+        UnitTiming.Distribute(start, end, LyricUnitSplitter.Split(text));
+
+    private static string? FindTranslation(IReadOnlyList<TimedText> translations, TimeSpan start)
+    {
+        TimedText? best = null;
+        var bestDistance = TimeSpan.MaxValue;
+
+        foreach (var translation in translations)
+        {
+            var distance = (translation.Time - start).Duration();
+            if (distance > TranslationWindow || distance >= bestDistance)
+            {
+                continue;
+            }
+
+            best = translation;
+            bestDistance = distance;
+        }
+
+        return best?.Text;
+    }
+}
