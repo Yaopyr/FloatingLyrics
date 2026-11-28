@@ -45,4 +45,20 @@ public class YrcParserTests
         Assert.Equal(TimeSpan.FromMilliseconds(1000), lines[0].End);
         Assert.Equal(TimeSpan.FromMilliseconds(5000), lines[1].End);
     }
+
+    [Fact]
+    public void TryParse_ReturnsNull_OnOversizedNumbers()
+    {
+        Assert.Null(YrcParser.TryParse("[1000000000000000000,2000](1000,300,0)你"));
+        Assert.Null(YrcParser.TryParse("[1000,2000](1000000000000000000,300,0)你"));
+        Assert.Null(YrcParser.TryParse("{\"t\":1000000000000000000,\"c\":[{\"tx\":\"a\"}]}"));
+    }
+
+    [Fact]
+    public void TryParse_ZeroLineDuration_PreservesExplicitEnd()
+    {
+        var line = Assert.Single(YrcParser.TryParse("[1000,0](1000,300,0)你")!);
+        Assert.Equal(TimeSpan.FromMilliseconds(1000), line.Start);
+        Assert.Equal(TimeSpan.FromMilliseconds(1000), line.End);
+    }
 }

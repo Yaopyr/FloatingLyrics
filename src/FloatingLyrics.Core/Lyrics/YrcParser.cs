@@ -7,6 +7,9 @@ namespace FloatingLyrics.Core.Lyrics;
 
 public static class YrcParser
 {
+    private const long MaxMilliseconds = 922_337_203_685_477L;
+    private const long LastJsonLineDurationMilliseconds = 4_000L;
+
     private static readonly Regex LineHeaderPattern = new(
         @"^\[(\d+),(\d+)\]",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -62,8 +65,14 @@ public static class YrcParser
             return null;
         }
 
-        var start = TimeSpan.FromMilliseconds(ParseMilliseconds(header.Groups[1].Value));
-        var duration = TimeSpan.FromMilliseconds(ParseMilliseconds(header.Groups[2].Value));
+        if (!TryParseMilliseconds(header.Groups[1].Value, out var startMilliseconds)
+            || !TryParseMilliseconds(header.Groups[2].Value, out var durationMilliseconds)
+            || !TryAddMilliseconds(startMilliseconds, durationMilliseconds, out var endMilliseconds))
+        {
+            return null;
+        }
+
+        var start = TimeSpan.FromMilliseconds(startMilliseconds);
         var rest = line[header.Length..];
 
         var unitMatches = UnitPattern.Matches(rest);
@@ -93,18 +102,23 @@ public static class YrcParser
                     continue;
                 }
 
-                var appearAt = TimeSpan.FromMilliseconds(ParseMilliseconds(match.Groups[1].Value));
+                if (!TryParseMilliseconds(match.Groups[1].Value, out var appearAtMilliseconds))
+                {
+                    return null;
+                }
+
+                var appearAt = TimeSpan.FromMilliseconds(appearAtMilliseconds);
                 units.Add(new YrcUnit(unitText, appearAt));
                 text.Append(unitText);
             }
         }
 
-        return new YrcLine(start, start + duration, text.ToString(), units);
+        return new YrcLine(start, TimeSpan.FromMilliseconds(endMilliseconds), text.ToString(), units);
     }
 
     private static IReadOnlyList<YrcLine>? TryParseJsonLines(string content)
     {
-        var entries = new List<(TimeSpan Start, string Text)>();
+        var entries = new List<(long Start, string Text)>();
 
         foreach (var rawLine in content.Split('\n'))
         {
@@ -118,12 +132,12 @@ public static class YrcParser
             {
                 using var document = JsonDocument.Parse(line);
                 var root = document.RootElement;
-                if (root.ValueKind != JsonValueKind.Object)
+                if (root.ValueKind != JsonValueKind.Object || !TryReadTime(root, out var startMilliseconds))
                 {
                     return null;
                 }
 
-                entries.Add((TimeSpan.FromMilliseconds(ReadTime(root)), ReadText(root)));
+                entries.Add((startMilliseconds, ReadText(root)));
             }
             catch (JsonException)
             {
@@ -135,20 +149,35 @@ public static class YrcParser
         for (var i = 0; i < entries.Count; i++)
         {
             var start = entries[i].Start;
-            var end = i + 1 < entries.Count ? entries[i + 1].Start : start + TimeSpan.FromSeconds(4);
-            lines.Add(new YrcLine(start, end, entries[i].Text, Array.Empty<YrcUnit>()));
+            long end;
+            if (i + 1 < entries.Count)
+            {
+                end = entries[i + 1].Start;
+            }
+            else if (!TryAddMilliseconds(start, LastJsonLineDurationMilliseconds, out end))
+            {
+                return null;
+            }
+
+            lines.Add(new YrcLine(
+                TimeSpan.FromMilliseconds(start),
+                TimeSpan.FromMilliseconds(end),
+                entries[i].Text,
+                Array.Empty<YrcUnit>()));
         }
 
         return lines;
     }
 
-    private static long ReadTime(JsonElement root)
+    private static bool TryReadTime(JsonElement root, out long milliseconds)
     {
-        return root.TryGetProperty("t", out var time)
-               && time.ValueKind == JsonValueKind.Number
-               && time.TryGetInt64(out var value)
-            ? value
-            : 0L;
+        if (!root.TryGetProperty("t", out var time) || time.ValueKind != JsonValueKind.Number)
+        {
+            milliseconds = 0L;
+            return true;
+        }
+
+        return time.TryGetInt64(out milliseconds) && milliseconds >= 0 && milliseconds <= MaxMilliseconds;
     }
 
     private static string ReadText(JsonElement root)
@@ -172,6 +201,13 @@ public static class YrcParser
         return builder.ToString();
     }
 
-    private static long ParseMilliseconds(string value) =>
-        long.Parse(value, CultureInfo.InvariantCulture);
+    private static bool TryParseMilliseconds(string value, out long milliseconds) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out milliseconds)
+        && milliseconds <= MaxMilliseconds;
+
+    private static bool TryAddMilliseconds(long left, long right, out long result)
+    {
+        result = left + right;
+        return result <= MaxMilliseconds;
+    }
 }
