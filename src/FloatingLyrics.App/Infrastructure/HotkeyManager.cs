@@ -5,6 +5,24 @@ using System.Windows.Interop;
 namespace FloatingLyrics.App.Infrastructure;
 
 /// <summary>
+/// One hotkey combination that could not be registered.
+/// </summary>
+public sealed record HotkeyFailure(string Action, string Combination, int ErrorCode, string Message);
+
+/// <summary>
+/// Outcome of applying the three configurable hotkeys. Successful actions stay
+/// registered even when another combination conflicts.
+/// </summary>
+public sealed record HotkeyRegistrationResult(
+    bool ToggleRegistered,
+    bool PauseRegistered,
+    bool SettingsRegistered,
+    IReadOnlyList<HotkeyFailure> Failures)
+{
+    public bool AllSucceeded => Failures.Count == 0;
+}
+
+/// <summary>
 /// Registers global hotkeys on a hidden <see cref="HwndSource"/> and raises
 /// events when they fire. Parsed combinations use the "Ctrl+Alt+L" form.
 /// </summary>
@@ -22,7 +40,7 @@ public sealed class HotkeyManager : IDisposable
 
     private readonly HwndSource _source;
     private readonly IntPtr _hwnd;
-    private readonly List<int> _registered = [];
+    private readonly HashSet<int> _registered = [];
     private bool _disposed;
 
     public HotkeyManager()
@@ -49,57 +67,65 @@ public sealed class HotkeyManager : IDisposable
     public event Action? SettingsRequested;
 
     /// <summary>
-    /// Unregisters any previous combination and registers all three hotkeys.
-    /// On failure the already registered combination is rolled back and
-    /// <paramref name="error"/> explains which hotkey failed.
+    /// Unregisters the combinations registered in the previous pass and then
+    /// attempts every new combination independently. Failures are returned so
+    /// the caller can log and surface the conflicting combinations.
     /// </summary>
-    public bool TryRegister(string toggle, string pause, string settings, out string? error)
+    public HotkeyRegistrationResult TryRegister(string toggle, string pause, string settings)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var specs = new (int Id, string Spec, string Label)[]
+        var specs = new (int Id, string Spec, string Action)[]
         {
             (ToggleId, toggle, "显示/隐藏歌词"),
             (PauseId, pause, "暂停/恢复歌词"),
             (SettingsId, settings, "打开设置"),
         };
 
-        var parsed = new List<(int Id, uint Modifiers, uint VirtualKey, string Spec, string Label)>(specs.Length);
-        foreach (var (id, spec, label) in specs)
+        var failures = new List<HotkeyFailure>();
+        var parsed = new List<(int Id, uint Modifiers, uint VirtualKey, string Spec, string Action)>(specs.Length);
+        foreach (var (id, spec, action) in specs)
         {
             if (!TryParse(spec, out var modifiers, out var virtualKey, out var reason))
             {
-                error = $"{label}热键“{spec}”无效：{reason}";
-                return false;
+                failures.Add(new HotkeyFailure(action, spec, 0, $"组合无效：{reason}"));
+                continue;
             }
 
             if (parsed.Any(existing => existing.Modifiers == modifiers && existing.VirtualKey == virtualKey))
             {
-                error = $"{label}热键“{spec}”与其他热键重复。";
-                return false;
+                failures.Add(new HotkeyFailure(action, spec, 0, "与其他热键重复"));
+                continue;
             }
 
-            parsed.Add((id, modifiers, virtualKey, spec, label));
+            parsed.Add((id, modifiers, virtualKey, spec, action));
         }
 
-        // Only drop the working combination once the new one is fully valid.
+        // Only remove what this manager registered previously; the new
+        // combinations are then registered one by one.
         UnregisterAll();
 
-        foreach (var (id, modifiers, virtualKey, spec, label) in parsed)
+        foreach (var (id, modifiers, virtualKey, spec, action) in parsed)
         {
-            if (!NativeMethods.RegisterHotKey(_hwnd, id, modifiers | ModNoRepeat, virtualKey))
+            if (NativeMethods.RegisterHotKey(_hwnd, id, modifiers | ModNoRepeat, virtualKey))
             {
-                var code = Marshal.GetLastWin32Error();
-                UnregisterAll();
-                error = $"{label}热键“{spec}”注册失败（错误码 {code}），可能已被其他程序占用。";
-                return false;
+                _registered.Add(id);
+                continue;
             }
 
-            _registered.Add(id);
+            var code = Marshal.GetLastWin32Error();
+            failures.Add(new HotkeyFailure(
+                action,
+                spec,
+                code,
+                $"已被其他程序占用或无法注册（错误码 {code}）"));
         }
 
-        error = null;
-        return true;
+        return new HotkeyRegistrationResult(
+            _registered.Contains(ToggleId),
+            _registered.Contains(PauseId),
+            _registered.Contains(SettingsId),
+            failures);
     }
 
     public void Dispose()
@@ -133,6 +159,11 @@ public sealed class HotkeyManager : IDisposable
         }
 
         var id = wParam.ToInt32();
+        if (!_registered.Contains(id))
+        {
+            return IntPtr.Zero;
+        }
+
         Action? handler = id switch
         {
             ToggleId => ToggleRequested,

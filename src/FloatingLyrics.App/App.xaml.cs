@@ -30,6 +30,7 @@ public partial class App : System.Windows.Application
     private LyricEngine? _engine;
     private TrayIcon? _tray;
     private HotkeyManager? _hotkeys;
+    private (string Toggle, string Pause, string Settings)? _appliedHotkeys;
     private SingleInstance? _singleInstance;
     private bool _exitRequested;
     private bool _exiting;
@@ -178,19 +179,50 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        if (_hotkeys.TryRegister(
-                system.ToggleHotkey,
-                system.PauseHotkey,
-                system.SettingsHotkey,
-                out var error))
+        var combination = (system.ToggleHotkey, system.PauseHotkey, system.SettingsHotkey);
+        if (_appliedHotkeys == combination)
         {
-            AppLog.Info(
-                $"Global hotkeys registered: {system.ToggleHotkey}, {system.PauseHotkey}, {system.SettingsHotkey}.");
             return;
         }
 
-        AppLog.Warn($"Global hotkeys could not be registered: {error}");
-        _tray?.ShowWarning(error ?? "全局热键注册失败。");
+        _appliedHotkeys = combination;
+        var result = _hotkeys.TryRegister(
+            system.ToggleHotkey,
+            system.PauseHotkey,
+            system.SettingsHotkey);
+
+        var registered = new List<string>(3);
+        if (result.ToggleRegistered)
+        {
+            registered.Add($"显示/隐藏={system.ToggleHotkey}");
+        }
+
+        if (result.PauseRegistered)
+        {
+            registered.Add($"暂停/恢复={system.PauseHotkey}");
+        }
+
+        if (result.SettingsRegistered)
+        {
+            registered.Add($"打开设置={system.SettingsHotkey}");
+        }
+
+        if (registered.Count > 0)
+        {
+            AppLog.Info($"Global hotkeys registered: {string.Join(", ", registered)}.");
+        }
+
+        if (result.AllSucceeded)
+        {
+            return;
+        }
+
+        var details = string.Join(
+            "；",
+            result.Failures.Select(failure =>
+                $"{failure.Action}“{failure.Combination}”：{failure.Message}"));
+        AppLog.Warn($"Global hotkeys partially unavailable: {details}");
+        _tray?.ShowWarning($"部分全局热键不可用：{details}");
     }
 
     private void OnToggleHotkey()
