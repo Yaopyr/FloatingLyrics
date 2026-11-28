@@ -494,6 +494,7 @@ public sealed class OverlayManager : IDisposable
             ? _lines.Values
                 .Select(line => line.Anchor)
                 .Concat(_fading.Values)
+                .Concat(_previewLine is not null ? new[] { _previewLine.Anchor } : Array.Empty<PixelRect>())
                 .Concat(reservedAnchor is { } reserved ? new[] { reserved } : Array.Empty<PixelRect>())
                 .ToList()
             : Array.Empty<PixelRect>();
@@ -537,8 +538,16 @@ public sealed class OverlayManager : IDisposable
         if (eligible.Count == 0)
         {
             // A topology change can transiently enumerate no monitors. Keep the
-            // existing windows and retry on the next notification instead of
-            // destroying the lyrics.
+            // existing lyric windows and retry on the next notification instead
+            // of destroying them, but drop the synthetic preview.
+            if (_previewLine is not null)
+            {
+                StopPreviewTimers();
+                var preview = _previewLine;
+                _previewLine = null;
+                CloseWindow(preview.Window);
+            }
+
             return;
         }
 
@@ -551,6 +560,16 @@ public sealed class OverlayManager : IDisposable
             }
 
             Rebuild(visible, monitor, preserveAnchor: monitor is not null);
+        }
+
+        if (_previewLine is not null)
+        {
+            var preview = _previewLine;
+            var monitor = FindContainingMonitor(preview.Anchor, eligible);
+            if (monitor is null || Math.Abs(monitor.DpiScale - preview.DpiScale) >= 0.001)
+            {
+                RebuildPreview(preview, eligible);
+            }
         }
     }
 
@@ -617,6 +636,11 @@ public sealed class OverlayManager : IDisposable
         foreach (var window in _fading.Keys)
         {
             ApplyVisibility(window);
+        }
+
+        if (_previewLine is not null)
+        {
+            ApplyVisibility(_previewLine.Window);
         }
     }
 
