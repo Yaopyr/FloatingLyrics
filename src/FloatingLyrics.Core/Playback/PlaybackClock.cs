@@ -1,0 +1,101 @@
+namespace FloatingLyrics.Core.Playback;
+
+public sealed class PlaybackClock
+{
+    private static readonly TimeSpan DriftCorrectionThreshold = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan SeekThreshold = TimeSpan.FromSeconds(1.5);
+
+    private TimeSpan _duration;
+    private TimeSpan _anchorPosition;
+    private DateTimeOffset _anchorTime;
+    private bool _hasAnchor;
+    private bool _isPlaying;
+
+    public bool IsPlaying => _isPlaying;
+
+    public void TrackSong(TimeSpan duration)
+    {
+        _duration = duration > TimeSpan.Zero ? duration : TimeSpan.Zero;
+        ResetAnchor();
+    }
+
+    public bool Update(PlaybackSnapshot snapshot, DateTimeOffset now)
+    {
+        if (snapshot.Duration > TimeSpan.Zero)
+        {
+            _duration = snapshot.Duration;
+        }
+
+        var position = Clamp(snapshot.Position);
+        var predicted = GetPosition(now);
+        var deviation = (position - predicted).Duration();
+
+        // A playing-to-paused transition makes the previous extrapolation overshoot;
+        // that is expected drift, not a seek.
+        var pauseTransition = _isPlaying && !snapshot.IsPlaying;
+        var seek = _hasAnchor
+            && !pauseTransition
+            && position > TimeSpan.Zero
+            && deviation > SeekThreshold;
+
+        if (!_hasAnchor || seek || snapshot.IsPlaying != _isPlaying || deviation > DriftCorrectionThreshold)
+        {
+            _anchorPosition = position;
+            _anchorTime = now;
+            _hasAnchor = true;
+        }
+
+        _isPlaying = snapshot.IsPlaying;
+        return seek;
+    }
+
+    public TimeSpan GetPosition(DateTimeOffset now)
+    {
+        if (!_hasAnchor)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var position = _anchorPosition;
+        if (_isPlaying)
+        {
+            var elapsed = now - _anchorTime;
+            if (elapsed > TimeSpan.Zero)
+            {
+                position += elapsed;
+            }
+        }
+
+        return Clamp(position);
+    }
+
+    public void Reset()
+    {
+        _duration = TimeSpan.Zero;
+        _isPlaying = false;
+        ResetAnchor();
+    }
+
+    private void ResetAnchor()
+    {
+        _anchorPosition = TimeSpan.Zero;
+        _anchorTime = default;
+        _hasAnchor = false;
+        _isPlaying = false;
+    }
+
+    private TimeSpan Clamp(TimeSpan position)
+    {
+        if (position < TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        if (_duration > TimeSpan.Zero && position > _duration)
+        {
+            return _duration;
+        }
+
+        return position;
+    }
+}
