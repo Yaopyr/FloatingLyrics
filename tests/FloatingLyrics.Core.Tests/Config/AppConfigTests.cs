@@ -1,0 +1,180 @@
+namespace FloatingLyrics.Core.Config;
+
+public class AppConfigTests
+{
+    [Fact]
+    public void Defaults_MatchSpec()
+    {
+        var c = AppConfig.CreateDefault();
+        Assert.Equal(48, c.Appearance.FontSize);
+        Assert.Equal(3, c.Layout.MaxVisibleLines);
+        Assert.Equal(48, c.Layout.Margin);
+        Assert.Equal(24, c.Layout.Gap);
+        Assert.Equal(0.8, c.Layout.MaxWidthRatio);
+        Assert.True(c.System.HideOnFullscreen);
+        Assert.False(c.Lyrics.ShowTranslation);
+        Assert.Equal("Ctrl+Alt+L", c.System.ToggleHotkey);
+    }
+
+    [Fact]
+    public void Defaults_CoverRemainingSpecRows()
+    {
+        var c = AppConfig.CreateDefault();
+
+        Assert.Equal("Microsoft YaHei UI", c.Appearance.FontFamily);
+        Assert.Equal("SemiBold", c.Appearance.FontWeight);
+        Assert.Equal(0.95, c.Appearance.Opacity);
+        Assert.Equal(ColorMode.RandomColor, c.Appearance.ColorMode);
+        Assert.Equal(PalettePreset.Neon, c.Appearance.Palette);
+        Assert.True(c.Appearance.OutlineEnabled);
+        Assert.Equal("#000000", c.Appearance.OutlineColor);
+        Assert.Equal(1.2, c.Appearance.OutlineThickness);
+        Assert.Equal(0.6, c.Appearance.GlowStrength);
+        Assert.Equal(0.0, c.Appearance.FontSizeVariation);
+
+        Assert.True(c.Animation.Elastic);
+        Assert.True(c.Animation.Rotate);
+        Assert.True(c.Animation.FlyIn);
+        Assert.True(c.Animation.ColorGlow);
+        Assert.Equal(1.0, c.Animation.SpeedMultiplier);
+        Assert.Equal(2, c.Animation.JitterPixels);
+        Assert.Equal(3, c.Animation.JitterDegrees);
+        Assert.Equal(350, c.Animation.FadeOutMs);
+
+        Assert.True(c.Layout.AvoidOverlap);
+        Assert.Empty(c.Layout.Monitors);
+
+        Assert.Equal(0, c.Lyrics.SyncOffsetSeconds);
+        Assert.Equal(LyricSplitMode.Auto, c.Lyrics.SplitMode);
+
+        Assert.False(c.System.FollowAnyPlayer);
+        Assert.False(c.System.AutoStart);
+        Assert.Equal("Ctrl+Alt+P", c.System.PauseHotkey);
+        Assert.Equal("Ctrl+Alt+S", c.System.SettingsHotkey);
+    }
+
+    [Fact]
+    public void Normalize_ClampsOutOfRangeValues()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.FontSize = 999;
+        c.Appearance.Opacity = 0;
+        c.Layout.MaxVisibleLines = 99;
+        c.Lyrics.SyncOffsetSeconds = -99;
+        c.Animation.SpeedMultiplier = 99;
+        c.Normalize();
+        Assert.Equal(160, c.Appearance.FontSize);
+        Assert.Equal(0.2, c.Appearance.Opacity);
+        Assert.Equal(5, c.Layout.MaxVisibleLines);
+        Assert.Equal(-5, c.Lyrics.SyncOffsetSeconds);
+        Assert.Equal(2.0, c.Animation.SpeedMultiplier);
+    }
+
+    [Fact]
+    public void Normalize_ClampsLowerBoundsAndUnboundedRanges()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.FontSize = 1;
+        c.Appearance.GlowStrength = 5;
+        c.Appearance.FontSizeVariation = -1;
+        c.Appearance.OutlineThickness = -2;
+        c.Animation.SpeedMultiplier = 0;
+        c.Animation.FadeOutMs = -5;
+        c.Animation.JitterPixels = -1;
+        c.Animation.JitterDegrees = -1;
+        c.Layout.MaxVisibleLines = 0;
+        c.Layout.Margin = -10;
+        c.Layout.Gap = -10;
+        c.Layout.MaxWidthRatio = 5;
+        c.Lyrics.SyncOffsetSeconds = 99;
+
+        c.Normalize();
+
+        Assert.Equal(20, c.Appearance.FontSize);
+        Assert.Equal(1, c.Appearance.GlowStrength);
+        Assert.Equal(0, c.Appearance.FontSizeVariation);
+        Assert.Equal(0, c.Appearance.OutlineThickness);
+        Assert.Equal(0.3, c.Animation.SpeedMultiplier);
+        Assert.Equal(0, c.Animation.FadeOutMs);
+        Assert.Equal(0, c.Animation.JitterPixels);
+        Assert.Equal(0, c.Animation.JitterDegrees);
+        Assert.Equal(1, c.Layout.MaxVisibleLines);
+        Assert.Equal(0, c.Layout.Margin);
+        Assert.Equal(0, c.Layout.Gap);
+        Assert.Equal(1, c.Layout.MaxWidthRatio);
+        Assert.Equal(5, c.Lyrics.SyncOffsetSeconds);
+    }
+
+    [Fact]
+    public void Normalize_FixesEmptyFontFamily()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.FontFamily = "   ";
+        c.Appearance.FontWeight = "";
+        c.Appearance.OutlineColor = "";
+        c.Appearance.SingleColor = "";
+        c.System.ToggleHotkey = "";
+        c.System.PauseHotkey = null!;
+        c.System.SettingsHotkey = "  ";
+        c.Normalize();
+
+        Assert.Equal("Microsoft YaHei UI", c.Appearance.FontFamily);
+        Assert.Equal("SemiBold", c.Appearance.FontWeight);
+        Assert.Equal("#000000", c.Appearance.OutlineColor);
+        Assert.Equal("#FFFFFF", c.Appearance.SingleColor);
+        Assert.Equal("Ctrl+Alt+L", c.System.ToggleHotkey);
+        Assert.Equal("Ctrl+Alt+P", c.System.PauseHotkey);
+        Assert.Equal("Ctrl+Alt+S", c.System.SettingsHotkey);
+    }
+
+    [Fact]
+    public void Normalize_RepairsNullSectionsAndLists()
+    {
+        var c = new AppConfig
+        {
+            Appearance = null!,
+            Animation = null!,
+            Layout = null!,
+            Lyrics = null!,
+            System = null!,
+        };
+
+        c.Normalize();
+
+        Assert.NotNull(c.Appearance);
+        Assert.NotNull(c.Animation);
+        Assert.NotNull(c.Layout);
+        Assert.NotNull(c.Lyrics);
+        Assert.NotNull(c.System);
+        Assert.Empty(c.Layout.Monitors);
+        Assert.Empty(c.Appearance.CustomPalette);
+        Assert.Equal(48, c.Appearance.FontSize);
+    }
+
+    [Fact]
+    public void Clone_IsDeepCopy()
+    {
+        var original = AppConfig.CreateDefault();
+        original.Appearance.FontSize = 72;
+        original.Layout.Monitors.Add("DISPLAY1");
+        original.Appearance.CustomPalette.Add("#112233");
+
+        var clone = original.Clone();
+
+        Assert.NotSame(original, clone);
+        Assert.NotSame(original.Appearance, clone.Appearance);
+        Assert.NotSame(original.Animation, clone.Animation);
+        Assert.NotSame(original.Layout, clone.Layout);
+        Assert.NotSame(original.Lyrics, clone.Lyrics);
+        Assert.NotSame(original.System, clone.System);
+        Assert.Equal(72, clone.Appearance.FontSize);
+
+        clone.Appearance.FontSize = 20;
+        clone.Layout.Monitors.Add("DISPLAY2");
+        clone.Appearance.CustomPalette.Add("#445566");
+
+        Assert.Equal(72, original.Appearance.FontSize);
+        Assert.Single(original.Layout.Monitors);
+        Assert.Single(original.Appearance.CustomPalette);
+    }
+}

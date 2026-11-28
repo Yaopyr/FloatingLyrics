@@ -1,0 +1,282 @@
+namespace FloatingLyrics.Core.Config;
+
+public enum ColorMode
+{
+    SingleColor,
+    RandomColor,
+    Gradient,
+}
+
+public enum PalettePreset
+{
+    Neon,
+    Candy,
+    Cool,
+    Warm,
+    Custom,
+}
+
+public enum LyricSplitMode
+{
+    Auto,
+    Character,
+    Word,
+}
+
+public sealed class AppearanceConfig
+{
+    public const string DefaultFontFamily = "Microsoft YaHei UI";
+    public const string DefaultFontWeight = "SemiBold";
+    public const string DefaultOutlineColor = "#000000";
+    public const string DefaultSingleColor = "#FFFFFF";
+
+    public string FontFamily { get; set; } = DefaultFontFamily;
+
+    public double FontSize { get; set; } = 48;
+
+    public string FontWeight { get; set; } = DefaultFontWeight;
+
+    public double Opacity { get; set; } = 0.95;
+
+    public ColorMode ColorMode { get; set; } = ColorMode.RandomColor;
+
+    public PalettePreset Palette { get; set; } = PalettePreset.Neon;
+
+    public string SingleColor { get; set; } = DefaultSingleColor;
+
+    public List<string> CustomPalette { get; set; } = [];
+
+    public bool OutlineEnabled { get; set; } = true;
+
+    public string OutlineColor { get; set; } = DefaultOutlineColor;
+
+    public double OutlineThickness { get; set; } = 1.2;
+
+    public double GlowStrength { get; set; } = 0.6;
+
+    public double FontSizeVariation { get; set; }
+}
+
+public sealed class AnimationConfig
+{
+    public bool Elastic { get; set; } = true;
+
+    public bool Rotate { get; set; } = true;
+
+    public bool FlyIn { get; set; } = true;
+
+    public bool ColorGlow { get; set; } = true;
+
+    public double SpeedMultiplier { get; set; } = 1.0;
+
+    public double JitterPixels { get; set; } = 2;
+
+    public double JitterDegrees { get; set; } = 3;
+
+    public int FadeOutMs { get; set; } = 350;
+}
+
+public sealed class LayoutConfig
+{
+    public int MaxVisibleLines { get; set; } = 3;
+
+    public double Margin { get; set; } = 48;
+
+    public double Gap { get; set; } = 24;
+
+    public double MaxWidthRatio { get; set; } = 0.8;
+
+    public bool AvoidOverlap { get; set; } = true;
+
+    public List<string> Monitors { get; set; } = [];
+}
+
+public sealed class LyricConfig
+{
+    public bool ShowTranslation { get; set; }
+
+    public double SyncOffsetSeconds { get; set; }
+
+    public LyricSplitMode SplitMode { get; set; } = LyricSplitMode.Auto;
+}
+
+public sealed class SystemConfig
+{
+    public const string DefaultToggleHotkey = "Ctrl+Alt+L";
+    public const string DefaultPauseHotkey = "Ctrl+Alt+P";
+    public const string DefaultSettingsHotkey = "Ctrl+Alt+S";
+
+    public bool HideOnFullscreen { get; set; } = true;
+
+    public bool FollowAnyPlayer { get; set; }
+
+    public bool AutoStart { get; set; }
+
+    public string ToggleHotkey { get; set; } = DefaultToggleHotkey;
+
+    public string PauseHotkey { get; set; } = DefaultPauseHotkey;
+
+    public string SettingsHotkey { get; set; } = DefaultSettingsHotkey;
+}
+
+public sealed class AppConfig
+{
+    public AppearanceConfig Appearance { get; set; } = new();
+
+    public AnimationConfig Animation { get; set; } = new();
+
+    public LayoutConfig Layout { get; set; } = new();
+
+    public LyricConfig Lyrics { get; set; } = new();
+
+    public SystemConfig System { get; set; } = new();
+
+    public static AppConfig CreateDefault() => new();
+
+    public AppConfig Clone() => new()
+    {
+        Appearance = new AppearanceConfig
+        {
+            FontFamily = Appearance.FontFamily,
+            FontSize = Appearance.FontSize,
+            FontWeight = Appearance.FontWeight,
+            Opacity = Appearance.Opacity,
+            ColorMode = Appearance.ColorMode,
+            Palette = Appearance.Palette,
+            SingleColor = Appearance.SingleColor,
+            CustomPalette = [.. Appearance.CustomPalette],
+            OutlineEnabled = Appearance.OutlineEnabled,
+            OutlineColor = Appearance.OutlineColor,
+            OutlineThickness = Appearance.OutlineThickness,
+            GlowStrength = Appearance.GlowStrength,
+            FontSizeVariation = Appearance.FontSizeVariation,
+        },
+        Animation = new AnimationConfig
+        {
+            Elastic = Animation.Elastic,
+            Rotate = Animation.Rotate,
+            FlyIn = Animation.FlyIn,
+            ColorGlow = Animation.ColorGlow,
+            SpeedMultiplier = Animation.SpeedMultiplier,
+            JitterPixels = Animation.JitterPixels,
+            JitterDegrees = Animation.JitterDegrees,
+            FadeOutMs = Animation.FadeOutMs,
+        },
+        Layout = new LayoutConfig
+        {
+            MaxVisibleLines = Layout.MaxVisibleLines,
+            Margin = Layout.Margin,
+            Gap = Layout.Gap,
+            MaxWidthRatio = Layout.MaxWidthRatio,
+            AvoidOverlap = Layout.AvoidOverlap,
+            Monitors = [.. Layout.Monitors],
+        },
+        Lyrics = new LyricConfig
+        {
+            ShowTranslation = Lyrics.ShowTranslation,
+            SyncOffsetSeconds = Lyrics.SyncOffsetSeconds,
+            SplitMode = Lyrics.SplitMode,
+        },
+        System = new SystemConfig
+        {
+            HideOnFullscreen = System.HideOnFullscreen,
+            FollowAnyPlayer = System.FollowAnyPlayer,
+            AutoStart = System.AutoStart,
+            ToggleHotkey = System.ToggleHotkey,
+            PauseHotkey = System.PauseHotkey,
+            SettingsHotkey = System.SettingsHotkey,
+        },
+    };
+
+    public void Normalize()
+    {
+        Appearance ??= new AppearanceConfig();
+        Animation ??= new AnimationConfig();
+        Layout ??= new LayoutConfig();
+        Lyrics ??= new LyricConfig();
+        System ??= new SystemConfig();
+
+        var appearance = Appearance;
+        appearance.FontFamily = NormalizeText(appearance.FontFamily, AppearanceConfig.DefaultFontFamily);
+        appearance.FontSize = Math.Clamp(appearance.FontSize, 20, 160);
+        appearance.FontWeight = NormalizeText(appearance.FontWeight, AppearanceConfig.DefaultFontWeight);
+        appearance.Opacity = Math.Clamp(appearance.Opacity, 0.2, 1);
+        if (!Enum.IsDefined(appearance.ColorMode))
+        {
+            appearance.ColorMode = ColorMode.RandomColor;
+        }
+
+        if (!Enum.IsDefined(appearance.Palette))
+        {
+            appearance.Palette = PalettePreset.Neon;
+        }
+
+        appearance.SingleColor = NormalizeColor(appearance.SingleColor, AppearanceConfig.DefaultSingleColor);
+        appearance.CustomPalette = NormalizeColors(appearance.CustomPalette);
+        appearance.OutlineColor = NormalizeColor(appearance.OutlineColor, AppearanceConfig.DefaultOutlineColor);
+        appearance.OutlineThickness = Math.Max(0, appearance.OutlineThickness);
+        appearance.GlowStrength = Math.Clamp(appearance.GlowStrength, 0, 1);
+        appearance.FontSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
+
+        var animation = Animation;
+        animation.SpeedMultiplier = Math.Clamp(animation.SpeedMultiplier, 0.3, 2.0);
+        animation.JitterPixels = Math.Max(0, animation.JitterPixels);
+        animation.JitterDegrees = Math.Max(0, animation.JitterDegrees);
+        animation.FadeOutMs = Math.Max(0, animation.FadeOutMs);
+
+        var layout = Layout;
+        layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);
+        layout.Margin = Math.Max(0, layout.Margin);
+        layout.Gap = Math.Max(0, layout.Gap);
+        layout.MaxWidthRatio = Math.Clamp(layout.MaxWidthRatio, 0, 1);
+        layout.Monitors = NormalizeTextList(layout.Monitors);
+
+        var lyrics = Lyrics;
+        lyrics.SyncOffsetSeconds = Math.Clamp(lyrics.SyncOffsetSeconds, -5, 5);
+        if (!Enum.IsDefined(lyrics.SplitMode))
+        {
+            lyrics.SplitMode = LyricSplitMode.Auto;
+        }
+
+        var system = System;
+        system.ToggleHotkey = NormalizeText(system.ToggleHotkey, SystemConfig.DefaultToggleHotkey);
+        system.PauseHotkey = NormalizeText(system.PauseHotkey, SystemConfig.DefaultPauseHotkey);
+        system.SettingsHotkey = NormalizeText(system.SettingsHotkey, SystemConfig.DefaultSettingsHotkey);
+    }
+
+    private static string NormalizeText(string? value, string fallback) =>
+        string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    private static string NormalizeColor(string? value, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return fallback;
+        }
+
+        var trimmed = value.Trim();
+        return IsHexColor(trimmed) ? trimmed : fallback;
+    }
+
+    private static List<string> NormalizeColors(List<string>? values) =>
+        values is null
+            ? []
+            : values
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim())
+                .Where(IsHexColor)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+    private static List<string> NormalizeTextList(List<string>? values) =>
+        values is null
+            ? []
+            : values
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+    private static bool IsHexColor(string value) =>
+        value.Length == 7 && value[0] == '#' && value.Skip(1).All(char.IsAsciiHexDigit);
+}

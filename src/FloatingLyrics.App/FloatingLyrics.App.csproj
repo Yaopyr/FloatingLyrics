@@ -11,4 +11,8 @@
     <RootNamespace>FloatingLyrics.App</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\FloatingLyrics.Core\FloatingLyrics.Core.csproj" />
+  </ItemGroup>
+
 </Project>
