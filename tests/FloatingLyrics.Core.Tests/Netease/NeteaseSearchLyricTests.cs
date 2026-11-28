@@ -12,7 +12,7 @@ public class NeteaseSearchLyricTests
               {"id":1,"name":"起风了","ar":[{"name":"买辣椒也用券"}],"dt":325000}
             ]}}
             """);
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
         var songs = await client.SearchAsync("起风了 买辣椒也用券", default);
         var s = Assert.Single(songs);
         Assert.Equal(1, s.Id);
@@ -32,7 +32,7 @@ public class NeteaseSearchLyricTests
               {"id":2,"name":"晴天","artists":[{"name":"周杰伦"}],"duration":269000}
             ]}}
             """);
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var songs = await client.SearchAsync("晴天 周杰伦", default);
 
@@ -57,7 +57,7 @@ public class NeteaseSearchLyricTests
         var handler = new StubHandler(
             """{"result":{"songs":[]}}""",
             """{"result":{"songs":[{"id":4,"name":"大海","ar":[{"name":"张雨生"}],"dt":281000}]}}""");
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var songs = await client.SearchAsync("大海 张雨生", default);
 
@@ -79,7 +79,7 @@ public class NeteaseSearchLyricTests
         handler.Enqueue(
             HttpStatusCode.OK,
             """{"result":{"songs":[{"id":5,"name":"大海","ar":[{"name":"张雨生"}],"dt":281000}]}}""");
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var songs = await client.SearchAsync("大海 张雨生", default);
 
@@ -95,7 +95,7 @@ public class NeteaseSearchLyricTests
     public async Task Search_EmptyQueryReturnsEmptyWithoutNetwork()
     {
         var handler = new StubHandler();
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var songs = await client.SearchAsync("   ", default);
 
@@ -113,7 +113,7 @@ public class NeteaseSearchLyricTests
             "{\"result\":",
             "{\"result\":",
             "{\"result\":");
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var songs = await client.SearchAsync("起风了", default);
 
@@ -125,7 +125,6 @@ public class NeteaseSearchLyricTests
     public async Task Search_ReturnsEmptyOnNetworkError()
     {
         using var client = new NeteaseClient(
-            new MemoryCredentialStore(),
             StubHandler.NetworkError(),
             TimeSpan.Zero);
 
@@ -140,7 +139,7 @@ public class NeteaseSearchLyricTests
         var handler = new StubHandler(
             """{"lrc":{"lyric":"[00:01.00]你好"},"tlyric":{"lyric":"[00:01.00]Hello"},"yrc":{"lyric":"[1000,1000](1000,200,0)你(1200,200,0)好"}}""",
             """{"code":200,"lrc":{"lyric":""},"tlyric":{"lyric":""},"yrc":{"lyric":""}}""");
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
         var payload = await client.GetLyricsAsync(1, default);
         Assert.Equal("[00:01.00]你好", payload!.Lrc);
         Assert.Equal("[00:01.00]Hello", payload.TranslationLrc);
@@ -159,7 +158,7 @@ public class NeteaseSearchLyricTests
     {
         var handler = new StubHandler();
         handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var payload = await client.GetLyricsAsync(1, default);
 
@@ -172,7 +171,7 @@ public class NeteaseSearchLyricTests
     {
         var handler = new StubHandler();
         handler.Enqueue(HttpStatusCode.TooManyRequests, "{}", count: 3);
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var payload = await client.GetLyricsAsync(1, default);
 
@@ -185,7 +184,7 @@ public class NeteaseSearchLyricTests
     {
         var handler = new StubHandler("""{"lrc":{"lyric":"[00:01.00]你好"}}""");
         handler.Enqueue(HttpStatusCode.NotFound, "{}");
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var payload = await client.GetLyricsAsync(1, default);
 
@@ -202,7 +201,7 @@ public class NeteaseSearchLyricTests
         var handler = new StubHandler(
             """{"code":200,"nolyric":true}""",
             """{"code":200,"nolyric":true}""");
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var payload = await client.GetLyricsAsync(1, default);
 
@@ -214,7 +213,7 @@ public class NeteaseSearchLyricTests
     {
         var handler = new StubHandler("""{"lrc":{"lyric":"[00:01.00]你好"}}""");
         handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
-        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var payload = await client.GetLyricsAsync(1, default);
 
@@ -228,7 +227,6 @@ public class NeteaseSearchLyricTests
     public async Task GetLyrics_ReturnsNullOnNetworkError()
     {
         using var client = new NeteaseClient(
-            new MemoryCredentialStore(),
             StubHandler.NetworkError(),
             TimeSpan.Zero);
 
@@ -248,10 +246,9 @@ public class NeteaseSearchLyricTests
                 """{"code":200,"lrc":{"lyric":""},"tlyric":{"lyric":""},"yrc":{"lyric":""}}""");
             var cache = new LyricCacheStore(directory);
             using var client = new NeteaseClient(
-                new MemoryCredentialStore(),
                 handler,
                 TimeSpan.Zero,
-                cache);
+                lyricCache: cache);
 
             var first = await client.GetLyricsAsync(1, default);
             var second = await client.GetLyricsAsync(1, default);

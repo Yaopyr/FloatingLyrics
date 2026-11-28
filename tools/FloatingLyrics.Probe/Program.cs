@@ -30,7 +30,6 @@ internal static class Program
             return args[0].ToLowerInvariant() switch
             {
                 "smtc" => await RunSmtcAsync(args, cancellation.Token),
-                "login" => await RunLoginAsync(cancellation.Token),
                 "search" => await RunSearchAsync(args, cancellation.Token),
                 "lyric" => await RunLyricAsync(args, cancellation.Token),
                 _ => PrintUnknownCommand(args[0]),
@@ -104,49 +103,6 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<int> RunLoginAsync(CancellationToken cancellationToken)
-    {
-        AppPaths.EnsureCreated();
-        var store = new DpapiCredentialStore(AppPaths.AuthFile);
-        using var client = new NeteaseClient(store);
-
-        if (client.IsLoggedIn)
-        {
-            Console.WriteLine($"已使用本地凭据登录: {AppPaths.AuthFile}");
-            return 0;
-        }
-
-        var session = await client.CreateQrLoginAsync(cancellationToken);
-        if (session is null)
-        {
-            Console.WriteLine("无法获取登录二维码（网络或接口异常）。");
-            return 1;
-        }
-
-        Console.WriteLine("请用网易云音乐 App 扫码登录：");
-        Console.WriteLine(session.QrContent);
-        Console.WriteLine("等待扫码...");
-
-        while (true)
-        {
-            var status = await client.PollQrLoginAsync(session, cancellationToken);
-            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] {status.State}: {status.Message}");
-
-            switch (status.State)
-            {
-                case QrLoginState.Confirmed:
-                    Console.WriteLine($"登录成功，凭据已保存: {AppPaths.AuthFile}");
-                    return 0;
-                case QrLoginState.Expired:
-                case QrLoginState.Failed:
-                    Console.WriteLine("登录未完成。");
-                    return 1;
-            }
-
-            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-        }
-    }
-
     private static async Task<int> RunSearchAsync(string[] args, CancellationToken cancellationToken)
     {
         var title = GetOption(args, "--title");
@@ -172,9 +128,7 @@ internal static class Program
         }
 
         var query = string.Join(' ', new[] { title, artist }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        AppPaths.EnsureCreated();
-        var store = new DpapiCredentialStore(AppPaths.AuthFile);
-        using var client = new NeteaseClient(store);
+        using var client = new NeteaseClient();
 
         Console.WriteLine($"搜索: {query}");
         var songs = await client.SearchAsync(query, cancellationToken);
@@ -208,9 +162,7 @@ internal static class Program
         }
 
         AppPaths.EnsureCreated();
-        var store = new DpapiCredentialStore(AppPaths.AuthFile);
         using var client = new NeteaseClient(
-            store,
             lyricCache: new LyricCacheStore(AppPaths.LyricsDirectory));
 
         Console.WriteLine($"拉取歌词: {songId}");
@@ -272,7 +224,6 @@ internal static class Program
     {
         Console.WriteLine("FloatingLyrics 诊断工具");
         Console.WriteLine("  smtc [--any]                                     监听 SMTC 会话 10 秒（--any 监听任意播放器）");
-        Console.WriteLine("  login                                            二维码登录网易云音乐");
         Console.WriteLine("  search --title <t> --artist <a> --duration <秒>  搜索歌曲并显示匹配结果");
         Console.WriteLine("  lyric --id <id>                                  拉取并显示歌词");
     }

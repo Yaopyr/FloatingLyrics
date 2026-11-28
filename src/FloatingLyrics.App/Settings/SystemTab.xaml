@@ -100,7 +100,7 @@
                                 Margin="10,0,0,0"
                                 Click="OnResetDefaultsClick" />
                     </StackPanel>
-                    <TextBlock Text="恢复默认会重置除登录状态以外的所有设置，操作前会再次确认。"
+                    <TextBlock Text="恢复默认会重置所有设置，操作前会再次确认。"
                                Foreground="#7A8593"
                                FontSize="12"
                                TextWrapping="Wrap"

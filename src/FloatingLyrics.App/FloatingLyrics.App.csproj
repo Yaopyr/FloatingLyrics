@@ -19,8 +19,4 @@
     <ProjectReference Include="..\FloatingLyrics.Core\FloatingLyrics.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="QRCoder" Version="1.6.0" />
-  </ItemGroup>
-
 </Project>

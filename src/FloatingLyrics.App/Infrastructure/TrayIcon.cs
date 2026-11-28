@@ -47,8 +47,6 @@ public sealed class TrayIcon : IDisposable
         _menu.Items.Add(CreateItem("歌词偏移 -0.5s", () => NudgeOffset(-0.5)));
         _menu.Items.Add(CreateItem("歌词偏移 +0.5s", () => NudgeOffset(0.5)));
         _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(CreateItem("重新登录", OpenSettings));
-        _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(CreateItem("退出", Exit));
 
         _notifyIcon = new NotifyIcon

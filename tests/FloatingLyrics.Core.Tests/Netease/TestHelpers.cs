@@ -76,39 +76,3 @@ internal sealed class StubHandler : HttpMessageHandler
         base.Dispose(disposing);
     }
 }
-
-internal sealed class MemoryCredentialStore : ICredentialStore
-{
-    private Dictionary<string, string>? _cookies;
-
-    public int SaveCount { get; private set; }
-
-    public int ClearCount { get; private set; }
-
-    public IReadOnlyDictionary<string, string>? Load() =>
-        _cookies is null ? null : new Dictionary<string, string>(_cookies);
-
-    public void Save(IReadOnlyDictionary<string, string> cookies)
-    {
-        _cookies = new Dictionary<string, string>(cookies);
-        SaveCount++;
-    }
-
-    public void Clear()
-    {
-        _cookies = null;
-        ClearCount++;
-    }
-}
-
-internal sealed class ThrowingCredentialStore : ICredentialStore
-{
-    public IReadOnlyDictionary<string, string>? Load() => null;
-
-    public void Save(IReadOnlyDictionary<string, string> cookies) =>
-        throw new IOException("Simulated credential persistence failure.");
-
-    public void Clear()
-    {
-    }
-}

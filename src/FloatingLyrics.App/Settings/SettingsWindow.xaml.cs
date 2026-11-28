@@ -4,7 +4,6 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
-using FloatingLyrics.Core.Netease;
 
 namespace FloatingLyrics.App.Settings;
 
@@ -21,10 +20,9 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly OverlayManager _overlay;
     private readonly MonitorService _monitors;
     private readonly LyricEngine _engine;
-    private readonly NeteaseClient _netease;
     private readonly HotkeyManager _hotkeys;
     private readonly FullscreenService _fullscreen;
-    private readonly AccountTab _accountTab;
+    private readonly PlaybackTab _playbackTab;
     private bool _allowClose;
     private bool _disposed;
 
@@ -33,7 +31,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
         OverlayManager overlay,
         MonitorService monitors,
         LyricEngine engine,
-        NeteaseClient netease,
         HotkeyManager hotkeys,
         FullscreenService fullscreen)
     {
@@ -41,15 +38,14 @@ public sealed partial class SettingsWindow : Window, IDisposable
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
-        _netease = netease ?? throw new ArgumentNullException(nameof(netease));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
         _fullscreen = fullscreen ?? throw new ArgumentNullException(nameof(fullscreen));
 
         InitializeComponent();
 
         ConfigPathText.Text = $"配置文件：{AppPaths.ConfigFile}";
-        _accountTab = new AccountTab(_config, _netease, _engine, ShowSavedStatus);
-        AccountTabItem.Content = _accountTab;
+        _playbackTab = new PlaybackTab(_config, _engine, ShowSavedStatus);
+        PlaybackTabItem.Content = _playbackTab;
         AppearanceTabItem.Content = new AppearanceTab(_config, ShowSavedStatus);
         AnimationTabItem.Content = new AnimationTab(_config, ShowSavedStatus);
         LayoutTabItem.Content = new LayoutTab(_config, _monitors, ShowSavedStatus);
@@ -88,7 +84,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
         _disposed = true;
         _allowClose = true;
-        _accountTab.Dispose();
+        _playbackTab.Dispose();
         StopPreview();
         Close();
     }

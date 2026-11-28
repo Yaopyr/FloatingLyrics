@@ -75,10 +75,9 @@ public partial class App : System.Windows.Application
         AppPaths.EnsureCreated();
         InstallTraceBridge();
         _config = new ConfigService(new ConfigStore(AppPaths.ConfigFile));
-        var credentials = new DpapiCredentialStore(AppPaths.AuthFile);
         var lyricCache = new LyricCacheStore(AppPaths.LyricsDirectory);
         var matchCache = new SongMatchCacheStore(AppPaths.SongMatchCacheFile);
-        _netease = new NeteaseClient(credentials, lyricCache: lyricCache);
+        _netease = new NeteaseClient(lyricCache: lyricCache);
         _monitors = new MonitorService();
         _cache = new GlyphBitmapCache();
         _overlay = new OverlayManager(_monitors, _cache, _config);
@@ -374,7 +373,6 @@ public partial class App : System.Windows.Application
             || _overlay is null
             || _monitors is null
             || _engine is null
-            || _netease is null
             || _hotkeys is null
             || _fullscreen is null)
         {
@@ -388,7 +386,6 @@ public partial class App : System.Windows.Application
                 _overlay,
                 _monitors,
                 _engine,
-                _netease,
                 _hotkeys,
                 _fullscreen);
             AppLog.Info("Settings window created.");

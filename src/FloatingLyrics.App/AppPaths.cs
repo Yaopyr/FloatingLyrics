@@ -10,8 +10,6 @@ public static class AppPaths
 
     public static string ConfigFile => Path.Combine(Root, "config.json");
 
-    public static string AuthFile => Path.Combine(Root, "auth.dat");
-
     public static string LyricsDirectory => Path.Combine(Root, "lyrics");
 
     public static string SongMatchCacheFile => Path.Combine(Root, "song-matches.json");

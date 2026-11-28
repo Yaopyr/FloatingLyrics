@@ -40,7 +40,7 @@
         </Border>
 
         <TabControl Grid.Row="1" Margin="16,12,16,0" Padding="4">
-            <TabItem x:Name="AccountTabItem" Header="账号与播放" />
+            <TabItem x:Name="PlaybackTabItem" Header="播放" />
 
             <TabItem x:Name="AppearanceTabItem" Header="外观" />
 
