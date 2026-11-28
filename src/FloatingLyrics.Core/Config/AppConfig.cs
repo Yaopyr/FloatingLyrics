@@ -220,8 +220,8 @@ public sealed class AppConfig
 
         var animation = Animation;
         animation.SpeedMultiplier = Math.Clamp(animation.SpeedMultiplier, 0.3, 2.0);
-        animation.JitterPixels = Math.Max(0, animation.JitterPixels);
-        animation.JitterDegrees = Math.Max(0, animation.JitterDegrees);
+        animation.JitterPixels = Math.Clamp(animation.JitterPixels, 0, 8);
+        animation.JitterDegrees = Math.Clamp(animation.JitterDegrees, 0, 10);
         animation.FadeOutMs = Math.Max(0, animation.FadeOutMs);
 
         var layout = Layout;

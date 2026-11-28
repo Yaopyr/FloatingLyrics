@@ -106,6 +106,19 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void Normalize_ClampsJitterToDocumentedUpperBounds()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.JitterPixels = 100;
+        c.Animation.JitterDegrees = 90;
+
+        c.Normalize();
+
+        Assert.Equal(8, c.Animation.JitterPixels);
+        Assert.Equal(10, c.Animation.JitterDegrees);
+    }
+
+    [Fact]
     public void Normalize_FixesEmptyFontFamily()
     {
         var c = AppConfig.CreateDefault();
