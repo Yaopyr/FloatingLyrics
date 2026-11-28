@@ -59,28 +59,83 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
     private async Task PollLoopAsync(CancellationToken cancellationToken)
     {
         GlobalSystemMediaTransportControlsSessionManager? manager = null;
+        var failing = false;
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            try
-            {
-                manager ??= await GlobalSystemMediaTransportControlsSessionManager
-                    .RequestAsync()
-                    .AsTask(cancellationToken)
-                    .ConfigureAwait(false);
+            PlaybackSample? sample = null;
+            string? failure = null;
 
-                Emit(await CaptureAsync(manager, cancellationToken).ConfigureAwait(false));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            if (manager is null)
             {
-                break;
+                try
+                {
+                    manager = await GlobalSystemMediaTransportControlsSessionManager
+                        .RequestAsync()
+                        .AsTask(cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    failure = $"session manager request failed ({Describe(ex)})";
+                }
             }
-            catch (Exception ex)
+
+            if (manager is not null && failure is null)
             {
-                // A failed request may mean the session manager is unavailable (for
-                // example after a shell restart), so ask for it again on the next tick.
-                manager = null;
-                AppLog.Warn($"SMTC poll failed: {ex.GetType().Name}: {ex.Message}");
+                IReadOnlyList<GlobalSystemMediaTransportControlsSession>? sessions = null;
+                try
+                {
+                    sessions = manager.GetSessions();
+                }
+                catch (Exception ex)
+                {
+                    // A manager whose handle is stale must be acquired again.
+                    manager = null;
+                    failure = $"session manager unavailable ({Describe(ex)})";
+                }
+
+                if (sessions is not null)
+                {
+                    try
+                    {
+                        sample = await CaptureAsync(sessions, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        // A single broken session must not discard a healthy manager;
+                        // the log line below is only written when the state changes.
+                        failure = $"sample read failed ({Describe(ex)})";
+                    }
+                }
+            }
+
+            if (failure is null)
+            {
+                if (failing)
+                {
+                    AppLog.Info("SMTC polling recovered.");
+                    failing = false;
+                }
+
+                Emit(sample);
+            }
+            else
+            {
+                if (!failing)
+                {
+                    AppLog.Warn($"SMTC poll failed: {failure}");
+                    failing = true;
+                }
+
                 Emit(null);
             }
 
@@ -96,10 +151,10 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
     }
 
     private async Task<PlaybackSample?> CaptureAsync(
-        GlobalSystemMediaTransportControlsSessionManager manager,
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions,
         CancellationToken cancellationToken)
     {
-        var session = SelectSession(manager.GetSessions());
+        var session = SelectSession(sessions);
         if (session is null)
         {
             return null;
@@ -173,4 +228,7 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
     }
 
     private static TimeSpan Clamp(TimeSpan value) => value < TimeSpan.Zero ? TimeSpan.Zero : value;
+
+    private static string Describe(Exception exception) =>
+        $"{exception.GetType().Name}: {exception.Message}";
 }
