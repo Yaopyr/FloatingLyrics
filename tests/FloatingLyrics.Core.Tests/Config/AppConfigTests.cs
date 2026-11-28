@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace FloatingLyrics.Core.Config;
 
 public class AppConfigTests
@@ -189,5 +191,64 @@ public class AppConfigTests
         Assert.Equal(72, original.Appearance.FontSize);
         Assert.Single(original.Layout.Monitors);
         Assert.Single(original.Appearance.CustomPalette);
+    }
+
+    [Fact]
+    public void Defaults_IncludeDepthAndTaskbarFields()
+    {
+        var config = AppConfig.CreateDefault();
+        Assert.Equal(0.6, config.Animation.DepthStrength);
+        Assert.Equal(4, config.Animation.FloatAmplitude);
+        Assert.Equal(1, config.Animation.FloatSpeed);
+        Assert.Equal(1.2, config.Animation.ShakeAmplitude);
+        Assert.True(config.System.ShowTaskbarWidget);
+    }
+
+    [Fact]
+    public void Normalize_ClampsDepthAndMotionFields()
+    {
+        var config = new AppConfig();
+        config.Animation.DepthStrength = 2;
+        config.Animation.FloatAmplitude = 20;
+        config.Animation.FloatSpeed = 0;
+        config.Animation.ShakeAmplitude = 9;
+
+        config.Normalize();
+
+        Assert.Equal(1, config.Animation.DepthStrength);
+        Assert.Equal(12, config.Animation.FloatAmplitude);
+        Assert.Equal(0.2, config.Animation.FloatSpeed);
+        Assert.Equal(4, config.Animation.ShakeAmplitude);
+    }
+
+    [Fact]
+    public void Clone_CopiesTaskbarAndMotionFields()
+    {
+        var config = new AppConfig();
+        config.Animation.DepthStrength = 0.3;
+        config.System.ShowTaskbarWidget = false;
+
+        var clone = config.Clone();
+
+        Assert.Equal(0.3, clone.Animation.DepthStrength);
+        Assert.False(clone.System.ShowTaskbarWidget);
+    }
+
+    [Fact]
+    public void LegacyJson_MissingMotionAndTaskbarFields_FallBackToDefaults()
+    {
+        const string json = """
+            { "animation": { "speedMultiplier": 1.5 }, "system": { "autoStart": true } }
+            """;
+        var config = JsonSerializer.Deserialize<AppConfig>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        config.Normalize();
+
+        Assert.Equal(1.5, config.Animation.SpeedMultiplier);
+        Assert.Equal(0.6, config.Animation.DepthStrength);
+        Assert.Equal(4, config.Animation.FloatAmplitude);
+        Assert.Equal(1, config.Animation.FloatSpeed);
+        Assert.Equal(1.2, config.Animation.ShakeAmplitude);
+        Assert.True(config.System.ShowTaskbarWidget);
     }
 }

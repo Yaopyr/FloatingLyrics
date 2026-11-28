@@ -74,6 +74,14 @@ public sealed class AnimationConfig
     public double JitterDegrees { get; set; } = 3;
 
     public int FadeOutMs { get; set; } = 350;
+
+    public double DepthStrength { get; set; } = 0.6;
+
+    public double FloatAmplitude { get; set; } = 4;
+
+    public double FloatSpeed { get; set; } = 1;
+
+    public double ShakeAmplitude { get; set; } = 1.2;
 }
 
 public sealed class LayoutConfig
@@ -111,6 +119,8 @@ public sealed class SystemConfig
     public bool FollowAnyPlayer { get; set; }
 
     public bool AutoStart { get; set; }
+
+    public bool ShowTaskbarWidget { get; set; } = true;
 
     public string ToggleHotkey { get; set; } = DefaultToggleHotkey;
 
@@ -161,6 +171,10 @@ public sealed class AppConfig
             JitterPixels = Animation.JitterPixels,
             JitterDegrees = Animation.JitterDegrees,
             FadeOutMs = Animation.FadeOutMs,
+            DepthStrength = Animation.DepthStrength,
+            FloatAmplitude = Animation.FloatAmplitude,
+            FloatSpeed = Animation.FloatSpeed,
+            ShakeAmplitude = Animation.ShakeAmplitude,
         },
         Layout = new LayoutConfig
         {
@@ -182,6 +196,7 @@ public sealed class AppConfig
             HideOnFullscreen = System.HideOnFullscreen,
             FollowAnyPlayer = System.FollowAnyPlayer,
             AutoStart = System.AutoStart,
+            ShowTaskbarWidget = System.ShowTaskbarWidget,
             ToggleHotkey = System.ToggleHotkey,
             PauseHotkey = System.PauseHotkey,
             SettingsHotkey = System.SettingsHotkey,
@@ -223,6 +238,10 @@ public sealed class AppConfig
         animation.JitterPixels = Math.Clamp(animation.JitterPixels, 0, 8);
         animation.JitterDegrees = Math.Clamp(animation.JitterDegrees, 0, 10);
         animation.FadeOutMs = Math.Max(0, animation.FadeOutMs);
+        animation.DepthStrength = Math.Clamp(animation.DepthStrength, 0, 1);
+        animation.FloatAmplitude = Math.Clamp(animation.FloatAmplitude, 0, 12);
+        animation.FloatSpeed = Math.Clamp(animation.FloatSpeed, 0.2, 2.5);
+        animation.ShakeAmplitude = Math.Clamp(animation.ShakeAmplitude, 0, 4);
 
         var layout = Layout;
         layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);
