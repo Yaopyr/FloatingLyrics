@@ -1,6 +1,5 @@
 using System.IO;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -26,6 +25,7 @@ namespace FloatingLyrics.App.Settings;
 public partial class AccountTab : UserControl, IDisposable
 {
     private const string DefaultQrHint = "点击“扫码登录”，使用网易云音乐 App 扫描二维码。";
+    private const int MaxExpiredAutoRefresh = 2;
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan SongRefreshInterval = TimeSpan.FromSeconds(1);
@@ -44,6 +44,7 @@ public partial class AccountTab : UserControl, IDisposable
     private CancellationTokenSource? _pollCancellation;
     private QrLoginSession? _session;
     private int _scanGeneration;
+    private int _expiredAutoRefreshCount;
     private bool _loading = true;
     private bool _applying;
     private bool _polling;
@@ -164,14 +165,35 @@ public partial class AccountTab : UserControl, IDisposable
         _scanning = true;
         ScanButton.IsEnabled = false;
         var generation = ++_scanGeneration;
-        CancelSession();
+        _expiredAutoRefreshCount = 0;
+
+        // Detach the session but keep an in-flight poll alive: cancelling it
+        // could abort a confirmation that is already on the wire and lose the
+        // login cookies. The poll's result is routed through the global login
+        // check, and a stale session result is ignored.
+        _session = null;
+        _pollTimer.Stop();
         SetLoginStatus("正在获取二维码…", MutedBrush);
 
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             var session = await _netease.CreateQrLoginAsync(linked.Token);
-            if (_disposed || generation != _scanGeneration || !IsVisible)
+            if (_disposed)
+            {
+                return;
+            }
+
+            // A confirmation may have arrived while this request was in flight
+            // (for example the user refreshed right before the phone confirmed).
+            // The login is global, so reflect it instead of showing another QR.
+            if (_netease.IsLoggedIn)
+            {
+                ApplyLoggedInState();
+                return;
+            }
+
+            if (generation != _scanGeneration || !IsVisible)
             {
                 return;
             }
@@ -228,7 +250,20 @@ public partial class AccountTab : UserControl, IDisposable
         try
         {
             var status = await _netease.PollQrLoginAsync(session, cancellation.Token);
-            if (_disposed || !ReferenceEquals(_session, session))
+            if (_disposed)
+            {
+                return;
+            }
+
+            // Login success is global: honour it even when the session was
+            // replaced by a refresh while this poll was in flight.
+            if (status.State == QrLoginState.Confirmed || _netease.IsLoggedIn)
+            {
+                ApplyLoggedInState();
+                return;
+            }
+
+            if (!ReferenceEquals(_session, session))
             {
                 return;
             }
@@ -239,24 +274,16 @@ public partial class AccountTab : UserControl, IDisposable
                     SetLoginStatus("等待扫码…", MutedBrush);
                     break;
                 case QrLoginState.Scanned:
+                    _expiredAutoRefreshCount = 0;
                     SetLoginStatus("已扫码，请在手机上确认登录", MutedBrush);
                     break;
-                case QrLoginState.Confirmed:
-                    _session = null;
-                    StopPolling();
-                    ClearQrCode();
-                    RefreshLoginControls();
-                    SetLoginStatus("已登录", SuccessBrush);
-                    QrHintText.Text = "已登录，歌词将使用账号权限获取。";
-                    break;
                 case QrLoginState.Expired:
-                    StopPolling();
-                    SetLoginStatus(status.Message ?? "二维码已过期，请重新获取", ErrorBrush);
-                    QrHintText.Text = "二维码已过期，请点击“刷新二维码”重新获取。";
+                    await HandleExpiredAsync();
                     break;
                 default:
                     _session = null;
                     StopPolling();
+                    ClearQrCode();
                     ScanButton.Content = "扫码登录";
                     SetLoginStatus(status.Message ?? "登录失败，请重试", ErrorBrush);
                     QrHintText.Text = "登录失败，请点击“扫码登录”重试。";
@@ -279,6 +306,98 @@ public partial class AccountTab : UserControl, IDisposable
         finally
         {
             _polling = false;
+        }
+    }
+
+    private void ApplyLoggedInState()
+    {
+        _expiredAutoRefreshCount = 0;
+        _scanGeneration++;
+        CancelSession();
+        ClearQrCode();
+        RefreshLoginControls();
+        SetLoginStatus("已登录", SuccessBrush);
+        QrHintText.Text = "已登录，歌词将使用账号权限获取。";
+    }
+
+    private async Task HandleExpiredAsync()
+    {
+        if (_expiredAutoRefreshCount >= MaxExpiredAutoRefresh)
+        {
+            _session = null;
+            StopPolling();
+            ClearQrCode();
+            ScanButton.Content = "扫码登录";
+            ScanButton.IsEnabled = true;
+            SetLoginStatus("二维码多次过期，请手动刷新", ErrorBrush);
+            QrHintText.Text = "二维码多次过期，请点击“扫码登录”手动刷新。";
+            return;
+        }
+
+        _expiredAutoRefreshCount++;
+        var generation = _scanGeneration;
+        _session = null;
+        StopPolling();
+        ClearQrCode();
+        ScanButton.IsEnabled = false;
+        SetLoginStatus("二维码已过期，正在自动刷新…", MutedBrush);
+        QrHintText.Text = "二维码已过期，正在自动获取新的二维码…";
+
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            var session = await _netease.CreateQrLoginAsync(linked.Token);
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_netease.IsLoggedIn)
+            {
+                ApplyLoggedInState();
+                return;
+            }
+
+            if (generation != _scanGeneration)
+            {
+                return;
+            }
+
+            if (session is null)
+            {
+                ClearQrCode();
+                ScanButton.Content = "扫码登录";
+                SetLoginStatus("自动刷新二维码失败，请手动刷新", ErrorBrush);
+                QrHintText.Text = "自动刷新失败，请点击“扫码登录”重试。";
+                return;
+            }
+
+            _session = session;
+            ShowQrCode(session);
+            BeginPolling();
+            SetLoginStatus("等待扫码…", MutedBrush);
+        }
+        catch (OperationCanceledException) when (_disposed)
+        {
+            // The tab was disposed while the refresh was in flight.
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("QR auto refresh failed.", ex);
+            if (!_disposed)
+            {
+                ClearQrCode();
+                ScanButton.Content = "扫码登录";
+                SetLoginStatus("自动刷新二维码失败，请手动刷新", ErrorBrush);
+                QrHintText.Text = "自动刷新失败，请点击“扫码登录”重试。";
+            }
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                ScanButton.IsEnabled = !_netease.IsLoggedIn && !_scanning;
+            }
         }
     }
 
@@ -442,10 +561,6 @@ public partial class AccountTab : UserControl, IDisposable
         QrPlaceholder.Visibility = Visibility.Collapsed;
         ScanButton.Content = "刷新二维码";
         QrHintText.Text = "请使用网易云音乐 App 扫一扫登录，二维码会定期检查状态。";
-
-        // Exposed for diagnostics (UI Automation) without showing the raw URL.
-        AutomationProperties.SetHelpText(QrImage, session.QrContent);
-        AutomationProperties.SetHelpText(ScanButton, session.QrContent);
     }
 
     private void ClearQrCode()
@@ -453,8 +568,6 @@ public partial class AccountTab : UserControl, IDisposable
         QrImage.Source = null;
         QrImage.Visibility = Visibility.Collapsed;
         QrPlaceholder.Visibility = Visibility.Visible;
-        AutomationProperties.SetHelpText(QrImage, string.Empty);
-        AutomationProperties.SetHelpText(ScanButton, string.Empty);
     }
 
     private void BeginPolling()
