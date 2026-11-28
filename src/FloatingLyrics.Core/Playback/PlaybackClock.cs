@@ -26,6 +26,23 @@ public sealed class PlaybackClock
             _duration = snapshot.Duration;
         }
 
+        var hasTimeline = snapshot.Duration > TimeSpan.Zero || snapshot.Position > TimeSpan.Zero;
+        if (!hasTimeline)
+        {
+            // SMTC reports no usable position or duration (e.g. NetEase Cloud Music
+            // exposing 0/0). Free-run from the existing anchor by wall clock and never
+            // let the meaningless sample position pull the clock back to zero.
+            if (snapshot.IsPlaying != _isPlaying)
+            {
+                _anchorPosition = GetPosition(now);
+                _anchorTime = now;
+                _hasAnchor = true;
+            }
+
+            _isPlaying = snapshot.IsPlaying;
+            return false;
+        }
+
         var position = Clamp(snapshot.Position);
         var pauseTransition = _isPlaying && !snapshot.IsPlaying;
 

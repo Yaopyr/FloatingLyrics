@@ -84,6 +84,65 @@ public class PlaybackClockTests
     }
 
     [Fact]
+    public void Clock_NoTimeline_KeepsAdvancingWithoutReset()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.Zero);
+
+        var previous = TimeSpan.Zero;
+        for (var i = 0; i <= 5; i++)
+        {
+            var at = Start.AddMilliseconds(i * 800);
+            clock.Update(Snapshot(0, 0, true, at), at);
+
+            var position = clock.GetPosition(at);
+            Assert.True(position >= previous, $"position went backwards at step {i}");
+            previous = position;
+        }
+
+        Assert.Equal(TimeSpan.FromSeconds(4), clock.GetPosition(Start.AddMilliseconds(4000)));
+        Assert.True(clock.IsPlaying);
+    }
+
+    [Fact]
+    public void Clock_NoTimeline_PauseFreezesAtEstimatedPosition()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.Zero);
+        clock.Update(Snapshot(0, 0, true, Start), Start);
+
+        Assert.False(clock.Update(Snapshot(0, 0, false, Start.AddSeconds(2)), Start.AddSeconds(2)));
+
+        Assert.False(clock.IsPlaying);
+        Assert.Equal(TimeSpan.FromSeconds(2), clock.GetPosition(Start.AddSeconds(2)));
+        Assert.Equal(TimeSpan.FromSeconds(2), clock.GetPosition(Start.AddSeconds(10)));
+
+        clock.Update(Snapshot(0, 0, false, Start.AddSeconds(12)), Start.AddSeconds(12));
+        Assert.Equal(TimeSpan.FromSeconds(2), clock.GetPosition(Start.AddSeconds(20)));
+
+        clock.Update(Snapshot(0, 0, true, Start.AddSeconds(13)), Start.AddSeconds(13));
+
+        Assert.True(clock.IsPlaying);
+        Assert.Equal(TimeSpan.FromSeconds(4), clock.GetPosition(Start.AddSeconds(15)));
+    }
+
+    [Fact]
+    public void Clock_TimelineAppearsLater_ReanchorsAndResumes()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.Zero);
+        clock.Update(Snapshot(0, 0, true, Start), Start);
+        clock.Update(Snapshot(0, 0, true, Start.AddSeconds(2)), Start.AddSeconds(2));
+        Assert.Equal(TimeSpan.FromSeconds(2), clock.GetPosition(Start.AddSeconds(2)));
+
+        clock.Update(Snapshot(10, 240, true, Start.AddSeconds(3)), Start.AddSeconds(3));
+
+        Assert.Equal(TimeSpan.FromSeconds(10), clock.GetPosition(Start.AddSeconds(3)));
+        Assert.Equal(TimeSpan.FromSeconds(12), clock.GetPosition(Start.AddSeconds(5)));
+        Assert.True(clock.IsPlaying);
+    }
+
+    [Fact]
     public void Clock_ClampsToDuration()
     {
         var clock = new PlaybackClock();
