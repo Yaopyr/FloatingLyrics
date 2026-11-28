@@ -241,7 +241,7 @@ public partial class SystemTab : UserControl
         }
 
         var confirmed = MessageBox.Show(
-            "将恢复所有设置为默认值（登录状态会保留），确定继续吗？",
+            "将恢复所有设置为默认值，确定继续吗？",
             "恢复默认设置",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
