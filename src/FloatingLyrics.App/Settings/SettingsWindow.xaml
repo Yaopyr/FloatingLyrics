@@ -40,18 +40,7 @@
         </Border>
 
         <TabControl Grid.Row="1" Margin="16,12,16,0" Padding="4">
-            <TabItem Header="账号与播放">
-                <Border Background="#FAFBFC" Padding="24">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock Text="账号与播放" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="占位页：扫码登录、当前歌曲与同步偏移将在下一任务提供。"
-                                   Foreground="#7A8593"
-                                   Margin="0,10,0,0"
-                                   TextWrapping="Wrap"
-                                   TextAlignment="Center" />
-                    </StackPanel>
-                </Border>
-            </TabItem>
+            <TabItem x:Name="AccountTabItem" Header="账号与播放" />
 
             <TabItem x:Name="AppearanceTabItem" Header="外观" />
 
@@ -59,31 +48,9 @@
 
             <TabItem x:Name="LayoutTabItem" Header="布局" />
 
-            <TabItem Header="系统">
-                <Border Background="#FAFBFC" Padding="24">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock Text="系统" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="占位页：全屏隐藏、开机自启、全局热键与重置默认将在下一任务提供。"
-                                   Foreground="#7A8593"
-                                   Margin="0,10,0,0"
-                                   TextWrapping="Wrap"
-                                   TextAlignment="Center" />
-                    </StackPanel>
-                </Border>
-            </TabItem>
+            <TabItem x:Name="SystemTabItem" Header="系统" />
 
-            <TabItem Header="关于">
-                <Border Background="#FAFBFC" Padding="24">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock Text="关于" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="占位页：版本、技术栈与免责声明将在下一任务提供。"
-                                   Foreground="#7A8593"
-                                   Margin="0,10,0,0"
-                                   TextWrapping="Wrap"
-                                   TextAlignment="Center" />
-                    </StackPanel>
-                </Border>
-            </TabItem>
+            <TabItem x:Name="AboutTabItem" Header="关于" />
         </TabControl>
 
         <Border Grid.Row="2" Background="#F5F6F8" BorderBrush="#E0E3E8" BorderThickness="0,1,0,0" Padding="16,8">

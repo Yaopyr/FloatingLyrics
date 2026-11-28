@@ -27,6 +27,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly NeteaseClient _netease;
     private readonly HotkeyManager _hotkeys;
     private readonly DispatcherTimer _refreshTimer;
+    private readonly AccountTab _accountTab;
     private bool _allowClose;
     private bool _disposed;
 
@@ -54,9 +55,13 @@ public sealed partial class SettingsWindow : Window, IDisposable
         _refreshTimer.Tick += OnRefreshTimerTick;
 
         ConfigPathText.Text = $"配置文件：{AppPaths.ConfigFile}";
+        _accountTab = new AccountTab(_config, _netease, _engine, ShowSavedStatus);
+        AccountTabItem.Content = _accountTab;
         AppearanceTabItem.Content = new AppearanceTab(_config, ShowSavedStatus);
         AnimationTabItem.Content = new AnimationTab(_config, ShowSavedStatus);
         LayoutTabItem.Content = new LayoutTab(_config, _monitors, ShowSavedStatus);
+        SystemTabItem.Content = new SystemTab(_config, _hotkeys, _overlay, ShowSavedStatus);
+        AboutTabItem.Content = new AboutTab();
 
         _config.Changed += OnConfigChanged;
     }
@@ -95,6 +100,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
         _config.Changed -= OnConfigChanged;
         _refreshTimer.Stop();
         _refreshTimer.Tick -= OnRefreshTimerTick;
+        _accountTab.Dispose();
         StopPreview();
         Close();
     }
