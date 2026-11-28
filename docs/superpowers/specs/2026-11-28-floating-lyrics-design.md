@@ -1,7 +1,7 @@
 # FloatingLyrics 桌面悬浮歌词 — 设计文档
 
 - 日期：2026-11-28
-- 状态：待确认
+- 状态：已确认（.NET 8 已于 2026-11 结束支持，实施改用 .NET 10 LTS）
 - 目标平台：Windows 10 19041+ / Windows 11，x64
 
 ## 1. 背景与目标
@@ -59,7 +59,7 @@
 
 ### 备选方案
 
-**A. .NET 8 + WPF（选中）**
+**A. .NET 10 LTS + WPF（选中；设计初稿为 .NET 8，因 .NET 8 已结束支持而升级）**
 - 每句歌词一个独立的透明置顶小窗，按句尺寸建窗，不做全屏透明层。
 - 逐字动画使用预渲染字形位图 + WPF 变换动画，规避透明窗口下逐帧 Effect 的性能问题。
 - C# 单栈完成 SMTC 读取、扫码登录、加密请求、歌词解析、托盘、热键、加密存储。
@@ -78,7 +78,7 @@
 
 ### 关键技术栈
 
-- .NET 8（`net8.0-windows10.0.19041.0`，x64），WPF + `UseWindowsForms`（仅托盘 `NotifyIcon`）。
+- .NET 10（`net10.0-windows10.0.19041.0`，x64），WPF + `UseWindowsForms`（仅托盘 `NotifyIcon`）。
 - SMTC：`Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager`（CsWinRT，随 Windows TFM 提供）。
 - HTTP：`HttpClient` + `System.Text.Json`；weapi 加密用 `System.Security.Cryptography`（AES-128-CBC + RSA）。
 - 二维码：`QRCoder`（MIT），渲染到 WPF `WriteableBitmap`。
@@ -120,6 +120,8 @@ src/
   FloatingLyrics.App/         # WPF：播放监听、网易云客户端、Overlay、设置、托盘、热键
 tests/
   FloatingLyrics.Core.Tests/  # xUnit
+tools/
+  FloatingLyrics.Probe/       # 开发期诊断：SMTC / 登录 / 歌词接口联调
 docs/superpowers/specs/       # 设计文档
 ```
 
