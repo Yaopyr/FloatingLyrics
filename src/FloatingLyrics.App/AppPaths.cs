@@ -1,0 +1,25 @@
+using System.IO;
+
+namespace FloatingLyrics.App;
+
+public static class AppPaths
+{
+    public static string Root { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "FloatingLyrics");
+
+    public static string ConfigFile => Path.Combine(Root, "config.json");
+
+    public static string AuthFile => Path.Combine(Root, "auth.dat");
+
+    public static string LyricsDirectory => Path.Combine(Root, "lyrics");
+
+    public static string LogsDirectory => Path.Combine(Root, "logs");
+
+    public static void EnsureCreated()
+    {
+        Directory.CreateDirectory(Root);
+        Directory.CreateDirectory(LyricsDirectory);
+        Directory.CreateDirectory(LogsDirectory);
+    }
+}

@@ -15,4 +15,8 @@
     <ProjectReference Include="..\FloatingLyrics.Core\FloatingLyrics.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+  </ItemGroup>
+
 </Project>
