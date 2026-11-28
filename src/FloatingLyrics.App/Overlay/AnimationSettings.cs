@@ -6,4 +6,8 @@ public sealed record AnimationSettings(
     bool FlyIn,
     double Speed,
     double JitterPixels,
-    double JitterDegrees);
+    double JitterDegrees,
+    double DepthStrength,
+    double FloatAmplitude,
+    double FloatSpeed,
+    double ShakeAmplitude);

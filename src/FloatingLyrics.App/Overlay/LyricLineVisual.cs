@@ -5,25 +5,39 @@ using System.Windows.Media.Animation;
 using FloatingLyrics.Core.Lyrics;
 using Color = System.Windows.Media.Color;
 using Image = System.Windows.Controls.Image;
+using Point = System.Windows.Point;
 using Size = System.Windows.Size;
 
 namespace FloatingLyrics.App.Overlay;
 
 /// <summary>
 /// Lays out one lyric line as a row of baked glyph images (one per unit) inside a
-/// transparent canvas and drives the per-unit pop animations.
+/// transparent canvas and drives the per-unit pop animations plus the 2.5D pose,
+/// floating drift and per-glyph shake layers.
 /// </summary>
 public sealed class LyricLineVisual : Canvas
 {
     private const double TranslationGap = 6;
+    private const double FloatRotationAmplitude = 0.6;
+    private const double MinFloatPeriodSeconds = 6;
+    private const double MaxFloatPeriodSeconds = 12;
+    private const double MinShakePeriodMs = 300;
+    private const double MaxShakePeriodMs = 700;
 
     private readonly List<Image> _unitImages = [];
     private readonly List<double> _restingRotations = [];
     private readonly AnimationSettings _animation;
     private readonly Random _random = new();
     private readonly TextMeasurer _measurer = new();
+    private readonly Canvas _motionLayer;
+    private readonly List<TranslateTransform> _shakeTransforms = [];
     private Image? _translationImage;
     private double _translationOpacity;
+    private Storyboard? _floatStoryboard;
+    private Storyboard? _shakeStoryboard;
+    private bool _motionControllable;
+    private bool _motionStarted;
+    private bool _motionEnabled;
 
     public LyricLineVisual(
         LyricLine line,
@@ -42,15 +56,38 @@ public sealed class LyricLineVisual : Canvas
         IsHitTestVisible = false;
         Opacity = Math.Clamp(style.Opacity, 0, 1);
 
+        // 2.5D is decorative motion, so the system-wide animation setting gates
+        // both the line pose and every storyboard we would otherwise start.
+        var motionAllowed = SystemParameters.ClientAreaAnimation;
+
         var dpi = style.DpiScale > 0
             ? style.DpiScale
             : VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var padding = GlyphBitmapCache.ComputePadding(
             CreateGlyphStyle(style, style.BaseColor, style.FontSize, style.Weight, dpi));
 
+        var pose = DepthLayout.LinePose(_animation.DepthStrength, NextRandomUnit(), NextRandomUnit());
+        var poseEnabled = motionAllowed && _animation.DepthStrength > 0;
+        var widthInflation = poseEnabled ? pose.WidthInflation : 1.0;
+        var heightInflation = poseEnabled ? pose.HeightInflation : 1.0;
+
+        var floatRotate = new RotateTransform();
+        var floatTranslate = new TranslateTransform();
+        _motionLayer = new Canvas
+        {
+            ClipToBounds = false,
+            IsHitTestVisible = false,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new TransformGroup
+            {
+                Children = { floatRotate, floatTranslate },
+            },
+        };
+
         var cursor = padding;
         var contentWidth = padding * 2;
         var contentHeight = padding * 2;
+        var slots = new List<(Canvas Host, double Left, double Top)>(line.Units.Count);
 
         for (var i = 0; i < line.Units.Count; i++)
         {
@@ -63,21 +100,44 @@ public sealed class LyricLineVisual : Canvas
                 cursor += _measurer.Measure(" ", glyphStyle).Width;
             }
 
+            var depth = DepthLayout.UnitDepth(_animation.DepthStrength, NextRandomUnit());
+            var slotWidth = metrics.Width + padding * 2;
+            var slotHeight = metrics.Height + padding * 2;
+            var imageWidth = slotWidth * depth.Scale;
+            var imageHeight = slotHeight * depth.Scale;
+
             var image = new Image
             {
                 Source = cache.Get(unit.Text, glyphStyle),
-                Width = metrics.Width + padding * 2,
-                Height = metrics.Height + padding * 2,
+                Width = imageWidth,
+                Height = imageHeight,
                 Stretch = Stretch.Fill,
                 Opacity = 0,
                 IsHitTestVisible = false,
             };
 
-            var offsetX = NextJitter(animation.JitterPixels);
-            var offsetY = NextJitter(animation.JitterPixels);
-            SetLeft(image, cursor - padding + offsetX);
-            SetTop(image, offsetY);
-            Children.Add(image);
+            var shake = new TranslateTransform();
+            var host = new Canvas
+            {
+                Width = slotWidth,
+                Height = slotHeight,
+                Opacity = Math.Clamp(depth.Opacity, 0, 1),
+                IsHitTestVisible = false,
+                RenderTransform = shake,
+            };
+
+            // Depth shrinks the glyph inside its slot and nudges it vertically;
+            // the pop animation still owns the Image itself (scale/rotation/fade).
+            Canvas.SetLeft(image, (slotWidth - imageWidth) / 2);
+            Canvas.SetTop(image, (slotHeight - imageHeight) / 2 + depth.VerticalOffset);
+            host.Children.Add(image);
+
+            slots.Add((
+                host,
+                cursor - padding + NextJitter(animation.JitterPixels),
+                NextJitter(animation.JitterPixels)));
+            _motionLayer.Children.Add(host);
+            _shakeTransforms.Add(shake);
 
             _unitImages.Add(image);
             _restingRotations.Add(NextJitter(animation.JitterDegrees));
@@ -87,6 +147,7 @@ public sealed class LyricLineVisual : Canvas
             contentHeight = Math.Max(contentHeight, metrics.Height + padding * 2);
         }
 
+        var translationTop = 0.0;
         if (translation is not null && !string.IsNullOrWhiteSpace(line.Translation))
         {
             var translationFontSize = Math.Max(8, style.FontSize * Math.Max(0.1, translation.Scale));
@@ -110,22 +171,100 @@ public sealed class LyricLineVisual : Canvas
 
             // A long translation must widen the line instead of being clipped.
             contentWidth = Math.Max(contentWidth, image.Width);
-            var top = contentHeight + TranslationGap;
-            SetLeft(image, Math.Max(0, (contentWidth - image.Width) / 2));
-            SetTop(image, top);
-            Children.Add(image);
+            translationTop = contentHeight + TranslationGap;
+            _motionLayer.Children.Add(image);
 
             _translationImage = image;
             _translationOpacity = Math.Clamp(translation.Opacity, 0, 1);
-            contentHeight = top + image.Height;
+            contentHeight = translationTop + image.Height;
         }
 
-        ContentSize = new Size(Math.Max(1, contentWidth), Math.Max(1, contentHeight));
+        // Inflate the measured content so the perspective projection and the
+        // float drift cannot clip the glyphs, and center the row inside it.
+        var inflatedWidth = Math.Max(1, contentWidth * widthInflation);
+        var inflatedHeight = Math.Max(1, contentHeight * heightInflation);
+        var offsetX = (inflatedWidth - contentWidth) / 2;
+        var offsetY = (inflatedHeight - contentHeight) / 2;
+
+        foreach (var (host, left, top) in slots)
+        {
+            Canvas.SetLeft(host, left + offsetX);
+            Canvas.SetTop(host, top + offsetY);
+        }
+
+        if (_translationImage is not null)
+        {
+            Canvas.SetLeft(_translationImage, Math.Max(0, (contentWidth - _translationImage.Width) / 2) + offsetX);
+            Canvas.SetTop(_translationImage, translationTop + offsetY);
+        }
+
+        _motionLayer.Width = inflatedWidth;
+        _motionLayer.Height = inflatedHeight;
+        Children.Add(_motionLayer);
+
+        ContentSize = new Size(inflatedWidth, inflatedHeight);
         Width = ContentSize.Width;
         Height = ContentSize.Height;
+
+        if (poseEnabled)
+        {
+            ApplyPose(pose, ContentSize);
+        }
+
+        if (motionAllowed)
+        {
+            BuildMotion(floatTranslate, floatRotate);
+        }
     }
 
     public Size ContentSize { get; }
+
+    /// <summary>
+    /// Starts, pauses, or resumes the float and shake storyboards. Pausing keeps
+    /// the clock state so resuming never snaps the glyphs back to rest; a line
+    /// that has never started simply stays at rest until motion is enabled.
+    /// </summary>
+    public void SetMotionEnabled(bool enabled)
+    {
+        if (!_motionControllable)
+        {
+            return;
+        }
+
+        enabled = enabled && SystemParameters.ClientAreaAnimation;
+        if (_motionStarted && enabled == _motionEnabled)
+        {
+            return;
+        }
+
+        if (!enabled)
+        {
+            if (!_motionStarted)
+            {
+                _motionEnabled = false;
+                return;
+            }
+
+            _motionEnabled = false;
+            _floatStoryboard?.Pause(this);
+            _shakeStoryboard?.Pause(this);
+            return;
+        }
+
+        if (!_motionStarted)
+        {
+            _motionStarted = true;
+            _floatStoryboard?.Begin(this, true);
+            _shakeStoryboard?.Begin(this, true);
+        }
+        else
+        {
+            _floatStoryboard?.Resume(this);
+            _shakeStoryboard?.Resume(this);
+        }
+
+        _motionEnabled = true;
+    }
 
     public void Pop(int unitIndex, bool animate)
     {
@@ -157,6 +296,107 @@ public sealed class LyricLineVisual : Canvas
             });
     }
 
+    private void BuildMotion(TranslateTransform floatTranslate, RotateTransform floatRotate)
+    {
+        var floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 12);
+        var shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 4);
+        var hasFloat = floatAmplitude > 0;
+        var hasShake = shakeAmplitude > 0;
+        if (!hasFloat && !hasShake)
+        {
+            return;
+        }
+
+        _motionControllable = true;
+
+        if (hasFloat)
+        {
+            var speed = Math.Clamp(_animation.FloatSpeed, 0.2, 2.5);
+            var period = TimeSpan.FromSeconds(
+                (MinFloatPeriodSeconds + _random.NextDouble() * (MaxFloatPeriodSeconds - MinFloatPeriodSeconds))
+                / speed);
+
+            var storyboard = new Storyboard();
+            AddOscillation(storyboard, floatTranslate, TranslateTransform.XProperty, floatAmplitude * 0.6, period);
+            AddOscillation(storyboard, floatTranslate, TranslateTransform.YProperty, floatAmplitude, period);
+            AddOscillation(storyboard, floatRotate, RotateTransform.AngleProperty, FloatRotationAmplitude, period);
+            _floatStoryboard = storyboard;
+        }
+
+        if (hasShake)
+        {
+            var period = TimeSpan.FromMilliseconds(
+                MinShakePeriodMs + _random.NextDouble() * (MaxShakePeriodMs - MinShakePeriodMs));
+
+            var storyboard = new Storyboard();
+            foreach (var transform in _shakeTransforms)
+            {
+                AddOscillation(storyboard, transform, TranslateTransform.XProperty, shakeAmplitude, period);
+                AddOscillation(storyboard, transform, TranslateTransform.YProperty, shakeAmplitude, period);
+            }
+
+            _shakeStoryboard = storyboard;
+        }
+    }
+
+    /// <summary>
+    /// Adds a smooth forever oscillation between -amplitude and +amplitude. A
+    /// negative begin time starts the clock at a random point of the cycle so
+    /// each layer moves independently from the others.
+    /// </summary>
+    private void AddOscillation(
+        Storyboard storyboard,
+        DependencyObject target,
+        DependencyProperty property,
+        double amplitude,
+        TimeSpan period)
+    {
+        var start = _random.Next(2) == 0 ? -amplitude : amplitude;
+        var spline = new KeySpline(0.4, 0, 0.6, 1);
+        var animation = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = period,
+            RepeatBehavior = RepeatBehavior.Forever,
+            BeginTime = -TimeSpan.FromTicks((long)(_random.NextDouble() * period.Ticks)),
+        };
+
+        animation.KeyFrames.Add(new SplineDoubleKeyFrame(start, KeyTime.FromPercent(0), spline));
+        animation.KeyFrames.Add(new SplineDoubleKeyFrame(-start, KeyTime.FromPercent(0.5), spline));
+        animation.KeyFrames.Add(new SplineDoubleKeyFrame(start, KeyTime.FromPercent(1), spline));
+
+        Storyboard.SetTarget(animation, target);
+        Storyboard.SetTargetProperty(animation, new PropertyPath(property));
+        storyboard.Children.Add(animation);
+    }
+
+    /// <summary>
+    /// Applies the line pose as a centered affine approximation of the yaw/pitch
+    /// plane. WPF has no projection matrix on 2D elements, so foreshortening is
+    /// expressed as a cosine scale plus a small shear to keep the tilt readable.
+    /// </summary>
+    private void ApplyPose(DepthPose pose, Size size)
+    {
+        var yaw = pose.YawDegrees * Math.PI / 180;
+        var pitch = pose.PitchDegrees * Math.PI / 180;
+        var centerX = size.Width / 2;
+        var centerY = size.Height / 2;
+
+        var transform = new TransformGroup();
+        transform.Children.Add(new ScaleTransform(
+            Math.Cos(yaw),
+            Math.Cos(pitch),
+            centerX,
+            centerY));
+        transform.Children.Add(new SkewTransform(
+            pose.YawDegrees * 0.5,
+            -pose.PitchDegrees * 0.5,
+            centerX,
+            centerY));
+
+        RenderTransformOrigin = new Point(0.5, 0.5);
+        RenderTransform = transform;
+    }
+
     private static GlyphStyle CreateGlyphStyle(
         LineStyle style,
         Color color,
@@ -177,6 +417,8 @@ public sealed class LyricLineVisual : Canvas
             ? style.Palette[index % style.Palette.Count]
             : style.BaseColor;
 
+    private double NextRandomUnit() => _random.NextDouble() * 2 - 1;
+
     private double NextJitter(double amplitude) =>
-        amplitude <= 0 ? 0 : (_random.NextDouble() * 2 - 1) * amplitude;
+        amplitude <= 0 ? 0 : NextRandomUnit() * amplitude;
 }

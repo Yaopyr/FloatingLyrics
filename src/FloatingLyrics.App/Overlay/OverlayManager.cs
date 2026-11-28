@@ -41,6 +41,7 @@ public sealed class OverlayManager : IDisposable
     private string _displayDpiSignature;
     private bool _userVisible = true;
     private bool _fullscreenHidden;
+    private bool _playbackActive = true;
     private bool _disposed;
 
     public OverlayManager(MonitorService monitors, GlyphBitmapCache cache, ConfigService config)
@@ -107,6 +108,7 @@ public sealed class OverlayManager : IDisposable
         {
             var preview = _previewLine;
             _previewLine = null;
+            preview.Visual.SetMotionEnabled(false);
             if (animate)
             {
                 BeginFade(preview.Window, preview.Anchor, animate: true);
@@ -125,6 +127,11 @@ public sealed class OverlayManager : IDisposable
             }
 
             _fading.Clear();
+        }
+
+        foreach (var line in _lines.Values)
+        {
+            line.Visual.SetMotionEnabled(false);
         }
 
         var fading = _lines.Values.Select(line => (line.Window, line.Anchor)).ToList();
@@ -160,6 +167,30 @@ public sealed class OverlayManager : IDisposable
 
         _fullscreenHidden = hidden;
         ApplyVisibilityToAll();
+    }
+
+    /// <summary>
+    /// Tracks whether playback is actively advancing so the float, shake and
+    /// projection storyboards can be paused while paused or stopped.
+    /// </summary>
+    public void SetPlaybackActive(bool active)
+    {
+        if (_disposed || _playbackActive == active)
+        {
+            return;
+        }
+
+        _playbackActive = active;
+
+        foreach (var line in _lines.Values)
+        {
+            line.Visual.SetMotionEnabled(MotionAllowed);
+        }
+
+        if (_previewLine is not null)
+        {
+            _previewLine.Visual.SetMotionEnabled(MotionAllowed);
+        }
     }
 
     public void RefreshStyle()
@@ -222,6 +253,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.Show();
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
+        ApplyMotion(visible);
 
         // The first unit is due at once; the rest follow one every 120 ms.
         var unitIndex = 0;
@@ -374,6 +406,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.Show();
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
+        ApplyMotion(visible);
 
         if (!animate)
         {
@@ -448,6 +481,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.Show();
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
+        ApplyMotion(replacement);
         ShowUnitsStatically(replacement, replacement.ShownUnitCount);
         prepared.Visual.ShowTranslation();
     }
@@ -486,6 +520,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.Show();
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
+        ApplyMotion(replacement);
         ShowUnitsStatically(replacement, replacement.ShownUnitCount);
         prepared.Visual.ShowTranslation();
     }
@@ -505,7 +540,11 @@ public sealed class OverlayManager : IDisposable
             config.Animation.FlyIn,
             config.Animation.SpeedMultiplier,
             config.Animation.JitterPixels,
-            config.Animation.JitterDegrees);
+            config.Animation.JitterDegrees,
+            config.Animation.DepthStrength,
+            config.Animation.FloatAmplitude,
+            config.Animation.FloatSpeed,
+            config.Animation.ShakeAmplitude);
         var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
             ? new TranslationStyle(TranslationScale, TranslationOpacity)
             : null;
@@ -750,6 +789,7 @@ public sealed class OverlayManager : IDisposable
         foreach (var line in _lines.Values)
         {
             ApplyVisibility(line.Window);
+            ApplyMotion(line);
         }
 
         foreach (var window in _fading.Keys)
@@ -760,8 +800,13 @@ public sealed class OverlayManager : IDisposable
         if (_previewLine is not null)
         {
             ApplyVisibility(_previewLine.Window);
+            ApplyMotion(_previewLine);
         }
     }
+
+    private bool MotionAllowed => !_disposed && _userVisible && !_fullscreenHidden && _playbackActive;
+
+    private void ApplyMotion(VisibleLine line) => line.Visual.SetMotionEnabled(MotionAllowed);
 
     private void ApplyVisibility(LyricLineWindow window)
     {
