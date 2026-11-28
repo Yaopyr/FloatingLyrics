@@ -137,6 +137,9 @@ public sealed class OverlayManager : IDisposable
 
     public bool IsUserVisible => _userVisible;
 
+    /// <summary>True while the overlay is hidden because a fullscreen app is active.</summary>
+    public bool IsFullscreenHidden => !_disposed && _fullscreenHidden;
+
     public void SetUserVisible(bool visible)
     {
         if (_disposed || _userVisible == visible)

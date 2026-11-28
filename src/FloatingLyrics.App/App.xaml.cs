@@ -36,6 +36,11 @@ public partial class App : System.Windows.Application
     private (string Toggle, string Pause, string Settings)? _appliedHotkeys;
     private SingleInstance? _singleInstance;
     private AppLogTraceListener? _traceListener;
+    private readonly DispatcherTimer _styleRefreshTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromMilliseconds(150),
+    };
+    private bool _isFullscreen;
     private bool _exitRequested;
     private bool _exiting;
 
@@ -44,6 +49,7 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         RegisterExceptionHandlers();
+        _styleRefreshTimer.Tick += OnStyleRefreshTick;
 
         if (e.Args.Any(argument => string.Equals(argument, "--preview", StringComparison.OrdinalIgnoreCase)))
         {
@@ -116,6 +122,9 @@ public partial class App : System.Windows.Application
 
         try
         {
+            _styleRefreshTimer.Stop();
+            _styleRefreshTimer.Tick -= OnStyleRefreshTick;
+
             if (_config is not null)
             {
                 _config.Changed -= OnConfigChanged;
@@ -230,9 +239,19 @@ public partial class App : System.Windows.Application
 
     private void OnFullscreenChanged(bool isFullscreen)
     {
-        var hide = isFullscreen && (_config?.Current.System.HideOnFullscreen ?? true);
-        _overlay?.SetFullscreenHidden(hide);
+        _isFullscreen = isFullscreen;
+
+        if (_config is null)
+        {
+            _overlay?.SetFullscreenHidden(_isFullscreen);
+            return;
+        }
+
+        ApplyFullscreenHidden(_config.Current);
     }
+
+    private void ApplyFullscreenHidden(AppConfig config) =>
+        _overlay?.SetFullscreenHidden(_isFullscreen && config.System.HideOnFullscreen);
 
     private void OnSecondInstanceStarted()
     {
@@ -248,6 +267,20 @@ public partial class App : System.Windows.Application
         }
 
         ApplyHotkeys(config.System);
+
+        // Restyle already-visible lines for every config source, including
+        // manual edits of config.json while the settings window is closed.
+        // Coalesce bursts (slider drags, watcher reloads) into one rebuild.
+        _styleRefreshTimer.Stop();
+        _styleRefreshTimer.Start();
+
+        ApplyFullscreenHidden(config);
+    }
+
+    private void OnStyleRefreshTick(object? sender, EventArgs e)
+    {
+        _styleRefreshTimer.Stop();
+        _overlay?.RefreshStyle();
     }
 
     private void ApplyHotkeys(SystemConfig system)

@@ -159,6 +159,19 @@
                            HorizontalAlignment="Right" Foreground="#5F6B7A" />
             </Grid>
 
+            <TextBlock Text="歌词" FontSize="14" FontWeight="SemiBold" Foreground="#39424E" Margin="0,14,0,10" />
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="64" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="翻译副行" VerticalAlignment="Center" />
+                <CheckBox x:Name="TranslationCheck" Grid.Column="1" VerticalAlignment="Center"
+                          Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            </Grid>
+
         </StackPanel>
     </ScrollViewer>
 </UserControl>

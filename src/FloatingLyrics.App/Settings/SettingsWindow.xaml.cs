@@ -1,11 +1,9 @@
 using System.ComponentModel;
 using System.Windows;
-using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
-using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Netease;
 
 namespace FloatingLyrics.App.Settings;
@@ -13,13 +11,12 @@ namespace FloatingLyrics.App.Settings;
 /// <summary>
 /// Single settings window hosted by the WPF dispatcher. Closing it only hides
 /// the window so the next request reuses the same instance. Tabs write through
-/// <see cref="ConfigService"/>; this shell debounces <see cref="OverlayManager.RefreshStyle"/>
-/// so slider drags do not thrash the overlay.
+/// <see cref="ConfigService"/>; the app host debounces
+/// <see cref="OverlayManager.RefreshStyle"/> so slider drags do not thrash the
+/// overlay.
 /// </summary>
 public sealed partial class SettingsWindow : Window, IDisposable
 {
-    private static readonly TimeSpan RefreshDebounce = TimeSpan.FromMilliseconds(150);
-
     private readonly ConfigService _config;
     private readonly OverlayManager _overlay;
     private readonly MonitorService _monitors;
@@ -27,7 +24,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly NeteaseClient _netease;
     private readonly HotkeyManager _hotkeys;
     private readonly FullscreenService _fullscreen;
-    private readonly DispatcherTimer _refreshTimer;
     private readonly AccountTab _accountTab;
     private bool _allowClose;
     private bool _disposed;
@@ -51,12 +47,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
         InitializeComponent();
 
-        _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
-        {
-            Interval = RefreshDebounce,
-        };
-        _refreshTimer.Tick += OnRefreshTimerTick;
-
         ConfigPathText.Text = $"配置文件：{AppPaths.ConfigFile}";
         _accountTab = new AccountTab(_config, _netease, _engine, ShowSavedStatus);
         AccountTabItem.Content = _accountTab;
@@ -65,8 +55,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
         LayoutTabItem.Content = new LayoutTab(_config, _monitors, ShowSavedStatus);
         SystemTabItem.Content = new SystemTab(_config, _hotkeys, _overlay, _fullscreen, ShowSavedStatus);
         AboutTabItem.Content = new AboutTab();
-
-        _config.Changed += OnConfigChanged;
     }
 
     /// <summary>Shows the window and brings it to the foreground without making it topmost.</summary>
@@ -100,33 +88,9 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
         _disposed = true;
         _allowClose = true;
-        _config.Changed -= OnConfigChanged;
-        _refreshTimer.Stop();
-        _refreshTimer.Tick -= OnRefreshTimerTick;
         _accountTab.Dispose();
         StopPreview();
         Close();
-    }
-
-    private void OnConfigChanged(AppConfig config)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        // Coalesce bursts (slider drags, file watcher reloads) into one rebuild.
-        _refreshTimer.Stop();
-        _refreshTimer.Start();
-    }
-
-    private void OnRefreshTimerTick(object? sender, EventArgs e)
-    {
-        _refreshTimer.Stop();
-        if (!_disposed)
-        {
-            _overlay.RefreshStyle();
-        }
     }
 
     private void OnPreviewClick(object sender, RoutedEventArgs e)

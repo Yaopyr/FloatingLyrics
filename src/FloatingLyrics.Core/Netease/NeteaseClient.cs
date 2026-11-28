@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -37,7 +38,7 @@ public sealed class NeteaseClient : IDisposable
     private readonly ICredentialStore _store;
     private readonly TimeSpan _retryDelay;
     private readonly LyricCacheStore? _lyricCache;
-    private readonly Dictionary<string, string> _cookies = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _cookies = new(StringComparer.Ordinal);
     private readonly CookieContainer _cookieContainer = new();
     private readonly HttpClient _http;
     private readonly bool _usesCookieContainer;

@@ -153,6 +153,7 @@ public partial class AppearanceTab : UserControl
             OutlineThicknessSlider.Value = appearance.OutlineThickness;
             GlowSlider.Value = appearance.GlowStrength;
             VariationSlider.Value = appearance.FontSizeVariation;
+            TranslationCheck.IsChecked = _config.Current.Lyrics.ShowTranslation;
         }
         finally
         {
@@ -226,6 +227,7 @@ public partial class AppearanceTab : UserControl
                 appearance.OutlineThickness = OutlineThicknessSlider.Value;
                 appearance.GlowStrength = GlowSlider.Value;
                 appearance.FontSizeVariation = VariationSlider.Value;
+                config.Lyrics.ShowTranslation = TranslationCheck.IsChecked == true;
             });
         }
         finally

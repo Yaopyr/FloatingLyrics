@@ -40,6 +40,7 @@ public sealed class LyricEngine : IDisposable
     private readonly LyricDocumentBuilder _builder = new();
     private readonly PlaybackClock _clock = new();
     private readonly Dispatcher _dispatcher;
+    private readonly DispatcherTimer _tickTimer;
 
     private CancellationTokenSource? _loadCancellation;
     private PlaybackSample? _currentSample;
@@ -74,6 +75,14 @@ public sealed class LyricEngine : IDisposable
         ArgumentNullException.ThrowIfNull(cache);
 
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+
+        // Dense lines can schedule several units within one 500 ms SMTC sample;
+        // a fast timer lets each character pop on its own scheduled time.
+        _tickTimer = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(30),
+        };
+        _tickTimer.Tick += OnTickTimerTick;
     }
 
     public event Action<string>? StatusChanged;
@@ -95,6 +104,7 @@ public sealed class LyricEngine : IDisposable
         _appliedSyncOffset = _config.Current.Lyrics.SyncOffsetSeconds;
         _config.Changed += OnConfigChanged;
         _watcher.SampleReceived += OnWatcherSample;
+        _tickTimer.Start();
         SetStatus(WaitingStatus);
         _ = StartWatcherAsync();
     }
@@ -143,6 +153,8 @@ public sealed class LyricEngine : IDisposable
         }
 
         _disposed = true;
+        _tickTimer.Stop();
+        _tickTimer.Tick -= OnTickTimerTick;
         _watcher.SampleReceived -= OnWatcherSample;
         _config.Changed -= OnConfigChanged;
         CancelLoad();
@@ -402,6 +414,43 @@ public sealed class LyricEngine : IDisposable
         else
         {
             TickAt(position);
+        }
+    }
+
+    private void OnTickTimerTick(object? sender, EventArgs e)
+    {
+        if (_disposed || _paused || _document is null || _overlay.IsFullscreenHidden)
+        {
+            return;
+        }
+
+        if (_currentSample is not { IsPlaying: true })
+        {
+            return;
+        }
+
+        try
+        {
+            var now = DateTimeOffset.Now;
+            var position = _clock.GetPosition(now) + CurrentOffset();
+
+            // The scheduler only emits each event once, so a tick that lands
+            // between SMTC samples is a no-op unless the position jumped.
+            var drifted = _lastScheduled is { } last
+                && (position - last).Duration() > ResyncThreshold;
+
+            if (drifted)
+            {
+                SeekAt(position);
+            }
+            else
+            {
+                TickAt(position);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Lyric engine tick failed.", ex);
         }
     }
 
