@@ -1,0 +1,154 @@
+using System.Windows;
+using System.Windows.Media;
+using FloatingLyrics.Core.Config;
+using Color = System.Windows.Media.Color;
+using ColorConverter = System.Windows.Media.ColorConverter;
+
+namespace FloatingLyrics.App.Overlay;
+
+public sealed record LineStyle(
+    string FontFamily,
+    double FontSize,
+    FontWeight Weight,
+    Color BaseColor,
+    Color OutlineColor,
+    double OutlineThickness,
+    double GlowStrength,
+    double Opacity,
+    bool RandomColorGlow,
+    IReadOnlyList<Color> Palette,
+    double JitterPixels,
+    double JitterDegrees);
+
+public sealed record TranslationStyle(double Scale, double Opacity);
+
+public sealed class LineStyleFactory
+{
+    private static readonly Color[] NeonPalette =
+    [
+        ParseColor("#4FE3FF", Colors.Cyan),
+        ParseColor("#FF5CD6", Colors.Magenta),
+        ParseColor("#B57CFF", Colors.MediumPurple),
+        ParseColor("#66FFB2", Colors.MediumSpringGreen),
+        ParseColor("#FFE45C", Colors.Gold),
+    ];
+
+    private static readonly Color[] CandyPalette =
+    [
+        ParseColor("#FF8FC7", Colors.HotPink),
+        ParseColor("#FFC470", Colors.SandyBrown),
+        ParseColor("#9BE564", Colors.YellowGreen),
+        ParseColor("#6BD5FF", Colors.SkyBlue),
+        ParseColor("#C49BFF", Colors.MediumPurple),
+    ];
+
+    private static readonly Color[] CoolPalette =
+    [
+        ParseColor("#6EC6FF", Colors.SkyBlue),
+        ParseColor("#7FE7C4", Colors.MediumAquamarine),
+        ParseColor("#9C9BFF", Colors.MediumSlateBlue),
+        ParseColor("#B2F0FF", Colors.PaleTurquoise),
+        ParseColor("#8AB4F8", Colors.CornflowerBlue),
+    ];
+
+    private static readonly Color[] WarmPalette =
+    [
+        ParseColor("#FFB067", Colors.SandyBrown),
+        ParseColor("#FF7A7A", Colors.Salmon),
+        ParseColor("#FFD166", Colors.Gold),
+        ParseColor("#FF9E80", Colors.LightCoral),
+        ParseColor("#FFC2A1", Colors.PeachPuff),
+    ];
+
+    public LineStyle Create(AppConfig config, int lineIndex, double dpiScale, Random random)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(random);
+
+        var appearance = config.Appearance;
+        var animation = config.Animation;
+
+        var fontSize = appearance.FontSize;
+        if (appearance.FontSizeVariation > 0)
+        {
+            var factor = 1 + (random.NextDouble() * 2 - 1) * appearance.FontSizeVariation;
+            fontSize = Math.Clamp(fontSize * factor, 8, 200);
+        }
+
+        var palette = ResolvePalette(appearance);
+        var randomColorGlow = appearance.ColorMode == ColorMode.RandomColor
+            && animation.ColorGlow
+            && palette.Count > 0;
+        var baseColor = randomColorGlow
+            ? palette[(lineIndex + random.Next(palette.Count)) % palette.Count]
+            : ParseColor(appearance.SingleColor, Colors.White);
+
+        return new LineStyle(
+            appearance.FontFamily,
+            fontSize,
+            ParseWeight(appearance.FontWeight),
+            baseColor,
+            ParseColor(appearance.OutlineColor, Colors.Black),
+            appearance.OutlineEnabled ? Math.Max(0, appearance.OutlineThickness) : 0,
+            animation.ColorGlow ? Math.Clamp(appearance.GlowStrength, 0, 1) : 0,
+            Math.Clamp(appearance.Opacity, 0, 1),
+            randomColorGlow,
+            palette,
+            Math.Max(0, animation.JitterPixels),
+            Math.Max(0, animation.JitterDegrees));
+    }
+
+    private static IReadOnlyList<Color> ResolvePalette(AppearanceConfig appearance) => appearance.Palette switch
+    {
+        PalettePreset.Candy => CandyPalette,
+        PalettePreset.Cool => CoolPalette,
+        PalettePreset.Warm => WarmPalette,
+        PalettePreset.Custom => ResolveCustomPalette(appearance.CustomPalette),
+        _ => NeonPalette,
+    };
+
+    private static IReadOnlyList<Color> ResolveCustomPalette(List<string> customPalette)
+    {
+        var colors = new List<Color>(customPalette.Count);
+        foreach (var value in customPalette)
+        {
+            colors.Add(ParseColor(value, Colors.White));
+        }
+
+        return colors.Count > 0 ? colors : NeonPalette;
+    }
+
+    private static FontWeight ParseWeight(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return FontWeights.SemiBold;
+        }
+
+        try
+        {
+            return (FontWeight)new FontWeightConverter().ConvertFromInvariantString(value)!;
+        }
+        catch (Exception ex) when (ex is FormatException or NotSupportedException)
+        {
+            return FontWeights.SemiBold;
+        }
+    }
+
+    private static Color ParseColor(string? value, Color fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return fallback;
+        }
+
+        try
+        {
+            return (Color)ColorConverter.ConvertFromString(value)!;
+        }
+        catch (FormatException)
+        {
+            return fallback;
+        }
+    }
+}
