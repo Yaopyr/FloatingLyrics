@@ -12,7 +12,8 @@ public sealed class SingleInstance : IDisposable
     private readonly Mutex _mutex;
     private readonly EventWaitHandle _signal;
     private readonly CancellationTokenSource _cancellation = new();
-    private readonly Thread? _listener;
+    private readonly string _threadName;
+    private Thread? _listener;
     private bool _disposed;
 
     public SingleInstance(string name)
@@ -22,22 +23,15 @@ public sealed class SingleInstance : IDisposable
             throw new ArgumentException("A single-instance name is required.", nameof(name));
         }
 
+        _threadName = $"{name} listener";
+
         // The event is created by both roles first so a second process can
         // always signal even if it wins the race against the first one.
         _signal = new EventWaitHandle(false, EventResetMode.AutoReset, name + SignalSuffix);
         _mutex = new Mutex(initiallyOwned: true, name, out var createdNew);
         IsFirstInstance = createdNew;
 
-        if (IsFirstInstance)
-        {
-            _listener = new Thread(Listen)
-            {
-                IsBackground = true,
-                Name = $"{name} listener",
-            };
-            _listener.Start();
-        }
-        else
+        if (!IsFirstInstance)
         {
             try
             {
@@ -53,6 +47,26 @@ public sealed class SingleInstance : IDisposable
     public bool IsFirstInstance { get; }
 
     public event Action? SecondInstanceStarted;
+
+    /// <summary>
+    /// Starts waiting for a second instance. The host calls this after wiring
+    /// <see cref="SecondInstanceStarted"/> so an early signal is not consumed
+    /// without a subscriber; the AutoReset event keeps the signal pending.
+    /// </summary>
+    public void StartListening()
+    {
+        if (_disposed || !IsFirstInstance || _listener is not null)
+        {
+            return;
+        }
+
+        _listener = new Thread(Listen)
+        {
+            IsBackground = true,
+            Name = _threadName,
+        };
+        _listener.Start();
+    }
 
     public void Dispose()
     {

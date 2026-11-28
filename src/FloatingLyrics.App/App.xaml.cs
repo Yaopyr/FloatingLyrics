@@ -59,6 +59,7 @@ public partial class App : System.Windows.Application
         }
 
         _singleInstance.SecondInstanceStarted += OnSecondInstanceStarted;
+        _singleInstance.StartListening();
         AppLog.Info("FloatingLyrics starting.");
 
         AppPaths.EnsureCreated();
@@ -185,26 +186,26 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        _appliedHotkeys = combination;
         var result = _hotkeys.TryRegister(
             system.ToggleHotkey,
             system.PauseHotkey,
             system.SettingsHotkey);
+        _appliedHotkeys = combination;
 
         var registered = new List<string>(3);
         if (result.ToggleRegistered)
         {
-            registered.Add($"显示/隐藏={system.ToggleHotkey}");
+            registered.Add($"显示/隐藏={result.ToggleCombination}");
         }
 
         if (result.PauseRegistered)
         {
-            registered.Add($"暂停/恢复={system.PauseHotkey}");
+            registered.Add($"暂停/恢复={result.PauseCombination}");
         }
 
         if (result.SettingsRegistered)
         {
-            registered.Add($"打开设置={system.SettingsHotkey}");
+            registered.Add($"打开设置={result.SettingsCombination}");
         }
 
         if (registered.Count > 0)

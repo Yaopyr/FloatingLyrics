@@ -10,15 +10,22 @@ namespace FloatingLyrics.App.Infrastructure;
 public sealed record HotkeyFailure(string Action, string Combination, int ErrorCode, string Message);
 
 /// <summary>
-/// Outcome of applying the three configurable hotkeys. Successful actions stay
-/// registered even when another combination conflicts.
+/// Outcome of applying the three configurable hotkeys. The combination fields
+/// describe what is actually registered after the pass, so an invalid new
+/// value can report the previously kept combination.
 /// </summary>
 public sealed record HotkeyRegistrationResult(
-    bool ToggleRegistered,
-    bool PauseRegistered,
-    bool SettingsRegistered,
+    string? ToggleCombination,
+    string? PauseCombination,
+    string? SettingsCombination,
     IReadOnlyList<HotkeyFailure> Failures)
 {
+    public bool ToggleRegistered => ToggleCombination is not null;
+
+    public bool PauseRegistered => PauseCombination is not null;
+
+    public bool SettingsRegistered => SettingsCombination is not null;
+
     public bool AllSucceeded => Failures.Count == 0;
 }
 
@@ -40,7 +47,7 @@ public sealed class HotkeyManager : IDisposable
 
     private readonly HwndSource _source;
     private readonly IntPtr _hwnd;
-    private readonly HashSet<int> _registered = [];
+    private readonly Dictionary<int, RegisteredHotkey> _registered = [];
     private bool _disposed;
 
     public HotkeyManager()
@@ -67,9 +74,10 @@ public sealed class HotkeyManager : IDisposable
     public event Action? SettingsRequested;
 
     /// <summary>
-    /// Unregisters the combinations registered in the previous pass and then
-    /// attempts every new combination independently. Failures are returned so
-    /// the caller can log and surface the conflicting combinations.
+    /// Applies the three combinations per action. An action whose new value
+    /// cannot be parsed keeps its previous registration; parsed actions have
+    /// only their own previous registration replaced. If nothing parses,
+    /// nothing is unregistered.
     /// </summary>
     public HotkeyRegistrationResult TryRegister(string toggle, string pause, string settings)
     {
@@ -88,28 +96,32 @@ public sealed class HotkeyManager : IDisposable
         {
             if (!TryParse(spec, out var modifiers, out var virtualKey, out var reason))
             {
-                failures.Add(new HotkeyFailure(action, spec, 0, $"组合无效：{reason}"));
+                failures.Add(new HotkeyFailure(action, spec, 0, $"组合无效：{reason}（保留原热键）"));
                 continue;
             }
 
             if (parsed.Any(existing => existing.Modifiers == modifiers && existing.VirtualKey == virtualKey))
             {
-                failures.Add(new HotkeyFailure(action, spec, 0, "与其他热键重复"));
+                failures.Add(new HotkeyFailure(action, spec, 0, "与其他热键重复（保留原热键）"));
                 continue;
             }
 
             parsed.Add((id, modifiers, virtualKey, spec, action));
         }
 
-        // Only remove what this manager registered previously; the new
-        // combinations are then registered one by one.
-        UnregisterAll();
+        // Two phases free the old combinations of successfully parsed actions
+        // before registering, so swapping two combinations cannot collide.
+        // Actions with invalid values are deliberately left untouched.
+        foreach (var (id, _, _, _, _) in parsed)
+        {
+            Unregister(id);
+        }
 
         foreach (var (id, modifiers, virtualKey, spec, action) in parsed)
         {
             if (NativeMethods.RegisterHotKey(_hwnd, id, modifiers | ModNoRepeat, virtualKey))
             {
-                _registered.Add(id);
+                _registered[id] = new RegisteredHotkey(modifiers, virtualKey, spec);
                 continue;
             }
 
@@ -122,9 +134,9 @@ public sealed class HotkeyManager : IDisposable
         }
 
         return new HotkeyRegistrationResult(
-            _registered.Contains(ToggleId),
-            _registered.Contains(PauseId),
-            _registered.Contains(SettingsId),
+            GetActiveSpec(ToggleId),
+            GetActiveSpec(PauseId),
+            GetActiveSpec(SettingsId),
             failures);
     }
 
@@ -143,13 +155,22 @@ public sealed class HotkeyManager : IDisposable
 
     private void UnregisterAll()
     {
-        foreach (var id in _registered)
+        foreach (var id in _registered.Keys.ToList())
+        {
+            Unregister(id);
+        }
+    }
+
+    private void Unregister(int id)
+    {
+        if (_registered.Remove(id))
         {
             NativeMethods.UnregisterHotKey(_hwnd, id);
         }
-
-        _registered.Clear();
     }
+
+    private string? GetActiveSpec(int id) =>
+        _registered.TryGetValue(id, out var registration) ? registration.Spec : null;
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -159,7 +180,7 @@ public sealed class HotkeyManager : IDisposable
         }
 
         var id = wParam.ToInt32();
-        if (!_registered.Contains(id))
+        if (!_registered.ContainsKey(id))
         {
             return IntPtr.Zero;
         }
@@ -279,6 +300,8 @@ public sealed class HotkeyManager : IDisposable
         SettingsId => "open settings",
         _ => $"unknown ({id})",
     };
+
+    private sealed record RegisteredHotkey(uint Modifiers, uint VirtualKey, string Spec);
 
     private static class NativeMethods
     {
