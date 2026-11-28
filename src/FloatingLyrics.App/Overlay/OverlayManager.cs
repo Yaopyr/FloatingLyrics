@@ -28,8 +28,9 @@ public sealed class OverlayManager : IDisposable
     private readonly LineStyleFactory _styleFactory = new();
     private readonly Random _random = new();
     private readonly Dictionary<int, VisibleLine> _lines = new();
-    private readonly HashSet<LyricLineWindow> _fading = new();
+    private readonly Dictionary<LyricLineWindow, PixelRect> _fading = new();
     private readonly List<DispatcherTimer> _previewTimers = new();
+    private readonly DispatcherTimer _monitorRefreshTimer;
     private bool _userVisible = true;
     private bool _fullscreenHidden;
     private bool _disposed;
@@ -39,6 +40,12 @@ public sealed class OverlayManager : IDisposable
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _config = config ?? throw new ArgumentNullException(nameof(config));
+
+        _monitorRefreshTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(300),
+        };
+        _monitorRefreshTimer.Tick += OnMonitorRefreshTick;
         _monitors.Changed += OnMonitorsChanged;
     }
 
@@ -77,7 +84,7 @@ public sealed class OverlayManager : IDisposable
 
         if (!animate)
         {
-            foreach (var window in _fading.ToList())
+            foreach (var window in _fading.Keys.ToList())
             {
                 CloseWindow(window);
             }
@@ -85,11 +92,11 @@ public sealed class OverlayManager : IDisposable
             _fading.Clear();
         }
 
-        var windows = _lines.Values.Select(line => line.Window).ToList();
+        var fading = _lines.Values.Select(line => (line.Window, line.Anchor)).ToList();
         _lines.Clear();
-        foreach (var window in windows)
+        foreach (var (window, anchor) in fading)
         {
-            BeginFade(window, animate);
+            BeginFade(window, anchor, animate);
         }
     }
 
@@ -196,6 +203,8 @@ public sealed class OverlayManager : IDisposable
 
         _disposed = true;
         _monitors.Changed -= OnMonitorsChanged;
+        _monitorRefreshTimer.Stop();
+        _monitorRefreshTimer.Tick -= OnMonitorRefreshTick;
         StopPreviewTimers();
 
         foreach (var line in _lines.Values)
@@ -205,7 +214,7 @@ public sealed class OverlayManager : IDisposable
 
         _lines.Clear();
 
-        foreach (var window in _fading)
+        foreach (var window in _fading.Keys)
         {
             CloseWindow(window);
         }
@@ -278,7 +287,7 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        BeginFade(visible.Window, animate: true);
+        BeginFade(visible.Window, visible.Anchor, animate: true);
     }
 
     private void Rebuild(VisibleLine visible, MonitorInfo? monitor, bool preserveAnchor)
@@ -385,7 +394,7 @@ public sealed class OverlayManager : IDisposable
         var margin = Math.Max(0, config.Layout.Margin) * dpiScale;
         var gap = Math.Max(0, config.Layout.Gap) * dpiScale;
         IReadOnlyList<PixelRect> occupied = config.Layout.AvoidOverlap
-            ? _lines.Values.Select(line => line.Anchor).ToList()
+            ? _lines.Values.Select(line => line.Anchor).Concat(_fading.Values).ToList()
             : Array.Empty<PixelRect>();
 
         return PlacementEngine.Place(
@@ -404,10 +413,31 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
+        // Display notifications can arrive in bursts; coalesce them so the
+        // topology has settled before any line is rebuilt.
+        _monitorRefreshTimer.Stop();
+        _monitorRefreshTimer.Start();
+    }
+
+    private void OnMonitorRefreshTick(object? sender, EventArgs e)
+    {
+        _monitorRefreshTimer.Stop();
+        ReconcileWithMonitors();
+    }
+
+    private void ReconcileWithMonitors()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         var eligible = GetEligibleMonitors();
         if (eligible.Count == 0)
         {
-            ClearAll(animate: false);
+            // A topology change can transiently enumerate no monitors. Keep the
+            // existing windows and retry on the next notification instead of
+            // destroying the lyrics.
             return;
         }
 
@@ -483,7 +513,7 @@ public sealed class OverlayManager : IDisposable
             ApplyVisibility(line.Window);
         }
 
-        foreach (var window in _fading)
+        foreach (var window in _fading.Keys)
         {
             ApplyVisibility(window);
         }
@@ -505,7 +535,7 @@ public sealed class OverlayManager : IDisposable
         window.Visibility = Visibility.Visible;
     }
 
-    private void BeginFade(LyricLineWindow window, bool animate)
+    private void BeginFade(LyricLineWindow window, PixelRect anchor, bool animate)
     {
         var fadeMs = _config.Current.Animation.FadeOutMs;
         if (!animate || fadeMs <= 0)
@@ -514,10 +544,14 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        if (!_fading.Add(window))
+        if (_fading.ContainsKey(window))
         {
             return;
         }
+
+        // Keep the fading window's anchor reserved so a newly placed line does
+        // not land on top of it while it is still visible.
+        _fading[window] = anchor;
 
         var animation = new DoubleAnimation(0, TimeSpan.FromMilliseconds(fadeMs))
         {

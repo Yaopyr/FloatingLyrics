@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using FloatingLyrics.Core.Placement;
+using Microsoft.Win32;
 
 namespace FloatingLyrics.App.Overlay;
 
@@ -20,9 +22,12 @@ public sealed class MonitorService : IDisposable
 {
     private const int WmDisplayChange = 0x007E;
     private const int WmDpiChanged = 0x02E0;
+    private const int WmSettingChange = 0x001A;
     private const uint MonitorInfoPrimary = 0x00000001;
 
     private readonly HwndSource _source;
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private readonly DispatcherTimer _refreshTimer;
     private IReadOnlyList<MonitorInfo> _monitors;
     private bool _disposed;
 
@@ -36,6 +41,18 @@ public sealed class MonitorService : IDisposable
             Height = 0,
         });
         _source.AddHook(WndProc);
+
+        // WM_DPICHANGED is only delivered to windows on the affected monitor,
+        // and the hidden helper window stays on the primary monitor, so also
+        // react to the broadcast settings/display notifications and coalesce
+        // the resulting burst.
+        _refreshTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(300),
+        };
+        _refreshTimer.Tick += OnRefreshTimerTick;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
         _monitors = Enumerate();
     }
 
@@ -52,6 +69,9 @@ public sealed class MonitorService : IDisposable
         }
 
         _disposed = true;
+        _refreshTimer.Stop();
+        _refreshTimer.Tick -= OnRefreshTimerTick;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _source.RemoveHook(WndProc);
         _source.Dispose();
         _monitors = Array.Empty<MonitorInfo>();
@@ -59,16 +79,28 @@ public sealed class MonitorService : IDisposable
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg is WmDisplayChange or WmDpiChanged)
+        if (msg is WmDisplayChange or WmDpiChanged or WmSettingChange)
         {
-            Refresh();
+            ScheduleRefresh();
         }
 
         return IntPtr.Zero;
     }
 
-    private void Refresh()
+    private void ScheduleRefresh()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _refreshTimer.Stop();
+        _refreshTimer.Start();
+    }
+
+    private void OnRefreshTimerTick(object? sender, EventArgs e)
+    {
+        _refreshTimer.Stop();
         if (_disposed)
         {
             return;
@@ -76,6 +108,23 @@ public sealed class MonitorService : IDisposable
 
         _monitors = Enumerate();
         Changed?.Invoke();
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (_dispatcher.CheckAccess())
+        {
+            ScheduleRefresh();
+        }
+        else
+        {
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(ScheduleRefresh));
+        }
     }
 
     private static IReadOnlyList<MonitorInfo> Enumerate()
