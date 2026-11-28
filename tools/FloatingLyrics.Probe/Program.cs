@@ -51,9 +51,14 @@ internal static class Program
     {
         var followAnyPlayer = args.Skip(1).Any(argument =>
             string.Equals(argument, "--any", StringComparison.OrdinalIgnoreCase));
+        var coverPath = GetOption(args, "--cover");
 
         var watcher = new SmtcPlaybackWatcher(followAnyPlayer);
         var missingReported = false;
+        var coverHandled = false;
+
+        using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        window.CancelAfter(TimeSpan.FromSeconds(10));
 
         watcher.SampleReceived += sample =>
         {
@@ -72,7 +77,36 @@ internal static class Program
             Console.WriteLine(
                 $"Title={sample.Title} | Artist={sample.Artist} | "
                 + $"Position={FormatTime(sample.Position)} | Duration={FormatTime(sample.Duration)} | "
-                + $"IsPlaying={sample.IsPlaying} | SourceId={sample.SourceId}");
+                + $"IsPlaying={sample.IsPlaying} | SourceId={sample.SourceId} | "
+                + $"Prev={sample.Capabilities.CanSkipPrevious} | "
+                + $"Pause={sample.Capabilities.CanTogglePlayPause} | "
+                + $"Next={sample.Capabilities.CanSkipNext} | "
+                + $"Cover={sample.CoverBytes is not null}");
+
+            if (coverPath is null || coverHandled)
+            {
+                return;
+            }
+
+            coverHandled = true;
+            try
+            {
+                if (sample.CoverBytes is { Length: > 0 } cover)
+                {
+                    File.WriteAllBytes(coverPath, cover);
+                    Console.WriteLine($"封面已保存: {coverPath} ({cover.Length} 字节)");
+                }
+                else
+                {
+                    Console.WriteLine("封面: 无");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"封面写入失败: {ex.GetType().Name}: {ex.Message}");
+            }
+
+            window.Cancel();
         };
 
         Console.WriteLine(followAnyPlayer
@@ -83,15 +117,18 @@ internal static class Program
         {
             await watcher.StartAsync(cancellationToken);
 
-            using var window = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            window.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
                 await Task.Delay(Timeout.InfiniteTimeSpan, window.Token);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                // The 10-second diagnostics window elapsed.
+                // The 10-second diagnostics window elapsed or the first sample was handled.
+            }
+
+            if (coverPath is not null && !coverHandled)
+            {
+                Console.WriteLine("10 秒内未获取到采样，未生成封面。");
             }
         }
         finally
@@ -223,7 +260,7 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.WriteLine("FloatingLyrics 诊断工具");
-        Console.WriteLine("  smtc [--any]                                     监听 SMTC 会话 10 秒（--any 监听任意播放器）");
+        Console.WriteLine("  smtc [--any] [--cover <path>]                    监听 SMTC 会话（--cover 在首个采样后保存封面并退出）");
         Console.WriteLine("  search --title <t> --artist <a> --duration <秒>  搜索歌曲并显示匹配结果");
         Console.WriteLine("  lyric --id <id>                                  拉取并显示歌词");
     }

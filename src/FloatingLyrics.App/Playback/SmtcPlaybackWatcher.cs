@@ -1,16 +1,25 @@
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.Core.Netease;
+using Windows.Foundation;
 using Windows.Media.Control;
+using Windows.Storage.Streams;
 
 namespace FloatingLyrics.App.Playback;
 
-public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybackWatcher
+public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybackWatcher, IPlaybackController
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
     private CancellationTokenSource? _cancellation;
     private Task? _loop;
     private bool _disposed;
+
+    // The session selected by the latest poll, used by the transport controls.
+    private volatile GlobalSystemMediaTransportControlsSession? _session;
+
+    // Cover art is cached per track key so it is read only once per song.
+    private string? _coverKey;
+    private byte[]? _coverBytes;
 
     public event Action<PlaybackSample?>? SampleReceived;
 
@@ -159,6 +168,7 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
         CancellationToken cancellationToken)
     {
         var session = SelectSession(sessions);
+        _session = session;
         if (session is null)
         {
             return null;
@@ -171,14 +181,137 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
         var timeline = session.GetTimelineProperties();
         var playback = session.GetPlaybackInfo();
 
+        var title = media.Title ?? string.Empty;
+        var artist = media.Artist ?? string.Empty;
+        var duration = Clamp(timeline.EndTime);
+        var sourceId = session.SourceAppUserModelId ?? string.Empty;
+        var trackKey = $"{title}|{artist}|{duration}|{sourceId}";
+        var coverBytes = await ResolveCoverAsync(media, trackKey, cancellationToken)
+            .ConfigureAwait(false);
+
+        var controls = playback.Controls;
         return new PlaybackSample(
-            media.Title ?? string.Empty,
-            media.Artist ?? string.Empty,
-            Clamp(timeline.EndTime),
+            title,
+            artist,
+            duration,
             Clamp(timeline.Position),
             playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
             DateTimeOffset.Now,
-            session.SourceAppUserModelId ?? string.Empty);
+            sourceId,
+            new PlaybackCapabilities(
+                controls?.IsPreviousEnabled == true,
+                controls?.IsPlayPauseToggleEnabled == true,
+                controls?.IsNextEnabled == true),
+            coverBytes);
+    }
+
+    /// <summary>
+    /// Reads the thumbnail for a new track and caches the bytes; failures yield
+    /// <c>null</c> without interrupting polling.
+    /// </summary>
+    private async Task<byte[]?> ResolveCoverAsync(
+        GlobalSystemMediaTransportControlsSessionMediaProperties media,
+        string trackKey,
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(trackKey, _coverKey, StringComparison.Ordinal))
+        {
+            return _coverBytes;
+        }
+
+        _coverKey = trackKey;
+        _coverBytes = null;
+
+        var thumbnail = media.Thumbnail;
+        if (thumbnail is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var stream = await thumbnail
+                .OpenReadAsync()
+                .AsTask(cancellationToken)
+                .ConfigureAwait(false);
+            if (stream.Size == 0)
+            {
+                return null;
+            }
+
+            var buffer = new byte[(int)stream.Size];
+            using var input = stream.GetInputStreamAt(0);
+            using var reader = new DataReader(input);
+            var loaded = (int)await reader
+                .LoadAsync((uint)buffer.Length)
+                .AsTask(cancellationToken)
+                .ConfigureAwait(false);
+            if (loaded != buffer.Length)
+            {
+                Array.Resize(ref buffer, loaded);
+            }
+
+            reader.ReadBytes(buffer);
+            _coverBytes = buffer;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Cover art is optional; a failed read must not break playback polling.
+            AppLog.Warn($"SMTC cover read failed: {Describe(ex)}");
+            _coverBytes = null;
+        }
+
+        return _coverBytes;
+    }
+
+    public Task<bool> TryTogglePlayPauseAsync(CancellationToken cancellationToken = default) =>
+        TryControlAsync(
+            static session => session.TryTogglePlayPauseAsync(),
+            "play/pause toggle",
+            cancellationToken);
+
+    public Task<bool> TrySkipNextAsync(CancellationToken cancellationToken = default) =>
+        TryControlAsync(
+            static session => session.TrySkipNextAsync(),
+            "skip next",
+            cancellationToken);
+
+    public Task<bool> TrySkipPreviousAsync(CancellationToken cancellationToken = default) =>
+        TryControlAsync(
+            static session => session.TrySkipPreviousAsync(),
+            "skip previous",
+            cancellationToken);
+
+    private async Task<bool> TryControlAsync(
+        Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> operation,
+        string operationName,
+        CancellationToken cancellationToken)
+    {
+        var session = _session;
+        if (session is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await operation(session)
+                .AsTask(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"SMTC {operationName} failed: {Describe(ex)}");
+            return false;
+        }
     }
 
     private GlobalSystemMediaTransportControlsSession? SelectSession(
