@@ -554,8 +554,8 @@ Expected: 0 错误。
 - [ ] **Step 2: 在 `LyricLineVisual` 中实现 2.5D 层**
 
 要求：
-- 用 `DepthLayout.LinePose(DepthStrength, random, random)` 生成姿态；`DepthStrength=0` 或 `SystemParameters.ClientAreaAnimation=false` 时不设置投影。
-- 投影：`Matrix3DProjection`，绕 Y 轴 yaw、绕 X 轴 pitch，`M34 = -1 / PerspectiveDistance`；投影加在整句根元素上。
+- 用 `DepthLayout.LinePose(DepthStrength, random, random)` 生成姿态；`DepthStrength=0` 或 `SystemParameters.ClientAreaAnimation=false` 时不施加姿态。
+- 2.5D 姿态：WPF 的 2D 元素没有投影矩阵（不存在 `Matrix3DProjection`/`UIElement.Projection`），且用户选择 A 而不是 Viewport3D。改用居中的 `ScaleTransform(cos(yaw), cos(pitch))` + `SkewTransform(yaw*0.5, -pitch*0.5)` 近似倾斜平面；`PerspectiveDistance` 暂不参与渲染（保留给后续透视增强）。投影/姿态加在整句根元素上。
 - 宽度/高度按 `WidthInflation` / `HeightInflation` 放大，内容居中；`ContentSize` 返回放大后的尺寸。
 - 每个单元用 `DepthLayout.UnitDepth` 调整 `Width/Height`（Scale）、`Opacity` 与 `SetTop`（VerticalOffset）；不改动 `AnimationCatalog.Pop` 的缩放终点。
 - 漂浮层：一条 `Storyboard` 驱动内部 `TranslateTransform`（X ±60% FloatAmplitude、Y ±FloatAmplitude）与 ±0.6° 旋转，周期 6–12s / FloatSpeed，随机相位，`RepeatBehavior.Forever`。
