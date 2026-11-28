@@ -27,6 +27,12 @@ public sealed partial class AcrylicMenuWindow : Window
     private static readonly Brush HoverBrush = CreateBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
     private static readonly Brush SeparatorBrush = CreateBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
 
+    // The acrylic surface supplies most of the background; the tint only adds
+    // enough darkness for text contrast. The near-opaque tint is reserved for
+    // the fallback where no blur is available.
+    private static readonly Brush AcrylicTintBrush = CreateBrush(Color.FromArgb(0x80, 0x1A, 0x1B, 0x20));
+    private static readonly Brush FallbackTintBrush = CreateBrush(Color.FromArgb(0xE6, 0x1A, 0x1B, 0x20));
+
     private readonly IReadOnlyList<AppMenuItem> _items;
     private readonly List<Row> _rows = [];
     private int _highlighted = -1;
@@ -173,7 +179,11 @@ public sealed partial class AcrylicMenuWindow : Window
         item.Invoke?.Invoke();
     }
 
-    private void OnSourceInitialized(object? sender, EventArgs e) => AcrylicBackdrop.Apply(this);
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        var acrylic = AcrylicBackdrop.Apply(this);
+        RootBorder.Background = acrylic ? AcrylicTintBrush : FallbackTintBrush;
+    }
 
     private void OnDeactivated(object? sender, EventArgs e)
     {
