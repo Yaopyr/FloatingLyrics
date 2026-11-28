@@ -100,6 +100,8 @@ public sealed class OverlayManager : IDisposable
         }
     }
 
+    public bool IsUserVisible => _userVisible;
+
     public void SetUserVisible(bool visible)
     {
         if (_disposed || _userVisible == visible)

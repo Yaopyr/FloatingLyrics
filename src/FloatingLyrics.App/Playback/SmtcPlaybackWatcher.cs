@@ -8,12 +8,16 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
-    private readonly bool _followAnyPlayer = followAnyPlayer;
     private CancellationTokenSource? _cancellation;
     private Task? _loop;
     private bool _disposed;
 
     public event Action<PlaybackSample?>? SampleReceived;
+
+    /// <summary>
+    /// Updated from the configuration service; read once per poll iteration.
+    /// </summary>
+    public bool FollowAnyPlayer { get; set; } = followAnyPlayer;
 
     public Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -185,7 +189,7 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
 
         foreach (var session in sessions)
         {
-            if (!_followAnyPlayer && !NeteaseSessionFilter.IsNetease(session.SourceAppUserModelId))
+            if (!FollowAnyPlayer && !NeteaseSessionFilter.IsNetease(session.SourceAppUserModelId))
             {
                 continue;
             }
