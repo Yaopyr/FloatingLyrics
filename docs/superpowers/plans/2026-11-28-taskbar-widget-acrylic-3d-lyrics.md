@@ -107,7 +107,7 @@ Expected: 搜索有结果并给出匹配；歌词命令输出 LRC/翻译/YRC 字
 - [ ] **Step 5: 提交**
 
 ```powershell
-git add -A
+git add src tests tools
 git commit -m "refactor: remove netease login and credential storage"
 ```
 
@@ -448,14 +448,14 @@ git commit -m "feat(playback): expose smtc controls, capabilities, and cover art
 ### Task 6: 打开网易云主程序（路径定位 + 激活）
 
 **Files:**
-- Create: `src/FloatingLyrics.Core/Windows/NetEaseInstall.cs`
-- Test: `tests/FloatingLyrics.Core.Tests/Windows/NetEaseInstallTests.cs`
-- Create: `src/FloatingLyrics.App/Infrastructure/NetEaseLauncher.cs`
+- Create: `src/FloatingLyrics.Core/Windows/NeteaseInstall.cs`
+- Test: `tests/FloatingLyrics.Core.Tests/Windows/NeteaseInstallTests.cs`
+- Create: `src/FloatingLyrics.App/Infrastructure/NeteaseLauncher.cs`
 
 **Interfaces:**
 - Produces:
 ```csharp
-public static class NetEaseInstall
+public static class NeteaseInstall
 {
     public static string? Locate(
         string? registryPath,
@@ -464,7 +464,7 @@ public static class NetEaseInstall
 }
 ```
 - 规则：`registryPath` 非空白且文件存在 → 返回；否则返回第一个存在的 fallback；都不存在 → `null`。
-- Produces: `NetEaseLauncher.TryOpen(string? sourceId = null) : bool`，注入默认构造；行为：进程存在 → 恢复并前置主窗口；否则 `Locate` → `Process.Start`；否则 `sourceId` 非空 → `explorer.exe shell:AppsFolder\<sourceId>`；全部失败返回 false 并写 `AppLog`。
+- Produces: `NeteaseLauncher.TryOpen(string? sourceId = null) : bool`，注入默认构造；行为：进程存在 → 恢复并前置主窗口；否则 `Locate` → `Process.Start`；否则 `sourceId` 非空 → `explorer.exe shell:AppsFolder\<sourceId>`；全部失败返回 false 并写 `AppLog`。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -475,7 +475,7 @@ public void Locate_PrefersExistingRegistryPath()
     var existing = new HashSet<string> { @"C:\A\cloudmusic.exe", @"C:\B\cloudmusic.exe" };
     Assert.Equal(
         @"C:\A\cloudmusic.exe",
-        NetEaseInstall.Locate(@"C:\A\cloudmusic.exe", [@"C:\B\cloudmusic.exe"], existing.Contains));
+        NeteaseInstall.Locate(@"C:\A\cloudmusic.exe", [@"C:\B\cloudmusic.exe"], existing.Contains));
 }
 
 [Fact]
@@ -483,13 +483,13 @@ public void Locate_FallsBackToFirstExistingPath()
 {
     Assert.Equal(
         @"C:\B\cloudmusic.exe",
-        NetEaseInstall.Locate(null, [@"C:\A\cloudmusic.exe", @"C:\B\cloudmusic.exe"], p => p == @"C:\B\cloudmusic.exe"));
+        NeteaseInstall.Locate(null, [@"C:\A\cloudmusic.exe", @"C:\B\cloudmusic.exe"], p => p == @"C:\B\cloudmusic.exe"));
 }
 
 [Fact]
 public void Locate_ReturnsNull_WhenNothingExists()
 {
-    Assert.Null(NetEaseInstall.Locate(null, [@"C:\A\cloudmusic.exe"], _ => false));
+    Assert.Null(NeteaseInstall.Locate(null, [@"C:\A\cloudmusic.exe"], _ => false));
 }
 ```
 
@@ -497,13 +497,13 @@ public void Locate_ReturnsNull_WhenNothingExists()
 
 Run:
 ```powershell
-& "C:\Users\11355\.dotnet\dotnet.exe" test tests/FloatingLyrics.Core.Tests/FloatingLyrics.Core.Tests.csproj -c Debug --filter "FullyQualifiedName~NetEaseInstallTests"
+& "C:\Users\11355\.dotnet\dotnet.exe" test tests/FloatingLyrics.Core.Tests/FloatingLyrics.Core.Tests.csproj -c Debug --filter "FullyQualifiedName~NeteaseInstallTests"
 ```
 Expected: 类型不存在。
 
 - [ ] **Step 3: 实现定位与启动**
 
-`NetEaseInstall` 按规则实现，不碰文件系统。`NetEaseLauncher`：
+`NeteaseInstall` 按规则实现，不碰文件系统。`NeteaseLauncher`：
 - 进程：`Process.GetProcessesByName("cloudmusic")`，用 `MainWindowHandle` 或 `EnumWindows` 找到该 PID 的可见顶层窗，`ShowWindow(SW_RESTORE)` + `SetForegroundWindow`。
 - 路径：读 `HKCU`/`HKLM` 的 `App Paths\cloudmusic.exe`，fallback `C:\Program Files\NetEase\CloudMusic\cloudmusic.exe`、`C:\Program Files (x86)\NetEase\CloudMusic\cloudmusic.exe`、`%LOCALAPPDATA%\NetEase\CloudMusic\cloudmusic.exe`。
 - 兜底：`Process.Start("explorer.exe", $"shell:AppsFolder\\{sourceId}")`。
@@ -520,7 +520,7 @@ Expected: 测试 PASS；构建 0 错误。
 - [ ] **Step 5: 提交**
 
 ```powershell
-git add src/FloatingLyrics.Core/Windows/NetEaseInstall.cs tests/FloatingLyrics.Core.Tests/Windows/NetEaseInstallTests.cs src/FloatingLyrics.App/Infrastructure/NetEaseLauncher.cs
+git add src/FloatingLyrics.Core/Windows/NeteaseInstall.cs tests/FloatingLyrics.Core.Tests/Windows/NeteaseInstallTests.cs src/FloatingLyrics.App/Infrastructure/NeteaseLauncher.cs
 git commit -m "feat: open the netease client from the app"
 ```
 
@@ -606,7 +606,7 @@ git commit -m "feat(overlay): add 2.5d depth, float, and shake to lyrics"
 
 - [ ] **Step 2: 托盘改用共享菜单**
 
-`App.xaml.cs` 构造 `AppMenu`（包含 `_overlay`、`_engine`、`_config`、打开设置、`NetEaseLauncher`、退出）；把 `AppMenu` 传入 `TrayIcon`。`TrayIcon` 右键时先 `SetForegroundWindow` 菜单宿主，再按光标位置弹出；删除 `_menu` 与登录项。
+`App.xaml.cs` 构造 `AppMenu`（包含 `_overlay`、`_engine`、`_config`、打开设置、`NeteaseLauncher`、退出）；把 `AppMenu` 传入 `TrayIcon`。`TrayIcon` 右键时先 `SetForegroundWindow` 菜单宿主，再按光标位置弹出；删除 `_menu` 与登录项。
 
 - [ ] **Step 3: 构建与手测**
 
@@ -635,7 +635,7 @@ git commit -m "feat(ui): add acrylic backdrop and shared app menu"
 - Modify: `src/FloatingLyrics.App/App.xaml.cs`
 
 **Interfaces:**
-- Consumes: `TaskbarLayout`（Task 3）、`PlaybackSample`/`IPlaybackController`（Task 5）、`NetEaseLauncher`（Task 6）、`AcrylicBackdrop`/`AppMenu`（Task 8）、`FullscreenService`、`ConfigService.System.ShowTaskbarWidget`（Task 2）
+- Consumes: `TaskbarLayout`（Task 3）、`PlaybackSample`/`IPlaybackController`（Task 5）、`NeteaseLauncher`（Task 6）、`AcrylicBackdrop`/`AppMenu`（Task 8）、`FullscreenService`、`ConfigService.System.ShowTaskbarWidget`（Task 2）
 - Produces:
 ```csharp
 public sealed record TaskbarWidgetState(
@@ -653,7 +653,7 @@ public sealed class TaskbarWidgetController : IDisposable
 ```
 - `TaskbarLocator.TryGet(out TaskbarSnapshot snapshot)`：`FindWindow("Shell_TrayWnd")`、`FindWindowEx(..., "TrayNotifyWnd")`、`GetWindowRect`、`GetDpiForWindow`；返回任务栏/通知区域矩形、所在屏幕矩形、DPI；失败返回 false。
 - 小组件窗口：无边框、Topmost、`ShowInTaskbar=false`、`ShowActivated=false`、`WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE`、`WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE`；`Apply(TaskbarWidgetState)` 更新封面/按钮/进度；事件：封面点击、上一曲、播放暂停、下一曲、右键菜单。
-- 控制器：250ms 定时器定位，`TaskbarLayout` 计算位置并用 `SetWindowPos` 物理像素设置；任务栏可见比例 < 0.6 或全屏 → 隐藏；恢复 → 显示；explorer 重启重新查找；用独立 `PlaybackClock` 插值进度；订阅 `IPlaybackWatcher.SampleReceived`；按钮调用 `IPlaybackController`；右键显示 `AppMenu`；封面点击 `NetEaseLauncher.TryOpen(sample.SourceId)`。
+- 控制器：250ms 定时器定位，`TaskbarLayout` 计算位置并用 `SetWindowPos` 物理像素设置；任务栏可见比例 < 0.6 或全屏 → 隐藏；恢复 → 显示；explorer 重启重新查找；用独立 `PlaybackClock` 插值进度；订阅 `IPlaybackWatcher.SampleReceived`；按钮调用 `IPlaybackController`；右键显示 `AppMenu`；封面点击 `NeteaseLauncher.TryOpen(sample.SourceId)`。
 - `App.xaml.cs`：创建/启动/释放控制器；`OnConfigChanged` 调 `SetEnabled(config.System.ShowTaskbarWidget)`；`OnFullscreenChanged` 调 `SetFullscreenHidden`；`ShowTaskbarWidget` 默认 true。
 
 - [ ] **Step 1: 实现定位器与窗口**
@@ -732,7 +732,7 @@ Expected: 0 错误。启动设置：深色亚克力、圆角、侧边栏五区�
 - [ ] **Step 5: 提交**
 
 ```powershell
-git add -A
+git add src/FloatingLyrics.App/Settings
 git commit -m "feat(settings): acrylic shell with sidebar navigation"
 ```
 
