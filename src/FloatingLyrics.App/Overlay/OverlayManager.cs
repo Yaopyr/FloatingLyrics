@@ -1,0 +1,623 @@
+using System.Windows;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using FloatingLyrics.App.Configuration;
+using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Placement;
+
+namespace FloatingLyrics.App.Overlay;
+
+/// <summary>
+/// Owns one transparent <see cref="LyricLineWindow"/> per visible lyric line,
+/// turns scheduler events into per-unit pop animations, and keeps every window
+/// inside a configured monitor work area. It also applies the combined
+/// user/fullscreen visibility state and adapts to display topology changes.
+/// </summary>
+public sealed class OverlayManager : IDisposable
+{
+    private const double WindowPadding = 120;
+    private const double MinFontScale = 0.5;
+    private const double TranslationScale = 0.55;
+    private const double TranslationOpacity = 0.85;
+    private const int PreviewUnitIntervalMs = 120;
+
+    private readonly MonitorService _monitors;
+    private readonly GlyphBitmapCache _cache;
+    private readonly ConfigService _config;
+    private readonly LineStyleFactory _styleFactory = new();
+    private readonly Random _random = new();
+    private readonly Dictionary<int, VisibleLine> _lines = new();
+    private readonly HashSet<LyricLineWindow> _fading = new();
+    private readonly List<DispatcherTimer> _previewTimers = new();
+    private bool _userVisible = true;
+    private bool _fullscreenHidden;
+    private bool _disposed;
+
+    public OverlayManager(MonitorService monitors, GlyphBitmapCache cache, ConfigService config)
+    {
+        _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
+        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _config = config ?? throw new ArgumentNullException(nameof(config));
+        _monitors.Changed += OnMonitorsChanged;
+    }
+
+    public void Handle(LyricEvent evt, LyricDocument document)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        switch (evt.Kind)
+        {
+            case LyricEventKind.Reset:
+                ClearAll(animate: false);
+                break;
+            case LyricEventKind.LineShown:
+                ShowLine(evt.LineIndex, document, evt.Animate);
+                break;
+            case LyricEventKind.UnitShown:
+                ShowUnit(evt.LineIndex, evt.UnitIndex, evt.Animate);
+                break;
+            case LyricEventKind.LineHidden:
+                HideLine(evt.LineIndex);
+                break;
+        }
+    }
+
+    public void ClearAll(bool animate = true)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        StopPreviewTimers();
+
+        if (!animate)
+        {
+            foreach (var window in _fading.ToList())
+            {
+                CloseWindow(window);
+            }
+
+            _fading.Clear();
+        }
+
+        var windows = _lines.Values.Select(line => line.Window).ToList();
+        _lines.Clear();
+        foreach (var window in windows)
+        {
+            BeginFade(window, animate);
+        }
+    }
+
+    public void SetUserVisible(bool visible)
+    {
+        if (_disposed || _userVisible == visible)
+        {
+            return;
+        }
+
+        _userVisible = visible;
+        ApplyVisibilityToAll();
+    }
+
+    public void SetFullscreenHidden(bool hidden)
+    {
+        if (_disposed || _fullscreenHidden == hidden)
+        {
+            return;
+        }
+
+        _fullscreenHidden = hidden;
+        ApplyVisibilityToAll();
+    }
+
+    public void RefreshStyle()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var eligible = GetEligibleMonitors();
+        foreach (var visible in _lines.Values.ToList())
+        {
+            var monitor = FindContainingMonitor(visible.Anchor, eligible);
+            Rebuild(visible, monitor, preserveAnchor: monitor is not null);
+        }
+    }
+
+    /// <summary>
+    /// Shows a synthetic line without going through the scheduler. Each call
+    /// fades out the previous preview line so repeated calls stay readable.
+    /// </summary>
+    public void ShowPreview(string text, string? translation = null)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        ClearAll(animate: true);
+
+        var monitor = PickMonitor();
+        if (monitor is null)
+        {
+            return;
+        }
+
+        var line = CreatePreviewLine(text.Trim(), translation);
+        var prepared = Prepare(line, 0, monitor, anchorOverride: null);
+        var visible = new VisibleLine(0, line, prepared.Window, prepared.Visual, prepared.Anchor, monitor.DpiScale);
+        _lines[0] = visible;
+
+        prepared.Window.Show();
+        prepared.Window.PlaceAt(prepared.Anchor);
+        ApplyVisibility(prepared.Window);
+
+        // The first unit is due at once; the rest follow one every 120 ms.
+        var unitIndex = 0;
+        if (line.Units.Count > 0)
+        {
+            prepared.Visual.Pop(0, animate: true);
+            visible.ShownUnitCount = 1;
+            unitIndex = 1;
+        }
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PreviewUnitIntervalMs) };
+        timer.Tick += (_, _) =>
+        {
+            if (_disposed || unitIndex >= line.Units.Count)
+            {
+                timer.Stop();
+                _previewTimers.Remove(timer);
+                return;
+            }
+
+            prepared.Visual.Pop(unitIndex, animate: true);
+            visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
+            unitIndex++;
+        };
+        _previewTimers.Add(timer);
+        timer.Start();
+
+        prepared.Visual.ShowTranslation();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _monitors.Changed -= OnMonitorsChanged;
+        StopPreviewTimers();
+
+        foreach (var line in _lines.Values)
+        {
+            CloseWindow(line.Window);
+        }
+
+        _lines.Clear();
+
+        foreach (var window in _fading)
+        {
+            CloseWindow(window);
+        }
+
+        _fading.Clear();
+    }
+
+    private void ShowLine(int lineIndex, LyricDocument document, bool animate)
+    {
+        if (lineIndex < 0 || lineIndex >= document.Lines.Count)
+        {
+            return;
+        }
+
+        if (_lines.Remove(lineIndex, out var existing))
+        {
+            CloseWindow(existing.Window);
+        }
+
+        var monitor = PickMonitor();
+        if (monitor is null)
+        {
+            return;
+        }
+
+        var line = document.Lines[lineIndex];
+        var prepared = Prepare(line, lineIndex, monitor, anchorOverride: null);
+        var visible = new VisibleLine(
+            lineIndex,
+            line,
+            prepared.Window,
+            prepared.Visual,
+            prepared.Anchor,
+            monitor.DpiScale);
+
+        _lines[lineIndex] = visible;
+        prepared.Window.Show();
+        prepared.Window.PlaceAt(prepared.Anchor);
+        ApplyVisibility(prepared.Window);
+
+        if (!animate)
+        {
+            var due = line.Units.Count(unit => unit.AppearAt <= line.Start);
+            ShowUnitsStatically(visible, due);
+        }
+
+        prepared.Visual.ShowTranslation();
+    }
+
+    private void ShowUnit(int lineIndex, int unitIndex, bool animate)
+    {
+        if (!_lines.TryGetValue(lineIndex, out var visible))
+        {
+            return;
+        }
+
+        if (unitIndex < 0 || unitIndex >= visible.Line.Units.Count)
+        {
+            return;
+        }
+
+        visible.Visual.Pop(unitIndex, animate);
+        visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
+    }
+
+    private void HideLine(int lineIndex)
+    {
+        if (!_lines.Remove(lineIndex, out var visible))
+        {
+            return;
+        }
+
+        BeginFade(visible.Window, animate: true);
+    }
+
+    private void Rebuild(VisibleLine visible, MonitorInfo? monitor, bool preserveAnchor)
+    {
+        var target = monitor ?? PickMonitor();
+        if (target is null)
+        {
+            _lines.Remove(visible.LineIndex);
+            CloseWindow(visible.Window);
+            return;
+        }
+
+        _lines.Remove(visible.LineIndex);
+        var prepared = Prepare(
+            visible.Line,
+            visible.LineIndex,
+            target,
+            preserveAnchor ? visible.Anchor : null);
+        CloseWindow(visible.Window);
+
+        var replacement = new VisibleLine(
+            visible.LineIndex,
+            visible.Line,
+            prepared.Window,
+            prepared.Visual,
+            prepared.Anchor,
+            target.DpiScale)
+        {
+            ShownUnitCount = visible.ShownUnitCount,
+        };
+
+        _lines[replacement.LineIndex] = replacement;
+        prepared.Window.Show();
+        prepared.Window.PlaceAt(prepared.Anchor);
+        ApplyVisibility(prepared.Window);
+        ShowUnitsStatically(replacement, replacement.ShownUnitCount);
+        prepared.Visual.ShowTranslation();
+    }
+
+    private PreparedLine Prepare(LyricLine line, int lineIndex, MonitorInfo monitor, PixelRect? anchorOverride)
+    {
+        var config = _config.Current;
+        var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
+        var animation = new AnimationSettings(
+            config.Animation.Elastic,
+            config.Animation.Rotate,
+            config.Animation.FlyIn,
+            config.Animation.SpeedMultiplier,
+            config.Animation.JitterPixels,
+            config.Animation.JitterDegrees);
+        var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
+            ? new TranslationStyle(TranslationScale, TranslationOpacity)
+            : null;
+
+        var style = _styleFactory.Create(config, lineIndex, dpiScale, _random);
+        var visual = new LyricLineVisual(line, style, _cache, animation, translation);
+
+        var maxWidth = monitor.WorkArea.Width * config.Layout.MaxWidthRatio;
+        var windowWidth = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
+        if (maxWidth > 0 && windowWidth > maxWidth)
+        {
+            var ratio = Math.Clamp(maxWidth / windowWidth, MinFontScale, 1.0);
+            if (ratio < 1.0)
+            {
+                style = style with { FontSize = style.FontSize * ratio };
+                visual = new LyricLineVisual(line, style, _cache, animation, translation);
+            }
+        }
+
+        var window = new LyricLineWindow(visual, WindowPadding);
+        var anchor = anchorOverride is { } preferred
+            ? FitAnchor(preferred, visual, monitor, dpiScale, config)
+            : PlaceWindow(visual, monitor, dpiScale, config);
+
+        return new PreparedLine(window, visual, anchor);
+    }
+
+    private PixelRect FitAnchor(
+        PixelRect preferred,
+        LyricLineVisual visual,
+        MonitorInfo monitor,
+        double dpiScale,
+        AppConfig config)
+    {
+        var width = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
+        var height = (visual.ContentSize.Height + WindowPadding * 2) * dpiScale;
+        var clamped = ClampInto(new PixelRect(preferred.X, preferred.Y, width, height), monitor.WorkArea);
+
+        // When the rebuilt window no longer fits at the old anchor, fall back to
+        // a fresh random placement inside the monitor instead of clipping it.
+        return clamped.Width + 0.5 >= width && clamped.Height + 0.5 >= height
+            ? clamped
+            : PlaceWindow(visual, monitor, dpiScale, config);
+    }
+
+    private PixelRect PlaceWindow(
+        LyricLineVisual visual,
+        MonitorInfo monitor,
+        double dpiScale,
+        AppConfig config)
+    {
+        var width = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
+        var height = (visual.ContentSize.Height + WindowPadding * 2) * dpiScale;
+        var margin = Math.Max(0, config.Layout.Margin) * dpiScale;
+        var gap = Math.Max(0, config.Layout.Gap) * dpiScale;
+        IReadOnlyList<PixelRect> occupied = config.Layout.AvoidOverlap
+            ? _lines.Values.Select(line => line.Anchor).ToList()
+            : Array.Empty<PixelRect>();
+
+        return PlacementEngine.Place(
+            width,
+            height,
+            new[] { monitor.WorkArea },
+            occupied,
+            new PlacementOptions(margin, gap),
+            _random);
+    }
+
+    private void OnMonitorsChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var eligible = GetEligibleMonitors();
+        if (eligible.Count == 0)
+        {
+            ClearAll(animate: false);
+            return;
+        }
+
+        foreach (var visible in _lines.Values.ToList())
+        {
+            var monitor = FindContainingMonitor(visible.Anchor, eligible);
+            if (monitor is not null && Math.Abs(monitor.DpiScale - visible.DpiScale) < 0.001)
+            {
+                continue;
+            }
+
+            Rebuild(visible, monitor, preserveAnchor: monitor is not null);
+        }
+    }
+
+    private IReadOnlyList<MonitorInfo> GetEligibleMonitors()
+    {
+        var all = _monitors.GetMonitors();
+        if (all.Count == 0)
+        {
+            return all;
+        }
+
+        var configured = _config.Current.Layout.Monitors;
+        if (configured.Count == 0)
+        {
+            return all;
+        }
+
+        var selected = all
+            .Where(monitor => configured.Contains(monitor.Id, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+
+        return selected.Count > 0 ? selected : all;
+    }
+
+    private MonitorInfo? PickMonitor()
+    {
+        var eligible = GetEligibleMonitors();
+        return eligible.Count == 0 ? null : eligible[_random.Next(eligible.Count)];
+    }
+
+    private static MonitorInfo? FindContainingMonitor(PixelRect rect, IReadOnlyList<MonitorInfo> monitors)
+    {
+        foreach (var monitor in monitors)
+        {
+            var area = monitor.WorkArea;
+            if (rect.X >= area.X
+                && rect.Y >= area.Y
+                && rect.Right <= area.Right
+                && rect.Bottom <= area.Bottom)
+            {
+                return monitor;
+            }
+        }
+
+        return null;
+    }
+
+    private static PixelRect ClampInto(PixelRect rect, PixelRect area)
+    {
+        var width = Math.Min(rect.Width, area.Width);
+        var height = Math.Min(rect.Height, area.Height);
+        var x = Math.Clamp(rect.X, area.X, Math.Max(area.X, area.Right - width));
+        var y = Math.Clamp(rect.Y, area.Y, Math.Max(area.Y, area.Bottom - height));
+        return new PixelRect(x, y, width, height);
+    }
+
+    private void ApplyVisibilityToAll()
+    {
+        foreach (var line in _lines.Values)
+        {
+            ApplyVisibility(line.Window);
+        }
+
+        foreach (var window in _fading)
+        {
+            ApplyVisibility(window);
+        }
+    }
+
+    private void ApplyVisibility(LyricLineWindow window)
+    {
+        if (!_userVisible || _fullscreenHidden)
+        {
+            window.Visibility = Visibility.Hidden;
+            return;
+        }
+
+        if (!window.IsVisible)
+        {
+            window.Show();
+        }
+
+        window.Visibility = Visibility.Visible;
+    }
+
+    private void BeginFade(LyricLineWindow window, bool animate)
+    {
+        var fadeMs = _config.Current.Animation.FadeOutMs;
+        if (!animate || fadeMs <= 0)
+        {
+            CloseWindow(window);
+            return;
+        }
+
+        if (!_fading.Add(window))
+        {
+            return;
+        }
+
+        var animation = new DoubleAnimation(0, TimeSpan.FromMilliseconds(fadeMs))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+        };
+        animation.Completed += (_, _) =>
+        {
+            _fading.Remove(window);
+            CloseWindow(window);
+        };
+        window.BeginAnimation(UIElement.OpacityProperty, animation);
+    }
+
+    private static void ShowUnitsStatically(VisibleLine visible, int count)
+    {
+        var limit = Math.Min(count, visible.Line.Units.Count);
+        for (var index = 0; index < limit; index++)
+        {
+            visible.Visual.Pop(index, animate: false);
+        }
+
+        visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, limit);
+    }
+
+    private static void CloseWindow(LyricLineWindow window)
+    {
+        window.BeginAnimation(UIElement.OpacityProperty, null);
+        window.Opacity = 1;
+        window.Close();
+    }
+
+    private void StopPreviewTimers()
+    {
+        foreach (var timer in _previewTimers)
+        {
+            timer.Stop();
+        }
+
+        _previewTimers.Clear();
+    }
+
+    private static LyricLine CreatePreviewLine(string text, string? translation)
+    {
+        var unitCount = Math.Clamp((int)Math.Ceiling(text.Length / 2.0), 3, 5);
+        unitCount = Math.Min(unitCount, text.Length);
+
+        var units = new List<LyricUnit>(unitCount);
+        var baseLength = text.Length / unitCount;
+        var remainder = text.Length % unitCount;
+        var offset = 0;
+        for (var index = 0; index < unitCount; index++)
+        {
+            var length = baseLength + (index < remainder ? 1 : 0);
+            if (length <= 0)
+            {
+                continue;
+            }
+
+            units.Add(new LyricUnit(
+                text.Substring(offset, length),
+                TimeSpan.FromMilliseconds(index * PreviewUnitIntervalMs),
+                false));
+            offset += length;
+        }
+
+        return new LyricLine(TimeSpan.Zero, TimeSpan.FromSeconds(5), text, translation, units);
+    }
+
+    private sealed class VisibleLine
+    {
+        public VisibleLine(
+            int lineIndex,
+            LyricLine line,
+            LyricLineWindow window,
+            LyricLineVisual visual,
+            PixelRect anchor,
+            double dpiScale)
+        {
+            LineIndex = lineIndex;
+            Line = line;
+            Window = window;
+            Visual = visual;
+            Anchor = anchor;
+            DpiScale = dpiScale;
+        }
+
+        public int LineIndex { get; }
+
+        public LyricLine Line { get; }
+
+        public LyricLineWindow Window { get; }
+
+        public LyricLineVisual Visual { get; }
+
+        public PixelRect Anchor { get; }
+
+        public double DpiScale { get; }
+
+        public int ShownUnitCount { get; set; }
+    }
+
+    private sealed record PreparedLine(LyricLineWindow Window, LyricLineVisual Visual, PixelRect Anchor);
+}
