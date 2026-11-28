@@ -14,6 +14,8 @@ public static class AppPaths
 
     public static string LyricsDirectory => Path.Combine(Root, "lyrics");
 
+    public static string SongMatchCacheFile => Path.Combine(Root, "song-matches.json");
+
     public static string LogsDirectory => Path.Combine(Root, "logs");
 
     public static void EnsureCreated()

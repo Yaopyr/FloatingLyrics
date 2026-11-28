@@ -1,0 +1,521 @@
+using System.Globalization;
+using System.Windows.Threading;
+using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Infrastructure;
+using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Playback;
+using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Matching;
+using FloatingLyrics.Core.Netease;
+using FloatingLyrics.Core.Playback;
+
+namespace FloatingLyrics.App.Engine;
+
+/// <summary>
+/// Follows <see cref="IPlaybackWatcher"/> samples, resolves the current song on
+/// NetEase, loads its lyrics and drives <see cref="LyricScheduler"/> events into
+/// <see cref="OverlayManager"/>. Watcher events arrive on a background thread
+/// and are marshalled to the UI dispatcher; all overlay work stays there.
+/// </summary>
+public sealed class LyricEngine : IDisposable
+{
+    private const double OffsetEpsilon = 1e-6;
+
+    private static readonly TimeSpan ResyncThreshold = TimeSpan.FromSeconds(1.5);
+
+    private const string WaitingStatus = "等待网易云音乐播放";
+    private const string MatchingStatus = "匹配歌曲…";
+    private const string LoadedStatus = "歌词已加载";
+    private const string NotMatchedStatus = "未匹配到歌词";
+    private const string NoLyricStatus = "无歌词";
+    private const string FailedStatus = "加载失败";
+
+    private readonly IPlaybackWatcher _watcher;
+    private readonly NeteaseClient _netease;
+    private readonly LyricScheduler _scheduler;
+    private readonly OverlayManager _overlay;
+    private readonly ConfigService _config;
+    private readonly SongMatchCacheStore _matches;
+    private readonly LyricDocumentBuilder _builder = new();
+    private readonly PlaybackClock _clock = new();
+    private readonly Dispatcher _dispatcher;
+
+    private CancellationTokenSource? _loadCancellation;
+    private PlaybackSample? _currentSample;
+    private string? _songKey;
+    private LyricDocument? _document;
+    private TimeSpan? _lastScheduled;
+    private int _appliedMaxVisibleLines;
+    private double _appliedSyncOffset;
+    private string _status = WaitingStatus;
+    private bool _paused;
+    private bool _started;
+    private bool _disposed;
+
+    public LyricEngine(
+        IPlaybackWatcher watcher,
+        NeteaseClient netease,
+        LyricScheduler scheduler,
+        OverlayManager overlay,
+        ConfigService config,
+        LyricCacheStore cache,
+        SongMatchCacheStore matches)
+    {
+        _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
+        _netease = netease ?? throw new ArgumentNullException(nameof(netease));
+        _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
+        _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
+        _config = config ?? throw new ArgumentNullException(nameof(config));
+        _matches = matches ?? throw new ArgumentNullException(nameof(matches));
+
+        // The host wires the same lyric cache into NeteaseClient, which owns the
+        // 30-day payload cache; the engine only needs the store to be present.
+        ArgumentNullException.ThrowIfNull(cache);
+
+        _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+    }
+
+    public event Action<string>? StatusChanged;
+
+    public string Status => _status;
+
+    public bool IsPaused => _paused;
+
+    public PlaybackSample? CurrentSample => _currentSample;
+
+    public void Start()
+    {
+        if (_disposed || _started)
+        {
+            return;
+        }
+
+        _started = true;
+        _appliedSyncOffset = _config.Current.Lyrics.SyncOffsetSeconds;
+        _config.Changed += OnConfigChanged;
+        _watcher.SampleReceived += OnWatcherSample;
+        SetStatus(WaitingStatus);
+        _ = StartWatcherAsync();
+    }
+
+    public void TogglePause()
+    {
+        Dispatch(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _paused = !_paused;
+        });
+    }
+
+    public void RematchCurrentSong()
+    {
+        Dispatch(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var sample = _currentSample;
+            var key = _songKey;
+            if (sample is null || key is null)
+            {
+                return;
+            }
+
+            _matches.Remove(sample.Title, sample.Artist, sample.Duration);
+            _document = null;
+            _lastScheduled = null;
+            BeginLoad(sample.Title, sample.Artist, sample.Duration, key);
+        });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _watcher.SampleReceived -= OnWatcherSample;
+        _config.Changed -= OnConfigChanged;
+        CancelLoad();
+        _document = null;
+        _lastScheduled = null;
+
+        try
+        {
+            // The watcher poll loop uses ConfigureAwait(false) and the sample
+            // handler no longer touches the dispatcher, so a bounded wait here
+            // cannot deadlock the UI thread.
+            _watcher.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Playback watcher failed to stop.", ex);
+        }
+    }
+
+    private async Task StartWatcherAsync()
+    {
+        try
+        {
+            await _watcher.StartAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Playback watcher failed to start.", ex);
+            SetStatus(FailedStatus);
+        }
+    }
+
+    private void OnWatcherSample(PlaybackSample? sample)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Dispatch(() => HandleSample(sample));
+    }
+
+    private void HandleSample(PlaybackSample? sample)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (sample is null)
+            {
+                HandleNoPlayback();
+                return;
+            }
+
+            _currentSample = sample;
+            var key = BuildSongKey(sample);
+            if (!string.Equals(key, _songKey, StringComparison.Ordinal))
+            {
+                _songKey = key;
+                PrepareSongChange(sample);
+            }
+
+            UpdatePlayback(sample);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Lyric engine sample handling failed.", ex);
+            SetStatus(FailedStatus);
+        }
+    }
+
+    private void HandleNoPlayback()
+    {
+        if (_currentSample is null && _songKey is null && _document is null)
+        {
+            return;
+        }
+
+        CancelLoad();
+        _currentSample = null;
+        _songKey = null;
+        _document = null;
+        _lastScheduled = null;
+        _clock.Reset();
+        _overlay.ClearAll();
+        SetStatus(WaitingStatus);
+    }
+
+    private void PrepareSongChange(PlaybackSample sample)
+    {
+        _document = null;
+        _lastScheduled = null;
+        _clock.Reset();
+        _clock.TrackSong(sample.Duration);
+
+        // Anchor before the load starts: a fully cached load can complete
+        // synchronously, and its seek must not fall back to position zero.
+        _clock.Update(
+            new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt),
+            DateTimeOffset.Now);
+
+        _overlay.ClearAll();
+        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey!);
+    }
+
+    private void BeginLoad(string title, string artist, TimeSpan duration, string key)
+    {
+        CancelLoad();
+
+        var cancellation = new CancellationTokenSource();
+        _loadCancellation = cancellation;
+        SetStatus(MatchingStatus);
+        _ = LoadAsync(title, artist, duration, key, cancellation);
+    }
+
+    private async Task LoadAsync(
+        string title,
+        string artist,
+        TimeSpan duration,
+        string key,
+        CancellationTokenSource cancellation)
+    {
+        var token = cancellation.Token;
+
+        try
+        {
+            var songId = _matches.TryGet(title, artist, duration);
+            if (songId is null)
+            {
+                var query = $"{title} {artist}".Trim();
+                var candidates = await _netease.SearchAsync(query, token).ConfigureAwait(true);
+                if (!IsCurrent(key, token))
+                {
+                    return;
+                }
+
+                var match = SongMatcher.Match(new NowPlayingSong(title, artist, duration), candidates);
+                if (match is null)
+                {
+                    SetStatus(NotMatchedStatus);
+                    return;
+                }
+
+                songId = match.Id;
+                _matches.Put(title, artist, duration, match.Id);
+            }
+
+            var payload = await _netease.GetLyricsAsync(songId.Value, token).ConfigureAwait(true);
+            if (!IsCurrent(key, token))
+            {
+                return;
+            }
+
+            if (payload is null)
+            {
+                SetStatus(NoLyricStatus);
+                return;
+            }
+
+            var document = _builder.Build(payload.Lrc, payload.TranslationLrc, payload.Yrc);
+            if (!IsCurrent(key, token))
+            {
+                return;
+            }
+
+            if (document.Lines.Count == 0)
+            {
+                SetStatus(NoLyricStatus);
+                return;
+            }
+
+            ApplyDocument(document);
+            SetStatus(LoadedStatus);
+            AppLog.Info($"Lyrics loaded: song {songId.Value} ({title} - {artist}).");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A newer song or shutdown superseded this load.
+        }
+        catch (Exception ex)
+        {
+            if (!IsCurrent(key, token))
+            {
+                return;
+            }
+
+            AppLog.Error($"Lyrics failed for {title} - {artist}.", ex);
+            SetStatus(FailedStatus);
+        }
+        finally
+        {
+            if (ReferenceEquals(_loadCancellation, cancellation))
+            {
+                _loadCancellation = null;
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private void ApplyDocument(LyricDocument document)
+    {
+        var maxVisibleLines = _config.Current.Layout.MaxVisibleLines;
+        _document = document;
+        _scheduler.Load(document, maxVisibleLines);
+        _appliedMaxVisibleLines = maxVisibleLines;
+
+        // LyricScheduler.Load resets silently, so make the overlay match the
+        // fresh scheduler state before seeking to the current position.
+        _overlay.ClearAll(animate: false);
+        Reseek();
+    }
+
+    private void Reseek()
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        SeekAt(_clock.GetPosition(DateTimeOffset.Now) + CurrentOffset());
+    }
+
+    private void UpdatePlayback(PlaybackSample sample)
+    {
+        var now = DateTimeOffset.Now;
+        var snapshot = new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt);
+        var clockSeek = _clock.Update(snapshot, now);
+
+        // Paused frames (user pause or a paused player) must not advance, pop or
+        // reset anything; sparse SMTC sampling can also report a false seek there.
+        if (!sample.IsPlaying || _paused || _document is null)
+        {
+            return;
+        }
+
+        var position = _clock.GetPosition(now) + CurrentOffset();
+
+        // A backward jump while paused is not reported as a seek by the clock,
+        // so also resync when the position diverges from the last scheduled one.
+        var drifted = _lastScheduled is { } last
+            && (position - last).Duration() > ResyncThreshold;
+
+        if (clockSeek || drifted)
+        {
+            SeekAt(position);
+        }
+        else
+        {
+            TickAt(position);
+        }
+    }
+
+    private void TickAt(TimeSpan position)
+    {
+        var document = _document;
+        if (document is null)
+        {
+            return;
+        }
+
+        foreach (var lyricEvent in _scheduler.Tick(position))
+        {
+            _overlay.Handle(lyricEvent, document);
+        }
+
+        _lastScheduled = position;
+        _appliedSyncOffset = _config.Current.Lyrics.SyncOffsetSeconds;
+    }
+
+    private void SeekAt(TimeSpan position)
+    {
+        var document = _document;
+        if (document is null)
+        {
+            return;
+        }
+
+        foreach (var lyricEvent in _scheduler.Seek(position))
+        {
+            _overlay.Handle(lyricEvent, document);
+        }
+
+        _lastScheduled = position;
+        _appliedSyncOffset = _config.Current.Lyrics.SyncOffsetSeconds;
+    }
+
+    private void OnConfigChanged(AppConfig config)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            var maxVisibleLines = config.Layout.MaxVisibleLines;
+            var linesChanged = _document is not null
+                && maxVisibleLines != _appliedMaxVisibleLines;
+
+            if (linesChanged)
+            {
+                _scheduler.Load(_document!, maxVisibleLines);
+                _appliedMaxVisibleLines = maxVisibleLines;
+                _overlay.ClearAll(animate: false);
+                Reseek();
+            }
+
+            var offset = config.Lyrics.SyncOffsetSeconds;
+            var offsetChanged = Math.Abs(offset - _appliedSyncOffset) > OffsetEpsilon;
+            if (offsetChanged && !linesChanged && _document is not null)
+            {
+                Reseek();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Lyric engine config change failed.", ex);
+        }
+    }
+
+    private bool IsCurrent(string key, CancellationToken token) =>
+        !_disposed
+        && !token.IsCancellationRequested
+        && string.Equals(_songKey, key, StringComparison.Ordinal);
+
+    private TimeSpan CurrentOffset() =>
+        TimeSpan.FromSeconds(_config.Current.Lyrics.SyncOffsetSeconds);
+
+    private void SetStatus(string status)
+    {
+        if (string.Equals(_status, status, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _status = status;
+        StatusChanged?.Invoke(status);
+    }
+
+    private void CancelLoad()
+    {
+        var cancellation = _loadCancellation;
+        _loadCancellation = null;
+
+        // The load task observes the token and disposes the source in its finally.
+        cancellation?.Cancel();
+    }
+
+    private void Dispatch(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher ?? _dispatcher;
+        if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (dispatcher.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(DispatcherPriority.Background, action);
+        }
+    }
+
+    private static string BuildSongKey(PlaybackSample sample)
+    {
+        var seconds = (long)Math.Round(sample.Duration.TotalSeconds, MidpointRounding.AwayFromZero);
+        return $"{sample.Title}|{sample.Artist}|{seconds.ToString(CultureInfo.InvariantCulture)}";
+    }
+}
