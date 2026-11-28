@@ -8,6 +8,7 @@ using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Preview;
 using FloatingLyrics.App.Settings;
+using FloatingLyrics.App.Taskbar;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Netease;
@@ -32,6 +33,7 @@ public partial class App : System.Windows.Application
     private LyricEngine? _engine;
     private AppMenu? _appMenu;
     private TrayIcon? _tray;
+    private TaskbarWidgetController? _taskbarWidget;
     private HotkeyManager? _hotkeys;
     private SettingsWindow? _settingsWindow;
     private (string Toggle, string Pause, string Settings)? _appliedHotkeys;
@@ -100,6 +102,11 @@ public partial class App : System.Windows.Application
         _appMenu = new AppMenu(_config, _engine, _overlay, OpenSettings, RequestExit, NeteaseLauncher.TryOpen);
         _tray = new TrayIcon(_engine, _appMenu, OpenSettings);
         AppLog.Info("Tray icon created.");
+
+        _taskbarWidget = new TaskbarWidgetController(_watcher, _watcher, _appMenu);
+        _taskbarWidget.Start();
+        _taskbarWidget.SetFullscreenHidden(_fullscreen.IsFullscreen);
+        _taskbarWidget.SetEnabled(_config.Current.System.ShowTaskbarWidget);
         _hotkeys = new HotkeyManager();
         _hotkeys.ToggleRequested += OnToggleHotkey;
         _hotkeys.PauseRequested += OnPauseHotkey;
@@ -140,6 +147,8 @@ public partial class App : System.Windows.Application
                 _hotkeys = null;
             }
 
+            TryDispose("taskbar widget", _taskbarWidget);
+            _taskbarWidget = null;
             TryDispose("tray icon", _tray);
             _tray = null;
             _appMenu = null;
@@ -242,6 +251,7 @@ public partial class App : System.Windows.Application
     private void OnFullscreenChanged(bool isFullscreen)
     {
         _isFullscreen = isFullscreen;
+        _taskbarWidget?.SetFullscreenHidden(isFullscreen);
 
         if (_config is null)
         {
@@ -269,6 +279,7 @@ public partial class App : System.Windows.Application
         }
 
         ApplyHotkeys(config.System);
+        _taskbarWidget?.SetEnabled(config.System.ShowTaskbarWidget);
 
         // Restyle already-visible lines for every config source, including
         // manual edits of config.json while the settings window is closed.
