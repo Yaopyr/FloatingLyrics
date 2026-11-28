@@ -27,14 +27,15 @@ public sealed class PlaybackClock
         }
 
         var position = Clamp(snapshot.Position);
-        var predicted = GetPosition(now);
-        var deviation = (position - predicted).Duration();
-
-        // A playing-to-paused transition makes the previous extrapolation overshoot;
-        // that is expected drift, not a seek.
         var pauseTransition = _isPlaying && !snapshot.IsPlaying;
+
+        // On a playing-to-paused transition the extrapolated position overshoots by the
+        // sample latency, so compare against the last anchor instead. Any real jump
+        // larger than the seek threshold still counts as a seek.
+        var reference = pauseTransition ? Clamp(_anchorPosition) : GetPosition(now);
+        var deviation = (position - reference).Duration();
+
         var seek = _hasAnchor
-            && !pauseTransition
             && position > TimeSpan.Zero
             && deviation > SeekThreshold;
 

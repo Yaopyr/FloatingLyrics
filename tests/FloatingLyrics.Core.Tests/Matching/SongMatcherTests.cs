@@ -49,8 +49,8 @@ public class SongMatcherTests
         var now = new NowPlayingSong("起风了", "买辣椒也用券", TimeSpan.FromSeconds(325));
         var candidates = new[]
         {
-            new SongCandidate(1, "起风了", "买辣椒也用券", TimeSpan.FromSeconds(340)),
-            new SongCandidate(2, "起风了", "买辣椒也用券", TimeSpan.FromSeconds(327)),
+            new SongCandidate(1, "起风了", "买辣椒也用券", TimeSpan.FromSeconds(334)),
+            new SongCandidate(2, "起风了", "买辣椒也用券", TimeSpan.FromSeconds(332)),
         };
 
         Assert.Equal(2, SongMatcher.Match(now, candidates)!.Id);

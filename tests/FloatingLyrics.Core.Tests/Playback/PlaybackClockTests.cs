@@ -25,7 +25,7 @@ public class PlaybackClockTests
         clock.TrackSong(TimeSpan.FromMinutes(4));
         clock.Update(Snapshot(10, 240, true, Start), Start);
 
-        clock.Update(Snapshot(10, 240, false, Start.AddSeconds(2)), Start.AddSeconds(2));
+        Assert.False(clock.Update(Snapshot(10, 240, false, Start.AddSeconds(2)), Start.AddSeconds(2)));
 
         Assert.False(clock.IsPlaying);
         Assert.Equal(TimeSpan.FromSeconds(10), clock.GetPosition(Start.AddSeconds(20)));
@@ -34,6 +34,18 @@ public class PlaybackClockTests
 
         Assert.True(clock.IsPlaying);
         Assert.Equal(TimeSpan.FromSeconds(12), clock.GetPosition(Start.AddSeconds(22)));
+    }
+
+    [Fact]
+    public void Clock_PauseWithLargeJump_IsSeek()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.FromMinutes(4));
+        clock.Update(Snapshot(10, 240, true, Start), Start);
+
+        Assert.True(clock.Update(Snapshot(60, 240, false, Start.AddSeconds(2)), Start.AddSeconds(2)));
+        Assert.False(clock.IsPlaying);
+        Assert.Equal(TimeSpan.FromSeconds(60), clock.GetPosition(Start.AddSeconds(30)));
     }
 
     [Fact]
