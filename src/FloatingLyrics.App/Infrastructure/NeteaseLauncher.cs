@@ -27,27 +27,34 @@ public static class NeteaseLauncher
     {
         try
         {
-            if (TryActivateRunning())
+            try
             {
-                AppLog.Info("NetEase client window restored.");
+                if (TryActivateRunning())
+                {
+                    AppLog.Info("NetEase client window restored.");
+                    return true;
+                }
+
+                AppLog.Info("No running NetEase client window found.");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("NetEase client could not be activated.", ex);
+            }
+
+            if (TryStartFromExecutable())
+            {
                 return true;
             }
 
-            AppLog.Info("No running NetEase client window found.");
+            if (!string.IsNullOrWhiteSpace(sourceId) && TryStartFromAppId(sourceId))
+            {
+                return true;
+            }
         }
         catch (Exception ex)
         {
-            AppLog.Error("NetEase client could not be activated.", ex);
-        }
-
-        if (TryStartFromExecutable())
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(sourceId) && TryStartFromAppId(sourceId))
-        {
-            return true;
+            AppLog.Error("NetEase client open failed unexpectedly.", ex);
         }
 
         AppLog.Warn("NetEase client could not be opened.");
