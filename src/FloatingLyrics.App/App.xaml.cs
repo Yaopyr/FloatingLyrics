@@ -30,6 +30,7 @@ public partial class App : System.Windows.Application
     private NeteaseClient? _netease;
     private SmtcPlaybackWatcher? _watcher;
     private LyricEngine? _engine;
+    private AppMenu? _appMenu;
     private TrayIcon? _tray;
     private HotkeyManager? _hotkeys;
     private SettingsWindow? _settingsWindow;
@@ -96,7 +97,8 @@ public partial class App : System.Windows.Application
         _fullscreen.FullscreenChanged += OnFullscreenChanged;
         _fullscreen.Start();
 
-        _tray = new TrayIcon(_config, _engine, _overlay, OpenSettings, RequestExit);
+        _appMenu = new AppMenu(_config, _engine, _overlay, OpenSettings, RequestExit, NeteaseLauncher.TryOpen);
+        _tray = new TrayIcon(_engine, _appMenu, OpenSettings);
         AppLog.Info("Tray icon created.");
         _hotkeys = new HotkeyManager();
         _hotkeys.ToggleRequested += OnToggleHotkey;
@@ -140,6 +142,7 @@ public partial class App : System.Windows.Application
 
             TryDispose("tray icon", _tray);
             _tray = null;
+            _appMenu = null;
 
             if (_fullscreen is not null)
             {
