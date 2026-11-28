@@ -100,6 +100,20 @@ public class NeteaseLoginTests
     }
 
     [Fact]
+    public async Task CreateQrLogin_SendsBrowserHeaders()
+    {
+        var store = new MemoryCredentialStore();
+        var handler = new StubHandler("""{"unikey":"KEY","code":200}""");
+        using var client = new NeteaseClient(store, handler, TimeSpan.Zero);
+
+        await client.CreateQrLoginAsync(default);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Contains("Mozilla/5.0", request.Headers.UserAgent.ToString());
+        Assert.Equal(new Uri("https://music.163.com/"), request.Headers.Referrer);
+    }
+
+    [Fact]
     public async Task PollQrLogin_PostsToClientLoginEndpoint()
     {
         var store = new MemoryCredentialStore();

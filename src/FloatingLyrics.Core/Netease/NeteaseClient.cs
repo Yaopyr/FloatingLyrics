@@ -9,6 +9,8 @@ public sealed class NeteaseClient : IDisposable
     private const string UnikeyPath = "/weapi/login/qrcode/unikey";
     private const string ClientLoginPath = "/weapi/login/qrcode/client/login";
     private const int MaxAttempts = 3;
+    private const string BrowserUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     private static readonly Uri BaseUri = new(BaseUrl);
 
@@ -162,8 +164,15 @@ public sealed class NeteaseClient : IDisposable
                     ["encSecKey"] = encSecKey,
                 });
 
+                using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(BaseUri, path))
+                {
+                    Content = form,
+                };
+                request.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent);
+                request.Headers.TryAddWithoutValidation("Referer", BaseUrl + "/");
+
                 using var response = await _http
-                    .PostAsync(new Uri(BaseUri, path), form, cancellationToken)
+                    .SendAsync(request, cancellationToken)
                     .ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
