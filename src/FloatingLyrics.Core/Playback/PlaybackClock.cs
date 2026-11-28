@@ -10,6 +10,7 @@ public sealed class PlaybackClock
     private DateTimeOffset _anchorTime;
     private bool _hasAnchor;
     private bool _isPlaying;
+    private bool _timelineEstablished;
 
     public bool IsPlaying => _isPlaying;
 
@@ -32,6 +33,8 @@ public sealed class PlaybackClock
             // SMTC reports no usable position or duration (e.g. NetEase Cloud Music
             // exposing 0/0). Free-run from the existing anchor by wall clock and never
             // let the meaningless sample position pull the clock back to zero.
+            _timelineEstablished = false;
+
             if (snapshot.IsPlaying != _isPlaying)
             {
                 _anchorPosition = GetPosition(now);
@@ -52,17 +55,26 @@ public sealed class PlaybackClock
         var reference = pauseTransition ? Clamp(_anchorPosition) : GetPosition(now);
         var deviation = (position - reference).Duration();
 
-        var seek = _hasAnchor
+        // The first usable sample after free-running is a fresh reference point, not a
+        // seek, however far it is from the wall-clock estimate.
+        var firstTimelineSample = !_timelineEstablished;
+        var seek = !firstTimelineSample
+            && _hasAnchor
             && position > TimeSpan.Zero
             && deviation > SeekThreshold;
 
-        if (!_hasAnchor || seek || snapshot.IsPlaying != _isPlaying || deviation > DriftCorrectionThreshold)
+        if (firstTimelineSample
+            || !_hasAnchor
+            || seek
+            || snapshot.IsPlaying != _isPlaying
+            || deviation > DriftCorrectionThreshold)
         {
             _anchorPosition = position;
             _anchorTime = now;
             _hasAnchor = true;
         }
 
+        _timelineEstablished = true;
         _isPlaying = snapshot.IsPlaying;
         return seek;
     }
@@ -100,6 +112,7 @@ public sealed class PlaybackClock
         _anchorTime = default;
         _hasAnchor = false;
         _isPlaying = false;
+        _timelineEstablished = false;
     }
 
     private TimeSpan Clamp(TimeSpan position)

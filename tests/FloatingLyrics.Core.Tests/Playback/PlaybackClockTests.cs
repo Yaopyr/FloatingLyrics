@@ -135,11 +135,52 @@ public class PlaybackClockTests
         clock.Update(Snapshot(0, 0, true, Start.AddSeconds(2)), Start.AddSeconds(2));
         Assert.Equal(TimeSpan.FromSeconds(2), clock.GetPosition(Start.AddSeconds(2)));
 
-        clock.Update(Snapshot(10, 240, true, Start.AddSeconds(3)), Start.AddSeconds(3));
+        Assert.False(clock.Update(Snapshot(10, 240, true, Start.AddSeconds(3)), Start.AddSeconds(3)));
 
         Assert.Equal(TimeSpan.FromSeconds(10), clock.GetPosition(Start.AddSeconds(3)));
         Assert.Equal(TimeSpan.FromSeconds(12), clock.GetPosition(Start.AddSeconds(5)));
         Assert.True(clock.IsPlaying);
+    }
+
+    [Fact]
+    public void Clock_NoTimelinePause_ThenTimelineAppears_ReanchorsWithoutSeek()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.Zero);
+        clock.Update(Snapshot(0, 0, true, Start), Start);
+        clock.Update(Snapshot(0, 0, false, Start.AddSeconds(2)), Start.AddSeconds(2));
+        Assert.Equal(TimeSpan.FromSeconds(2), clock.GetPosition(Start.AddSeconds(5)));
+
+        Assert.False(clock.Update(Snapshot(10, 240, false, Start.AddSeconds(5)), Start.AddSeconds(5)));
+
+        Assert.False(clock.IsPlaying);
+        Assert.Equal(TimeSpan.FromSeconds(10), clock.GetPosition(Start.AddSeconds(9)));
+    }
+
+    [Fact]
+    public void Clock_NoTimeline_FreeRunClampsToKnownDuration()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.FromSeconds(3));
+        clock.Update(Snapshot(0, 0, true, Start), Start);
+
+        Assert.Equal(TimeSpan.FromSeconds(3), clock.GetPosition(Start.AddSeconds(10)));
+        Assert.Equal(TimeSpan.FromSeconds(3), clock.GetPosition(Start.AddSeconds(10.5)));
+    }
+
+    [Fact]
+    public void Clock_TimelineDisappearsAndReappears_ReanchorsWithoutSeek()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.FromMinutes(4));
+        Assert.False(clock.Update(Snapshot(10, 240, true, Start), Start));
+        Assert.True(clock.Update(Snapshot(30, 240, true, Start.AddSeconds(2)), Start.AddSeconds(2)));
+
+        clock.Update(Snapshot(0, 0, true, Start.AddSeconds(3)), Start.AddSeconds(3));
+        Assert.Equal(TimeSpan.FromSeconds(31), clock.GetPosition(Start.AddSeconds(3)));
+
+        Assert.False(clock.Update(Snapshot(80, 240, true, Start.AddSeconds(4)), Start.AddSeconds(4)));
+        Assert.Equal(TimeSpan.FromSeconds(80), clock.GetPosition(Start.AddSeconds(4)));
     }
 
     [Fact]
