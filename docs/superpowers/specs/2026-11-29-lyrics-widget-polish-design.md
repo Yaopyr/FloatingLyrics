@@ -39,7 +39,7 @@
 - 单元位置 `t ∈ [0,1]`（按基础字宽累计的中心位置），`depth = direction * (2t - 1)`。
 - 强度 `s ∈ [0,1]`：
   - `scale = 1 + 0.15 * s * depth`（远 0.85、近 1.15）。
-  - `opacity = 1 - 0.125 * s * (1 - depth)`（远 0.75、近 1.0）。
+  - `opacity = 1 - 0.25 * s * max(0, -depth)`（远 0.75、中心与近侧 1.0）。
   - `verticalOffset = -2 * s * depth`（远侧下移、近侧上移，强化倾斜平面）。
 - 布局改为两遍：先按原始字宽计算每个单元的中心位置与深度/缩放，再按 `width * scale` 累计排布；字距随远侧收紧、近侧拉开。
 - 整句仍叠加居中 `ScaleTransform(cos(yaw), cos(pitch))` + `SkewTransform`，yaw 符号与方向一致；现有窗口放大与运动留白继续覆盖投影/漂浮/抖动。

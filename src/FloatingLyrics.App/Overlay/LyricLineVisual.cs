@@ -92,16 +92,18 @@ public sealed class LyricLineVisual : Canvas
             },
         };
 
-        // First pass: measure every unit and derive its base slot from the
-        // leading space plus the glyph box. Normalized centers then feed the
-        // depth gradient so the far side tightens and the near side widens.
+        // First pass: measure every unit and derive its advance from the
+        // leading space plus the glyph box only. The baked bitmap's transparent
+        // glow/outline padding stays out of the advance so that padding can
+        // overlap instead of widening every line. Normalized centers then feed
+        // the depth gradient so the far side tightens and the near side widens.
         var unitCount = line.Units.Count;
         var glyphStyles = new GlyphStyle[unitCount];
         var metricsList = new TextMetrics[unitCount];
         var spaceWidths = new double[unitCount];
-        var baseWidths = new double[unitCount];
+        var advanceWidths = new double[unitCount];
         var baseHeights = new double[unitCount];
-        var totalBaseWidth = 0.0;
+        var totalAdvance = 0.0;
 
         for (var i = 0; i < unitCount; i++)
         {
@@ -113,31 +115,34 @@ public sealed class LyricLineVisual : Canvas
             glyphStyles[i] = glyphStyle;
             metricsList[i] = metrics;
             spaceWidths[i] = spaceWidth;
-            baseWidths[i] = spaceWidth + metrics.Width + padding * 2;
+            advanceWidths[i] = spaceWidth + metrics.Width;
             baseHeights[i] = metrics.Height + padding * 2;
-            totalBaseWidth += baseWidths[i];
+            totalAdvance += advanceWidths[i];
         }
 
-        // Second pass: place the hosts cumulatively on the scaled widths so the
-        // whole sentence leans toward the near side instead of jittering each
-        // glyph independently.
-        var scaledWidths = DepthLayout.ScaledWidths(baseWidths, _animation.DepthStrength, direction);
+        // Second pass: place the hosts cumulatively on the scaled advances so
+        // the whole sentence leans toward the near side instead of jittering
+        // each glyph independently. Each host shifts left by its scaled padding
+        // so adjacent transparent glow/outline padding overlaps rather than
+        // adding real inter-glyph spacing.
+        var scaledAdvances = DepthLayout.ScaledWidths(advanceWidths, _animation.DepthStrength, direction);
         var cursor = 0.0;
-        var baseCursor = 0.0;
-        var contentWidth = padding * 2;
+        var advanceCursor = 0.0;
+        var contentWidth = 0.0;
         var contentHeight = padding * 2;
         var slots = new List<(Canvas Host, double Left, double Top)>(unitCount);
 
         for (var i = 0; i < unitCount; i++)
         {
-            var position = totalBaseWidth <= 0
+            var position = totalAdvance <= 0
                 ? 0.5
-                : (baseCursor + baseWidths[i] / 2) / totalBaseWidth;
+                : (advanceCursor + advanceWidths[i] / 2) / totalAdvance;
             var depth = DepthLayout.UnitDepth(_animation.DepthStrength, position, direction);
 
-            var slotWidth = scaledWidths[i];
+            var scaledAdvance = scaledAdvances[i];
             var scaledHeight = baseHeights[i] * depth.Scale;
-            var imageWidth = (metricsList[i].Width + padding * 2) * depth.Scale;
+            var scaledPadding = padding * depth.Scale;
+            var imageWidth = Math.Max(0, (metricsList[i].Width + padding * 2) * depth.Scale);
 
             var image = new Image
             {
@@ -152,16 +157,17 @@ public sealed class LyricLineVisual : Canvas
             var shake = new TranslateTransform();
             var host = new Canvas
             {
-                Width = slotWidth,
+                Width = imageWidth,
                 Height = baseHeights[i],
                 Opacity = Math.Clamp(depth.Opacity, 0, 1),
                 IsHitTestVisible = false,
                 RenderTransform = shake,
             };
 
-            // The leading space stays at the front of the scaled slot; the
-            // glyph box fills the rest. Depth owns the image Width/Height while
-            // Pop only animates its RenderTransform and Opacity.
+            // The leading space offsets the image inside the host; the glyph
+            // box keeps its transparent padding. Depth owns the image
+            // Width/Height while Pop only animates its RenderTransform and
+            // Opacity.
             Canvas.SetLeft(image, spaceWidths[i] * depth.Scale);
             Canvas.SetTop(
                 image,
@@ -172,7 +178,7 @@ public sealed class LyricLineVisual : Canvas
             // gradient order.
             slots.Add((
                 host,
-                cursor + NextJitter(animation.JitterPixels),
+                cursor - scaledPadding + NextJitter(animation.JitterPixels),
                 NextJitter(animation.JitterPixels)));
             _motionLayer.Children.Add(host);
             _shakeTransforms.Add(shake);
@@ -180,9 +186,9 @@ public sealed class LyricLineVisual : Canvas
             _unitImages.Add(image);
             _restingRotations.Add(NextJitter(animation.JitterDegrees));
 
-            cursor += slotWidth;
-            baseCursor += baseWidths[i];
-            contentWidth = Math.Max(contentWidth, cursor);
+            cursor += scaledAdvance;
+            advanceCursor += advanceWidths[i];
+            contentWidth = Math.Max(contentWidth, cursor + scaledPadding);
             contentHeight = Math.Max(
                 contentHeight,
                 (baseHeights[i] + scaledHeight) / 2 + Math.Abs(depth.VerticalOffset));
