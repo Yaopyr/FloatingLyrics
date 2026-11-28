@@ -119,7 +119,6 @@ public sealed class LyricEngine : IDisposable
             }
 
             _paused = !_paused;
-            _overlay.SetPlaybackActive(!_paused && _currentSample is { IsPlaying: true });
         });
     }
 
@@ -218,7 +217,6 @@ public sealed class LyricEngine : IDisposable
             }
 
             _currentSample = sample;
-            _overlay.SetPlaybackActive(sample.IsPlaying && !_paused);
             var key = BuildSongKey(sample);
             if (!string.Equals(key, _songKey, StringComparison.Ordinal))
             {
@@ -237,8 +235,6 @@ public sealed class LyricEngine : IDisposable
 
     private void HandleNoPlayback()
     {
-        _overlay.SetPlaybackActive(false);
-
         if (_currentSample is null && _songKey is null && _document is null)
         {
             // Normalize a stale failure status once playback has disappeared.

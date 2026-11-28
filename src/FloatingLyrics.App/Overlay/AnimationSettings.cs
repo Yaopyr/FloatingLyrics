@@ -1,3 +1,5 @@
+using FloatingLyrics.Core.Config;
+
 namespace FloatingLyrics.App.Overlay;
 
 public sealed record AnimationSettings(
@@ -10,4 +12,5 @@ public sealed record AnimationSettings(
     double DepthStrength,
     double FloatAmplitude,
     double FloatSpeed,
-    double ShakeAmplitude);
+    double ShakeAmplitude,
+    DepthDirection Direction);

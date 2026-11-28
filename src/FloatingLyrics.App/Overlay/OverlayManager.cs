@@ -41,7 +41,6 @@ public sealed class OverlayManager : IDisposable
     private string _displayDpiSignature;
     private bool _userVisible = true;
     private bool _fullscreenHidden;
-    private bool _playbackActive = true;
     private bool _disposed;
 
     public OverlayManager(MonitorService monitors, GlyphBitmapCache cache, ConfigService config)
@@ -167,30 +166,6 @@ public sealed class OverlayManager : IDisposable
 
         _fullscreenHidden = hidden;
         ApplyVisibilityToAll();
-    }
-
-    /// <summary>
-    /// Tracks whether playback is actively advancing so the float, shake and
-    /// projection storyboards can be paused while paused or stopped.
-    /// </summary>
-    public void SetPlaybackActive(bool active)
-    {
-        if (_disposed || _playbackActive == active)
-        {
-            return;
-        }
-
-        _playbackActive = active;
-
-        foreach (var line in _lines.Values)
-        {
-            line.Visual.SetMotionEnabled(MotionAllowed);
-        }
-
-        if (_previewLine is not null)
-        {
-            _previewLine.Visual.SetMotionEnabled(MotionAllowed);
-        }
     }
 
     public void RefreshStyle()
@@ -544,7 +519,8 @@ public sealed class OverlayManager : IDisposable
             config.Animation.DepthStrength,
             config.Animation.FloatAmplitude,
             config.Animation.FloatSpeed,
-            config.Animation.ShakeAmplitude);
+            config.Animation.ShakeAmplitude,
+            config.Animation.DepthDirection);
         var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
             ? new TranslationStyle(TranslationScale, TranslationOpacity)
             : null;
@@ -804,7 +780,7 @@ public sealed class OverlayManager : IDisposable
         }
     }
 
-    private bool MotionAllowed => !_disposed && _userVisible && !_fullscreenHidden && _playbackActive;
+    private bool MotionAllowed => !_disposed && _userVisible && !_fullscreenHidden;
 
     private void ApplyMotion(VisibleLine line) => line.Visual.SetMotionEnabled(MotionAllowed);
 

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.Core.Config;
+using ComboBox = System.Windows.Controls.ComboBox;
 using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings;
@@ -13,6 +14,13 @@ namespace FloatingLyrics.App.Settings;
 /// </summary>
 public partial class AnimationTab : UserControl
 {
+    private static readonly (string Label, DepthDirection Value)[] DepthDirectionOptions =
+    [
+        ("随机", DepthDirection.Random),
+        ("左远右近", DepthDirection.LeftFarRightNear),
+        ("右远左近", DepthDirection.RightFarLeftNear),
+    ];
+
     private readonly ConfigService _config;
     private readonly Action _onSaved;
     private bool _loading = true;
@@ -24,6 +32,7 @@ public partial class AnimationTab : UserControl
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         InitializeComponent();
+        LoadOptions();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         _loading = false;
@@ -69,6 +78,7 @@ public partial class AnimationTab : UserControl
             FloatAmplitudeSlider.Value = animation.FloatAmplitude;
             FloatSpeedSlider.Value = animation.FloatSpeed;
             ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
+            SelectByTag(DepthDirectionCombo, animation.DepthDirection);
         }
         finally
         {
@@ -103,6 +113,7 @@ public partial class AnimationTab : UserControl
                 animation.FloatAmplitude = FloatAmplitudeSlider.Value;
                 animation.FloatSpeed = FloatSpeedSlider.Value;
                 animation.ShakeAmplitude = ShakeAmplitudeSlider.Value;
+                animation.DepthDirection = SelectedDirection();
             });
         }
         finally
@@ -133,6 +144,42 @@ public partial class AnimationTab : UserControl
 
         ApplyFromControls();
     }
+
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        ApplyFromControls();
+    }
+
+    private void LoadOptions()
+    {
+        foreach (var (label, value) in DepthDirectionOptions)
+        {
+            DepthDirectionCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        }
+    }
+
+    private static void SelectByTag(ComboBox combo, object value)
+    {
+        foreach (var item in combo.Items.OfType<ComboBoxItem>())
+        {
+            if (Equals(item.Tag, value))
+            {
+                combo.SelectedItem = item;
+                return;
+            }
+        }
+
+        combo.SelectedIndex = -1;
+    }
+
+    private DepthDirection SelectedDirection() =>
+        (DepthDirection)((DepthDirectionCombo.SelectedItem as ComboBoxItem)?.Tag
+            ?? DepthDirection.Random);
 
     private void UpdateValueLabels()
     {

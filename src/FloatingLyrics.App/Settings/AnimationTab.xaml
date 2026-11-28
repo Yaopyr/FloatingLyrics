@@ -115,6 +115,18 @@
                                    VerticalAlignment="Center" HorizontalAlignment="Right"
                                    Foreground="{DynamicResource BrushMuted}" FontSize="12" />
                     </Grid>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="纵深方向" Style="{DynamicResource SettingLabel}" />
+                        <ComboBox x:Name="DepthDirectionCombo" Grid.Column="1"
+                                  Style="{DynamicResource DarkComboBox}"
+                                  SelectionChanged="OnSelectionChanged" />
+                    </Grid>
                     <TextBlock Text="立体纵深：让各行歌词具有不同的远近与倾斜，0 时完全平铺，调高后倾斜更明显。"
                                Style="{DynamicResource SettingHint}"
                                Margin="0,0,0,14" />
@@ -128,7 +140,7 @@
                         <TextBlock Text="漂浮幅度" Style="{DynamicResource SettingLabel}" />
                         <Slider x:Name="FloatAmplitudeSlider" Grid.Column="1"
                                 Style="{DynamicResource DarkSlider}"
-                                Minimum="0" Maximum="12"
+                                Minimum="0" Maximum="16"
                                 TickFrequency="0.1" VerticalAlignment="Center"
                                 ValueChanged="OnSliderChanged" />
                         <TextBlock x:Name="FloatAmplitudeValue" Grid.Column="2"
@@ -165,7 +177,7 @@
                         <TextBlock Text="抖动幅度" Style="{DynamicResource SettingLabel}" />
                         <Slider x:Name="ShakeAmplitudeSlider" Grid.Column="1"
                                 Style="{DynamicResource DarkSlider}"
-                                Minimum="0" Maximum="4"
+                                Minimum="0" Maximum="8"
                                 TickFrequency="0.1" VerticalAlignment="Center"
                                 ValueChanged="OnSliderChanged" />
                         <TextBlock x:Name="ShakeAmplitudeValue" Grid.Column="2"

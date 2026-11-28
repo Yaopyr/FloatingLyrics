@@ -21,8 +21,8 @@ public sealed class LyricLineVisual : Canvas
     private const double FloatRotationAmplitude = 0.6;
     private const double MinFloatPeriodSeconds = 6;
     private const double MaxFloatPeriodSeconds = 12;
-    private const double MinShakePeriodMs = 300;
-    private const double MaxShakePeriodMs = 700;
+    private const double MinShakePeriodMs = 90;
+    private const double MaxShakePeriodMs = 180;
 
     private readonly List<Image> _unitImages = [];
     private readonly List<double> _restingRotations = [];
@@ -66,7 +66,15 @@ public sealed class LyricLineVisual : Canvas
         var padding = GlyphBitmapCache.ComputePadding(
             CreateGlyphStyle(style, style.BaseColor, style.FontSize, style.Weight, dpi));
 
-        var pose = DepthLayout.LinePose(_animation.DepthStrength, NextRandomUnit(), NextRandomUnit());
+        // Resolve the sentence direction once so the depth gradient and the
+        // pose tilt always share the same far/near side.
+        var direction = DepthLayout.ResolveDirection(_animation.Direction, NextRandomUnit());
+
+        var pose = DepthLayout.LinePose(
+            _animation.DepthStrength,
+            direction,
+            NextRandomUnit(),
+            NextRandomUnit());
         var poseEnabled = motionAllowed && _animation.DepthStrength > 0;
         var widthInflation = poseEnabled ? pose.WidthInflation : 1.0;
         var heightInflation = poseEnabled ? pose.HeightInflation : 1.0;
@@ -84,33 +92,58 @@ public sealed class LyricLineVisual : Canvas
             },
         };
 
-        var cursor = padding;
-        var contentWidth = padding * 2;
-        var contentHeight = padding * 2;
-        var slots = new List<(Canvas Host, double Left, double Top)>(line.Units.Count);
+        // First pass: measure every unit and derive its base slot from the
+        // leading space plus the glyph box. Normalized centers then feed the
+        // depth gradient so the far side tightens and the near side widens.
+        var unitCount = line.Units.Count;
+        var glyphStyles = new GlyphStyle[unitCount];
+        var metricsList = new TextMetrics[unitCount];
+        var spaceWidths = new double[unitCount];
+        var baseWidths = new double[unitCount];
+        var baseHeights = new double[unitCount];
+        var totalBaseWidth = 0.0;
 
-        for (var i = 0; i < line.Units.Count; i++)
+        for (var i = 0; i < unitCount; i++)
         {
             var unit = line.Units[i];
             var glyphStyle = CreateGlyphStyle(style, GetUnitColor(style, i), style.FontSize, style.Weight, dpi);
             var metrics = _measurer.Measure(unit.Text, glyphStyle);
+            var spaceWidth = unit.SpaceBefore ? _measurer.Measure(" ", glyphStyle).Width : 0;
 
-            if (unit.SpaceBefore)
-            {
-                cursor += _measurer.Measure(" ", glyphStyle).Width;
-            }
+            glyphStyles[i] = glyphStyle;
+            metricsList[i] = metrics;
+            spaceWidths[i] = spaceWidth;
+            baseWidths[i] = spaceWidth + metrics.Width + padding * 2;
+            baseHeights[i] = metrics.Height + padding * 2;
+            totalBaseWidth += baseWidths[i];
+        }
 
-            var depth = DepthLayout.UnitDepth(_animation.DepthStrength, NextRandomUnit());
-            var slotWidth = metrics.Width + padding * 2;
-            var slotHeight = metrics.Height + padding * 2;
-            var imageWidth = slotWidth * depth.Scale;
-            var imageHeight = slotHeight * depth.Scale;
+        // Second pass: place the hosts cumulatively on the scaled widths so the
+        // whole sentence leans toward the near side instead of jittering each
+        // glyph independently.
+        var scaledWidths = DepthLayout.ScaledWidths(baseWidths, _animation.DepthStrength, direction);
+        var cursor = 0.0;
+        var baseCursor = 0.0;
+        var contentWidth = padding * 2;
+        var contentHeight = padding * 2;
+        var slots = new List<(Canvas Host, double Left, double Top)>(unitCount);
+
+        for (var i = 0; i < unitCount; i++)
+        {
+            var position = totalBaseWidth <= 0
+                ? 0.5
+                : (baseCursor + baseWidths[i] / 2) / totalBaseWidth;
+            var depth = DepthLayout.UnitDepth(_animation.DepthStrength, position, direction);
+
+            var slotWidth = scaledWidths[i];
+            var scaledHeight = baseHeights[i] * depth.Scale;
+            var imageWidth = (metricsList[i].Width + padding * 2) * depth.Scale;
 
             var image = new Image
             {
-                Source = cache.Get(unit.Text, glyphStyle),
+                Source = cache.Get(line.Units[i].Text, glyphStyles[i]),
                 Width = imageWidth,
-                Height = imageHeight,
+                Height = scaledHeight,
                 Stretch = Stretch.Fill,
                 Opacity = 0,
                 IsHitTestVisible = false,
@@ -120,21 +153,26 @@ public sealed class LyricLineVisual : Canvas
             var host = new Canvas
             {
                 Width = slotWidth,
-                Height = slotHeight,
+                Height = baseHeights[i],
                 Opacity = Math.Clamp(depth.Opacity, 0, 1),
                 IsHitTestVisible = false,
                 RenderTransform = shake,
             };
 
-            // Depth owns the image Width/Height; Pop only animates the image's
-            // RenderTransform and Opacity, so the two effects never collide.
-            Canvas.SetLeft(image, (slotWidth - imageWidth) / 2);
-            Canvas.SetTop(image, (slotHeight - imageHeight) / 2 + depth.VerticalOffset);
+            // The leading space stays at the front of the scaled slot; the
+            // glyph box fills the rest. Depth owns the image Width/Height while
+            // Pop only animates its RenderTransform and Opacity.
+            Canvas.SetLeft(image, spaceWidths[i] * depth.Scale);
+            Canvas.SetTop(
+                image,
+                (baseHeights[i] - scaledHeight) / 2 + depth.VerticalOffset);
             host.Children.Add(image);
 
+            // Static jitter is applied after scaling so neighbours keep their
+            // gradient order.
             slots.Add((
                 host,
-                cursor - padding + NextJitter(animation.JitterPixels),
+                cursor + NextJitter(animation.JitterPixels),
                 NextJitter(animation.JitterPixels)));
             _motionLayer.Children.Add(host);
             _shakeTransforms.Add(shake);
@@ -142,9 +180,12 @@ public sealed class LyricLineVisual : Canvas
             _unitImages.Add(image);
             _restingRotations.Add(NextJitter(animation.JitterDegrees));
 
-            cursor += metrics.Width;
-            contentWidth = Math.Max(contentWidth, cursor + padding);
-            contentHeight = Math.Max(contentHeight, metrics.Height + padding * 2);
+            cursor += slotWidth;
+            baseCursor += baseWidths[i];
+            contentWidth = Math.Max(contentWidth, cursor);
+            contentHeight = Math.Max(
+                contentHeight,
+                (baseHeights[i] + scaledHeight) / 2 + Math.Abs(depth.VerticalOffset));
         }
 
         var translationTop = 0.0;
@@ -181,8 +222,8 @@ public sealed class LyricLineVisual : Canvas
 
         // Inflate the measured content so the line pose and the float/shake
         // drift cannot clip the glyphs, and center the row inside the result.
-        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 12);
-        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 4);
+        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
+        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
         var motionMarginX = motionAllowed
             ? floatMargin * 0.6 + shakeMargin + 4 + contentWidth * 0.012
             : 0;
@@ -306,8 +347,8 @@ public sealed class LyricLineVisual : Canvas
 
     private void BuildMotion(TranslateTransform floatTranslate, RotateTransform floatRotate)
     {
-        var floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 12);
-        var shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 4);
+        var floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 16);
+        var shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
         var hasFloat = floatAmplitude > 0;
         var hasShake = shakeAmplitude > 0;
         if (!hasFloat && !hasShake)
@@ -339,8 +380,8 @@ public sealed class LyricLineVisual : Canvas
             var storyboard = new Storyboard();
             foreach (var transform in _shakeTransforms)
             {
-                AddOscillation(storyboard, transform, TranslateTransform.XProperty, shakeAmplitude, period);
-                AddOscillation(storyboard, transform, TranslateTransform.YProperty, shakeAmplitude, period);
+                AddShake(storyboard, transform, TranslateTransform.XProperty, shakeAmplitude, period);
+                AddShake(storyboard, transform, TranslateTransform.YProperty, shakeAmplitude, period);
             }
 
             _shakeStoryboard = storyboard;
@@ -371,6 +412,45 @@ public sealed class LyricLineVisual : Canvas
         animation.KeyFrames.Add(new SplineDoubleKeyFrame(start, KeyTime.FromPercent(0), spline));
         animation.KeyFrames.Add(new SplineDoubleKeyFrame(-start, KeyTime.FromPercent(0.5), spline));
         animation.KeyFrames.Add(new SplineDoubleKeyFrame(start, KeyTime.FromPercent(1), spline));
+
+        Storyboard.SetTarget(animation, target);
+        Storyboard.SetTargetProperty(animation, new PropertyPath(property));
+        storyboard.Children.Add(animation);
+    }
+
+    /// <summary>
+    /// Adds a fast pseudo-random jitter: a few random keyframes per period plus
+    /// a random start phase make the shake feel organic without ever exceeding
+    /// the configured amplitude.
+    /// </summary>
+    private void AddShake(
+        Storyboard storyboard,
+        DependencyObject target,
+        DependencyProperty property,
+        double amplitude,
+        TimeSpan period)
+    {
+        var frameCount = _random.Next(3, 6);
+        var spline = new KeySpline(0.35, 0, 0.65, 1);
+        var animation = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = period,
+            RepeatBehavior = RepeatBehavior.Forever,
+            BeginTime = -TimeSpan.FromTicks((long)(_random.NextDouble() * period.Ticks)),
+        };
+
+        var first = NextRandomUnit() * amplitude;
+        animation.KeyFrames.Add(new SplineDoubleKeyFrame(first, KeyTime.FromPercent(0), spline));
+        for (var i = 1; i < frameCount; i++)
+        {
+            animation.KeyFrames.Add(new SplineDoubleKeyFrame(
+                NextRandomUnit() * amplitude,
+                KeyTime.FromPercent((double)i / frameCount),
+                spline));
+        }
+
+        // Close the loop on the starting value so the forever repeat has no seam.
+        animation.KeyFrames.Add(new SplineDoubleKeyFrame(first, KeyTime.FromPercent(1), spline));
 
         Storyboard.SetTarget(animation, target);
         Storyboard.SetTargetProperty(animation, new PropertyPath(property));
