@@ -12,10 +12,7 @@ internal sealed class StubHandler : HttpMessageHandler
     {
         foreach (var json in jsonResponses)
         {
-            _responses.Enqueue(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json"),
-            });
+            Enqueue(HttpStatusCode.OK, json);
         }
     }
 
@@ -25,6 +22,20 @@ internal sealed class StubHandler : HttpMessageHandler
     }
 
     public static StubHandler NetworkError() => new(throwNetworkError: true);
+
+    public void Enqueue(HttpStatusCode statusCode, string jsonBody) =>
+        _responses.Enqueue(new HttpResponseMessage(statusCode)
+        {
+            Content = new StringContent(jsonBody, Encoding.UTF8, "application/json"),
+        });
+
+    public void Enqueue(HttpStatusCode statusCode, string jsonBody, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            Enqueue(statusCode, jsonBody);
+        }
+    }
 
     public List<HttpRequestMessage> Requests { get; } = new();
 
@@ -87,5 +98,17 @@ internal sealed class MemoryCredentialStore : ICredentialStore
     {
         _cookies = null;
         ClearCount++;
+    }
+}
+
+internal sealed class ThrowingCredentialStore : ICredentialStore
+{
+    public IReadOnlyDictionary<string, string>? Load() => null;
+
+    public void Save(IReadOnlyDictionary<string, string> cookies) =>
+        throw new IOException("Simulated credential persistence failure.");
+
+    public void Clear()
+    {
     }
 }

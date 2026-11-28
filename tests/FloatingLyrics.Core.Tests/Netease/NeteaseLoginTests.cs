@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace FloatingLyrics.Core.Netease;
 
 public class NeteaseLoginTests
@@ -137,6 +139,51 @@ public class NeteaseLoginTests
         var session = await client.CreateQrLoginAsync(default);
 
         Assert.Null(session);
+    }
+
+    [Fact]
+    public async Task CreateQrLogin_Http500_RetriesThreeTimes_AndReturnsNull()
+    {
+        var store = new MemoryCredentialStore();
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.InternalServerError, """{"code":500}""", count: 3);
+        using var client = new NeteaseClient(store, handler, TimeSpan.Zero);
+
+        var session = await client.CreateQrLoginAsync(default);
+
+        Assert.Null(session);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task PollQrLogin_PersistenceFailure_DoesNotThrow_AndStaysConfirmed()
+    {
+        var handler = new StubHandler(
+            """{"unikey":"KEY","code":200}""",
+            """{"code":803,"cookie":"MUSIC_U=abc"}""");
+        using var client = new NeteaseClient(new ThrowingCredentialStore(), handler, TimeSpan.Zero);
+        var session = await client.CreateQrLoginAsync(default);
+
+        var status = await client.PollQrLoginAsync(session!, default);
+
+        Assert.Equal(QrLoginState.Confirmed, status.State);
+        Assert.True(client.IsLoggedIn);
+        Assert.Contains("保存", status.Message);
+    }
+
+    [Fact]
+    public async Task PollQrLogin_PersistenceFailureWithoutLoginCookie_ReturnsFailed()
+    {
+        var handler = new StubHandler(
+            """{"unikey":"KEY","code":200}""",
+            """{"code":803,"cookie":"__csrf=def"}""");
+        using var client = new NeteaseClient(new ThrowingCredentialStore(), handler, TimeSpan.Zero);
+        var session = await client.CreateQrLoginAsync(default);
+
+        var status = await client.PollQrLoginAsync(session!, default);
+
+        Assert.Equal(QrLoginState.Failed, status.State);
+        Assert.False(client.IsLoggedIn);
     }
 
     [Fact]

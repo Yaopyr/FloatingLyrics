@@ -107,12 +107,32 @@ public sealed class NeteaseClient : IDisposable
                 // "cookie" body field. Accept both shapes.
                 var changed = MergeResponseCookies(root);
                 changed |= MergeContainerCookies();
+
+                var persistenceFailed = false;
                 if (changed)
                 {
-                    _store.Save(new Dictionary<string, string>(_cookies));
+                    try
+                    {
+                        _store.Save(new Dictionary<string, string>(_cookies));
+                    }
+                    catch (Exception)
+                    {
+                        // Credential persistence is best effort: a DPAPI or disk
+                        // failure must not escape the Task<QrLoginStatus> contract.
+                        persistenceFailed = true;
+                    }
                 }
 
-                return new QrLoginStatus(QrLoginState.Confirmed, message);
+                if (IsLoggedIn)
+                {
+                    return new QrLoginStatus(
+                        QrLoginState.Confirmed,
+                        persistenceFailed ? "登录成功，但登录凭据保存失败，重启后需要重新登录" : message);
+                }
+
+                return new QrLoginStatus(
+                    QrLoginState.Failed,
+                    persistenceFailed ? "登录失败：无法保存登录凭据" : message ?? "登录失败，请重试");
             }
 
             default:
