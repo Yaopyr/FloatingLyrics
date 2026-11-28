@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
@@ -34,6 +35,7 @@ public partial class App : System.Windows.Application
     private SettingsWindow? _settingsWindow;
     private (string Toggle, string Pause, string Settings)? _appliedHotkeys;
     private SingleInstance? _singleInstance;
+    private AppLogTraceListener? _traceListener;
     private bool _exitRequested;
     private bool _exiting;
 
@@ -41,7 +43,7 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        RegisterExceptionHandlers();
 
         if (e.Args.Any(argument => string.Equals(argument, "--preview", StringComparison.OrdinalIgnoreCase)))
         {
@@ -65,6 +67,7 @@ public partial class App : System.Windows.Application
         AppLog.Info("FloatingLyrics starting.");
 
         AppPaths.EnsureCreated();
+        InstallTraceBridge();
         _config = new ConfigService(new ConfigStore(AppPaths.ConfigFile));
         var credentials = new DpapiCredentialStore(AppPaths.AuthFile);
         var lyricCache = new LyricCacheStore(AppPaths.LyricsDirectory);
@@ -109,51 +112,120 @@ public partial class App : System.Windows.Application
         }
 
         _exiting = true;
+        UnregisterExceptionHandlers();
+
+        try
+        {
+            if (_config is not null)
+            {
+                _config.Changed -= OnConfigChanged;
+            }
+
+            if (_hotkeys is not null)
+            {
+                _hotkeys.ToggleRequested -= OnToggleHotkey;
+                _hotkeys.PauseRequested -= OnPauseHotkey;
+                _hotkeys.SettingsRequested -= OnSettingsHotkey;
+                TryDispose("hotkeys", _hotkeys);
+                _hotkeys = null;
+            }
+
+            TryDispose("tray icon", _tray);
+            _tray = null;
+
+            if (_fullscreen is not null)
+            {
+                _fullscreen.FullscreenChanged -= OnFullscreenChanged;
+                TryDispose("fullscreen service", _fullscreen);
+                _fullscreen = null;
+            }
+
+            TryDispose("settings window", _settingsWindow);
+            _settingsWindow = null;
+
+            TryDispose("lyric engine", _engine);
+            _engine = null;
+            TryDispose("overlay manager", _overlay);
+            _overlay = null;
+            TryDispose("monitor service", _monitors);
+            _monitors = null;
+            TryDispose("netease client", _netease);
+            _netease = null;
+            TryDispose("configuration service", _config);
+            _config = null;
+            TryDispose("preview runner", _preview);
+            _preview = null;
+
+            if (_singleInstance is not null)
+            {
+                _singleInstance.SecondInstanceStarted -= OnSecondInstanceStarted;
+                TryDispose("single instance", _singleInstance);
+                _singleInstance = null;
+            }
+
+            AppLog.Info("FloatingLyrics stopped.");
+        }
+        finally
+        {
+            RemoveTraceBridge();
+            base.OnExit(e);
+        }
+    }
+
+    private void RegisterExceptionHandlers()
+    {
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnAppDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+    }
+
+    private void UnregisterExceptionHandlers()
+    {
         DispatcherUnhandledException -= OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException -= OnAppDomainUnhandledException;
+        TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+    }
 
-        if (_config is not null)
+    private void InstallTraceBridge()
+    {
+        if (_traceListener is not null)
         {
-            _config.Changed -= OnConfigChanged;
+            return;
         }
 
-        if (_hotkeys is not null)
+        _traceListener = new AppLogTraceListener();
+        Trace.Listeners.Add(_traceListener);
+        AppLog.Info("Trace logging bridge installed.");
+    }
+
+    private void RemoveTraceBridge()
+    {
+        if (_traceListener is null)
         {
-            _hotkeys.ToggleRequested -= OnToggleHotkey;
-            _hotkeys.PauseRequested -= OnPauseHotkey;
-            _hotkeys.SettingsRequested -= OnSettingsHotkey;
-            _hotkeys.Dispose();
-            _hotkeys = null;
+            return;
         }
 
-        _tray?.Dispose();
-        _tray = null;
+        Trace.Listeners.Remove(_traceListener);
+        _traceListener.Dispose();
+        _traceListener = null;
+    }
 
-        if (_fullscreen is not null)
+    private static void TryDispose(string name, IDisposable? disposable)
+    {
+        if (disposable is null)
         {
-            _fullscreen.FullscreenChanged -= OnFullscreenChanged;
-            _fullscreen.Dispose();
-            _fullscreen = null;
+            return;
         }
 
-        _settingsWindow?.Dispose();
-        _settingsWindow = null;
-
-        _engine?.Dispose();
-        _overlay?.Dispose();
-        _monitors?.Dispose();
-        _netease?.Dispose();
-        _config?.Dispose();
-        _preview?.Dispose();
-
-        if (_singleInstance is not null)
+        try
         {
-            _singleInstance.SecondInstanceStarted -= OnSecondInstanceStarted;
-            _singleInstance.Dispose();
-            _singleInstance = null;
+            disposable.Dispose();
         }
-
-        AppLog.Info("FloatingLyrics stopped.");
-        base.OnExit(e);
+        catch (Exception ex)
+        {
+            // One faulty cleanup must not skip the remaining disposals.
+            AppLog.Error($"Cleanup failed: {name}.", ex);
+        }
     }
 
     private void OnFullscreenChanged(bool isFullscreen)
@@ -270,7 +342,8 @@ public partial class App : System.Windows.Application
             || _monitors is null
             || _engine is null
             || _netease is null
-            || _hotkeys is null)
+            || _hotkeys is null
+            || _fullscreen is null)
         {
             return;
         }
@@ -283,7 +356,8 @@ public partial class App : System.Windows.Application
                 _monitors,
                 _engine,
                 _netease,
-                _hotkeys);
+                _hotkeys,
+                _fullscreen);
             AppLog.Info("Settings window created.");
         }
 
@@ -307,13 +381,40 @@ public partial class App : System.Windows.Application
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        AppLog.Error("Unhandled UI exception.", e.Exception);
-        System.Windows.MessageBox.Show(
-            e.Exception.Message,
-            "FloatingLyrics",
-            System.Windows.MessageBoxButton.OK,
-            System.Windows.MessageBoxImage.Error);
+        ReportUnhandledException("Unhandled UI exception.", e.Exception);
         e.Handled = true;
+    }
+
+    private void OnAppDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        // The runtime is terminating the process; the log write is the only
+        // reliable action left, but try the balloon for a visible hint too.
+        ReportUnhandledException("Unhandled AppDomain exception.", e.ExceptionObject as Exception);
+    }
+
+    private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
+    {
+        e.SetObserved();
+        ReportUnhandledException("Unobserved task exception.", e.Exception);
+    }
+
+    private void ReportUnhandledException(string context, Exception? exception)
+    {
+        AppLog.Error(context, exception);
+
+        if (_tray is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _tray.ShowWarning("发生未处理异常，已记录到日志");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Failed to show the unhandled-exception balloon.", ex);
+        }
     }
 
     private void Dispatch(Action action)

@@ -171,7 +171,11 @@ public sealed class LyricEngine : IDisposable
         catch (Exception ex)
         {
             AppLog.Error("Playback watcher failed to start.", ex);
-            SetStatus(FailedStatus);
+
+            // The watcher loop is not running, so no session is being followed.
+            // Keep the tray wording consistent with that state instead of
+            // leaving a stale "load failed" message behind.
+            SetStatus(WaitingStatus);
         }
     }
 
@@ -221,6 +225,8 @@ public sealed class LyricEngine : IDisposable
     {
         if (_currentSample is null && _songKey is null && _document is null)
         {
+            // Normalize a stale failure status once playback has disappeared.
+            SetStatus(WaitingStatus);
             return;
         }
 
@@ -285,7 +291,7 @@ public sealed class LyricEngine : IDisposable
                 var match = SongMatcher.Match(new NowPlayingSong(title, artist, duration), candidates);
                 if (match is null)
                 {
-                    SetStatus(NotMatchedStatus);
+                    SetLoadFailure(NotMatchedStatus);
                     return;
                 }
 
@@ -301,7 +307,7 @@ public sealed class LyricEngine : IDisposable
 
             if (payload is null)
             {
-                SetStatus(NoLyricStatus);
+                SetLoadFailure(NoLyricStatus);
                 return;
             }
 
@@ -313,7 +319,7 @@ public sealed class LyricEngine : IDisposable
 
             if (document.Lines.Count == 0)
             {
-                SetStatus(NoLyricStatus);
+                SetLoadFailure(NoLyricStatus);
                 return;
             }
 
@@ -333,7 +339,7 @@ public sealed class LyricEngine : IDisposable
             }
 
             AppLog.Error($"Lyrics failed for {title} - {artist}.", ex);
-            SetStatus(FailedStatus);
+            SetLoadFailure(FailedStatus);
         }
         finally
         {
@@ -475,6 +481,22 @@ public sealed class LyricEngine : IDisposable
     private TimeSpan CurrentOffset() =>
         TimeSpan.FromSeconds(_config.Current.Lyrics.SyncOffsetSeconds);
 
+    /// <summary>
+    /// Reports a load that produced no document. When the engine has no
+    /// document (a failed rematch or a new song), any lines still on screen are
+    /// stale, so close them before showing the status.
+    /// </summary>
+    private void SetLoadFailure(string status)
+    {
+        if (_document is null)
+        {
+            _overlay.ClearAll(animate: false);
+            _lastScheduled = null;
+        }
+
+        SetStatus(status);
+    }
+
     private void SetStatus(string status)
     {
         if (string.Equals(_status, status, StringComparison.Ordinal))
@@ -483,7 +505,26 @@ public sealed class LyricEngine : IDisposable
         }
 
         _status = status;
-        StatusChanged?.Invoke(status);
+
+        var handlers = StatusChanged;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action<string>)handler)(status);
+            }
+            catch (Exception ex)
+            {
+                // A failing subscriber (tray, settings) must not make the engine
+                // look like the load itself failed.
+                AppLog.Error("StatusChanged subscriber failed.", ex);
+            }
+        }
     }
 
     private void CancelLoad()

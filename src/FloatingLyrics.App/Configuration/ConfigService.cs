@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Threading;
+using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.Core.Config;
 
 namespace FloatingLyrics.App.Configuration;
@@ -22,7 +23,7 @@ public sealed class ConfigService : IDisposable
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
-        Current = store.Load();
+        Current = LoadOrDefault();
 
         _saveTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = SaveDebounce };
         _saveTimer.Tick += OnSaveTimerTick;
@@ -50,8 +51,18 @@ public sealed class ConfigService : IDisposable
     public void ReloadFromDisk()
     {
         _saveTimer.Stop();
-        Current = _store.Load();
-        RaiseChanged();
+
+        try
+        {
+            Current = _store.Load();
+            RaiseChanged();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Keep the last known-good configuration when the file is locked
+            // or access is denied.
+            AppLog.Error("Configuration reload failed; keeping current settings.", ex);
+        }
     }
 
     public void SaveNow()
@@ -59,7 +70,16 @@ public sealed class ConfigService : IDisposable
         _saveTimer.Stop();
         _reloadTimer.Stop();
         Volatile.Write(ref _suppressWatcherUntilTicks, DateTime.UtcNow.Add(SelfSaveSuppression).Ticks);
-        _store.Save(Current);
+
+        try
+        {
+            _store.Save(Current);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Saving is best effort; the next change tries again.
+            AppLog.Error("Configuration save failed.", ex);
+        }
     }
 
     public void Dispose()
@@ -76,7 +96,14 @@ public sealed class ConfigService : IDisposable
 
         if (hadPendingSave)
         {
-            _store.Save(Current);
+            try
+            {
+                _store.Save(Current);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Error("Configuration save failed during shutdown.", ex);
+            }
         }
 
         _saveTimer.Tick -= OnSaveTimerTick;
@@ -96,6 +123,19 @@ public sealed class ConfigService : IDisposable
     {
         _saveTimer.Stop();
         _saveTimer.Start();
+    }
+
+    private AppConfig LoadOrDefault()
+    {
+        try
+        {
+            return _store.Load();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("Configuration load failed; using defaults.", ex);
+            return AppConfig.CreateDefault();
+        }
     }
 
     private void RaiseChanged()
@@ -183,14 +223,7 @@ public sealed class ConfigService : IDisposable
             return;
         }
 
-        try
-        {
-            ReloadFromDisk();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A transient read failure keeps the current configuration.
-        }
+        ReloadFromDisk();
     }
 
     private bool IsWatcherSuppressed() =>

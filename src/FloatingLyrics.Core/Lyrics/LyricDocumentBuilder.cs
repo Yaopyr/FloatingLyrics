@@ -1,7 +1,16 @@
+using System.Diagnostics;
+using System.Text;
+
 namespace FloatingLyrics.Core.Lyrics;
 
 public sealed class LyricDocumentBuilder
 {
+    /// <summary>
+    /// Upper bound for per-line animation units. An overloaded line keeps its
+    /// full text: the overflow units are merged into the last kept unit.
+    /// </summary>
+    public const int MaxUnitsPerLine = 80;
+
     private static readonly TimeSpan TranslationWindow = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MinLineDuration = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LastLineDuration = TimeSpan.FromSeconds(4);
@@ -42,7 +51,7 @@ public sealed class LyricDocumentBuilder
                 end,
                 source.Text,
                 FindTranslation(translations, source.Start),
-                units));
+                CapUnits(units, source.Text)));
         }
 
         return new LyricDocument(lines);
@@ -70,7 +79,7 @@ public sealed class LyricDocumentBuilder
                 end,
                 source.Text,
                 FindTranslation(translations, source.Time),
-                DistributeUnits(source.Text, source.Time, end)));
+                CapUnits(DistributeUnits(source.Text, source.Time, end), source.Text)));
         }
 
         return new LyricDocument(lines);
@@ -91,6 +100,36 @@ public sealed class LyricDocumentBuilder
 
     private static IReadOnlyList<LyricUnit> DistributeUnits(string text, TimeSpan start, TimeSpan end) =>
         UnitTiming.Distribute(start, end, LyricUnitSplitter.Split(text));
+
+    private static IReadOnlyList<LyricUnit> CapUnits(IReadOnlyList<LyricUnit> units, string text)
+    {
+        if (units.Count <= MaxUnitsPerLine)
+        {
+            return units;
+        }
+
+        var kept = units.Take(MaxUnitsPerLine).ToList();
+        var last = kept[^1];
+        var overflow = new StringBuilder();
+        for (var index = MaxUnitsPerLine; index < units.Count; index++)
+        {
+            if (units[index].SpaceBefore)
+            {
+                overflow.Append(' ');
+            }
+
+            overflow.Append(units[index].Text);
+        }
+
+        // Keep the full line readable; only the animation granularity is capped.
+        kept[^1] = last with { Text = last.Text + overflow.ToString() };
+        Trace.TraceWarning(
+            $"Lyric line has {units.Count} units; merged the tail into {MaxUnitsPerLine} animatable units (\"{Preview(text)}\").");
+        return kept;
+    }
+
+    private static string Preview(string text) =>
+        text.Length <= 30 ? text : text[..30] + "…";
 
     private static string? FindTranslation(IReadOnlyList<TimedText> translations, TimeSpan start)
     {

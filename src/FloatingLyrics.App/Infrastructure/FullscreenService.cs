@@ -32,6 +32,9 @@ public sealed class FullscreenService : IDisposable
 
     public event Action<bool>? FullscreenChanged;
 
+    /// <summary>Last detected fullscreen state, refreshed once per poll.</summary>
+    public bool IsFullscreen => _isFullscreen;
+
     public void Start()
     {
         if (_disposed)

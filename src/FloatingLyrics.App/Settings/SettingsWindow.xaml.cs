@@ -26,6 +26,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly LyricEngine _engine;
     private readonly NeteaseClient _netease;
     private readonly HotkeyManager _hotkeys;
+    private readonly FullscreenService _fullscreen;
     private readonly DispatcherTimer _refreshTimer;
     private readonly AccountTab _accountTab;
     private bool _allowClose;
@@ -37,7 +38,8 @@ public sealed partial class SettingsWindow : Window, IDisposable
         MonitorService monitors,
         LyricEngine engine,
         NeteaseClient netease,
-        HotkeyManager hotkeys)
+        HotkeyManager hotkeys,
+        FullscreenService fullscreen)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
@@ -45,6 +47,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _netease = netease ?? throw new ArgumentNullException(nameof(netease));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
+        _fullscreen = fullscreen ?? throw new ArgumentNullException(nameof(fullscreen));
 
         InitializeComponent();
 
@@ -60,7 +63,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
         AppearanceTabItem.Content = new AppearanceTab(_config, ShowSavedStatus);
         AnimationTabItem.Content = new AnimationTab(_config, ShowSavedStatus);
         LayoutTabItem.Content = new LayoutTab(_config, _monitors, ShowSavedStatus);
-        SystemTabItem.Content = new SystemTab(_config, _hotkeys, _overlay, ShowSavedStatus);
+        SystemTabItem.Content = new SystemTab(_config, _hotkeys, _overlay, _fullscreen, ShowSavedStatus);
         AboutTabItem.Content = new AboutTab();
 
         _config.Changed += OnConfigChanged;

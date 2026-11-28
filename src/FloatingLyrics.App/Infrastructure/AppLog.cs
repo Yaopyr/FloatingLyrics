@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 
@@ -61,6 +62,29 @@ public static class AppLog
             {
                 // A file in use stays until the next cleanup.
             }
+        }
+    }
+}
+
+/// <summary>
+/// Forwards <see cref="Trace"/> output written by Core assemblies into
+/// <see cref="AppLog"/>. The host installs a single instance at startup so
+/// network/API warnings reach the on-disk log; <see cref="AppLog"/> itself never
+/// writes through <see cref="Trace"/>, so this cannot recurse.
+/// </summary>
+public sealed class AppLogTraceListener : TraceListener
+{
+    public override void Write(string? message)
+    {
+        // Complete lines only: the Trace helpers used by Core call WriteLine,
+        // and buffering partial writes would duplicate that output.
+    }
+
+    public override void WriteLine(string? message)
+    {
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            AppLog.Warn(message);
         }
     }
 }

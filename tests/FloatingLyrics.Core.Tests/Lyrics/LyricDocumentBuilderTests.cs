@@ -123,4 +123,16 @@ public class LyricDocumentBuilderTests
         Assert.Equal(TimeSpan.FromMilliseconds(2000), doc.Lines[0].End);
         Assert.Equal(TimeSpan.FromMilliseconds(2000), doc.Lines[1].End);
     }
+
+    [Fact]
+    public void Build_LineOverUnitCap_CapsAnimationUnits_AndKeepsFullText()
+    {
+        var text = new string('字', 100);
+        var doc = new LyricDocumentBuilder().Build($"[00:01.00]{text}", null, null);
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal(text, line.Text);
+        Assert.Equal(LyricDocumentBuilder.MaxUnitsPerLine, line.Units.Count);
+        Assert.Equal(text, string.Concat(line.Units.Select(unit => unit.Text)));
+    }
 }

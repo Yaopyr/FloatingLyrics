@@ -28,6 +28,7 @@ public partial class SystemTab : UserControl
     private readonly ConfigService _config;
     private readonly HotkeyManager _hotkeys;
     private readonly OverlayManager _overlay;
+    private readonly FullscreenService _fullscreen;
     private readonly Action _onSaved;
     private bool _loading = true;
     private bool _applying;
@@ -36,11 +37,13 @@ public partial class SystemTab : UserControl
         ConfigService config,
         HotkeyManager hotkeys,
         OverlayManager overlay,
+        FullscreenService fullscreen,
         Action onSaved)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
+        _fullscreen = fullscreen ?? throw new ArgumentNullException(nameof(fullscreen));
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         InitializeComponent();
@@ -112,6 +115,11 @@ public partial class SystemTab : UserControl
             // Re-enable lyrics immediately instead of waiting for the next
             // fullscreen transition.
             _overlay.SetFullscreenHidden(false);
+        }
+        else if (_fullscreen.IsFullscreen)
+        {
+            // Enabling the option while already fullscreen hides lyrics now.
+            _overlay.SetFullscreenHidden(true);
         }
 
         _onSaved();

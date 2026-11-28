@@ -90,10 +90,19 @@ public sealed class TrayIcon : IDisposable
                 return;
             }
 
-            _notifyIcon.BalloonTipTitle = "FloatingLyrics";
-            _notifyIcon.BalloonTipText = message;
-            _notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
-            _notifyIcon.ShowBalloonTip(5000);
+            try
+            {
+                _notifyIcon.BalloonTipTitle = "FloatingLyrics";
+                _notifyIcon.BalloonTipText = message;
+                _notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
+                _notifyIcon.ShowBalloonTip(5000);
+            }
+            catch (Exception ex)
+            {
+                // A failed balloon (e.g. shell not ready) must not raise another
+                // unhandled exception or recurse through the global handler.
+                AppLog.Error("Tray warning balloon failed.", ex);
+            }
         });
     }
 

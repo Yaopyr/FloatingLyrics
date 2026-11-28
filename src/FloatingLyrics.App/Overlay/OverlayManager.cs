@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Placement;
@@ -32,6 +34,9 @@ public sealed class OverlayManager : IDisposable
     private readonly List<DispatcherTimer> _previewTimers = new();
     private readonly DispatcherTimer _monitorRefreshTimer;
     private VisibleLine? _previewLine;
+    private string _glyphFontFamily;
+    private string _glyphWeight;
+    private string _displayDpiSignature;
     private bool _userVisible = true;
     private bool _fullscreenHidden;
     private bool _disposed;
@@ -41,6 +46,13 @@ public sealed class OverlayManager : IDisposable
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _config = config ?? throw new ArgumentNullException(nameof(config));
+
+        // Baselines so the first style refresh or display notification does not
+        // discard a cache that already matches the active environment.
+        var appearance = _config.Current.Appearance;
+        _glyphFontFamily = appearance.FontFamily;
+        _glyphWeight = appearance.FontWeight;
+        _displayDpiSignature = BuildDpiSignature(_monitors.GetMonitors());
 
         _monitorRefreshTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -145,6 +157,8 @@ public sealed class OverlayManager : IDisposable
         {
             return;
         }
+
+        InvalidateGlyphCacheForAppearance();
 
         var eligible = GetEligibleMonitors();
         foreach (var visible in _lines.Values.ToList())
@@ -318,18 +332,23 @@ public sealed class OverlayManager : IDisposable
 
     private void ShowUnit(int lineIndex, int unitIndex, bool animate)
     {
-        if (!_lines.TryGetValue(lineIndex, out var visible))
+        if (_lines.TryGetValue(lineIndex, out var visible))
         {
-            return;
-        }
+            if (unitIndex < 0 || unitIndex >= visible.Line.Units.Count)
+            {
+                return;
+            }
 
-        if (unitIndex < 0 || unitIndex >= visible.Line.Units.Count)
-        {
-            return;
-        }
+            // A seek replays already-shown units; re-popping them would replay
+            // the animation on lyrics that were already on screen.
+            if (unitIndex < visible.ShownUnitCount)
+            {
+                return;
+            }
 
-        visible.Visual.Pop(unitIndex, animate);
-        visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
+            visible.Visual.Pop(unitIndex, animate);
+            visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
+        }
     }
 
     private void HideLine(int lineIndex)
@@ -551,6 +570,8 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
+        InvalidateGlyphCacheForDisplays(eligible);
+
         foreach (var visible in _lines.Values.ToList())
         {
             var monitor = FindContainingMonitor(visible.Anchor, eligible);
@@ -593,6 +614,50 @@ public sealed class OverlayManager : IDisposable
 
         return selected.Count > 0 ? selected : all;
     }
+
+    /// <summary>
+    /// Drops baked glyphs when the configured font face changes. Color and size
+    /// variants are part of the cache key and are bounded by its LRU, so they do
+    /// not need a flush (sliders would otherwise clear the cache continuously).
+    /// </summary>
+    private void InvalidateGlyphCacheForAppearance()
+    {
+        var appearance = _config.Current.Appearance;
+        if (string.Equals(_glyphFontFamily, appearance.FontFamily, StringComparison.Ordinal)
+            && string.Equals(_glyphWeight, appearance.FontWeight, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _glyphFontFamily = appearance.FontFamily;
+        _glyphWeight = appearance.FontWeight;
+        _cache.Clear();
+        AppLog.Info("Glyph cache cleared after font family/weight change.");
+    }
+
+    /// <summary>
+    /// Drops baked glyphs when the set of monitor DPI scales changes. Only
+    /// topology/DPI notifications reach this path, never the render tick.
+    /// </summary>
+    private void InvalidateGlyphCacheForDisplays(IReadOnlyList<MonitorInfo> monitors)
+    {
+        var signature = BuildDpiSignature(monitors);
+        if (string.Equals(signature, _displayDpiSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _displayDpiSignature = signature;
+        _cache.Clear();
+        AppLog.Info("Glyph cache cleared after display DPI change.");
+    }
+
+    private static string BuildDpiSignature(IReadOnlyList<MonitorInfo> monitors) =>
+        string.Join(
+            ";",
+            monitors
+                .Select(monitor => Math.Round(monitor.DpiScale, 3).ToString(CultureInfo.InvariantCulture))
+                .OrderBy(scale => scale, StringComparer.Ordinal));
 
     private MonitorInfo? PickMonitor()
     {
