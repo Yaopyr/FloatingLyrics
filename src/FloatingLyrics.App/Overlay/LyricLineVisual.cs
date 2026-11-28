@@ -126,8 +126,8 @@ public sealed class LyricLineVisual : Canvas
                 RenderTransform = shake,
             };
 
-            // Depth shrinks the glyph inside its slot and nudges it vertically;
-            // the pop animation still owns the Image itself (scale/rotation/fade).
+            // Depth owns the image Width/Height; Pop only animates the image's
+            // RenderTransform and Opacity, so the two effects never collide.
             Canvas.SetLeft(image, (slotWidth - imageWidth) / 2);
             Canvas.SetTop(image, (slotHeight - imageHeight) / 2 + depth.VerticalOffset);
             host.Children.Add(image);
@@ -179,10 +179,18 @@ public sealed class LyricLineVisual : Canvas
             contentHeight = translationTop + image.Height;
         }
 
-        // Inflate the measured content so the perspective projection and the
-        // float drift cannot clip the glyphs, and center the row inside it.
-        var inflatedWidth = Math.Max(1, contentWidth * widthInflation);
-        var inflatedHeight = Math.Max(1, contentHeight * heightInflation);
+        // Inflate the measured content so the line pose and the float/shake
+        // drift cannot clip the glyphs, and center the row inside the result.
+        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 12);
+        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 4);
+        var motionMarginX = motionAllowed
+            ? floatMargin * 0.6 + shakeMargin + 4 + contentWidth * 0.012
+            : 0;
+        var motionMarginY = motionAllowed
+            ? floatMargin + shakeMargin + 4 + contentHeight * 0.012
+            : 0;
+        var inflatedWidth = Math.Max(1, contentWidth * widthInflation + motionMarginX * 2);
+        var inflatedHeight = Math.Max(1, contentHeight * heightInflation + motionMarginY * 2);
         var offsetX = (inflatedWidth - contentWidth) / 2;
         var offsetY = (inflatedHeight - contentHeight) / 2;
 
@@ -393,7 +401,8 @@ public sealed class LyricLineVisual : Canvas
             centerX,
             centerY));
 
-        RenderTransformOrigin = new Point(0.5, 0.5);
+        // The transforms carry their own center; leave RenderTransformOrigin at
+        // its default so the pivot is not applied twice.
         RenderTransform = transform;
     }
 
