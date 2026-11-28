@@ -6,6 +6,7 @@ using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Preview;
+using FloatingLyrics.App.Settings;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Netease;
@@ -30,6 +31,7 @@ public partial class App : System.Windows.Application
     private LyricEngine? _engine;
     private TrayIcon? _tray;
     private HotkeyManager? _hotkeys;
+    private SettingsWindow? _settingsWindow;
     private (string Toggle, string Pause, string Settings)? _appliedHotkeys;
     private SingleInstance? _singleInstance;
     private bool _exitRequested;
@@ -132,6 +134,9 @@ public partial class App : System.Windows.Application
             _fullscreen.Dispose();
             _fullscreen = null;
         }
+
+        _settingsWindow?.Dispose();
+        _settingsWindow = null;
 
         _engine?.Dispose();
         _overlay?.Dispose();
@@ -260,11 +265,29 @@ public partial class App : System.Windows.Application
     private void OpenSettings()
     {
         AppLog.Info("Settings requested.");
-        System.Windows.MessageBox.Show(
-            "设置界面将在下一任务提供",
-            "FloatingLyrics",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
+        if (_config is null
+            || _overlay is null
+            || _monitors is null
+            || _engine is null
+            || _netease is null
+            || _hotkeys is null)
+        {
+            return;
+        }
+
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsWindow(
+                _config,
+                _overlay,
+                _monitors,
+                _engine,
+                _netease,
+                _hotkeys);
+            AppLog.Info("Settings window created.");
+        }
+
+        _settingsWindow.ShowOrActivate();
     }
 
     private void RequestExit()

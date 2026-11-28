@@ -1,0 +1,76 @@
+<UserControl x:Class="FloatingLyrics.App.Settings.AnimationTab"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="White">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,16">
+        <StackPanel>
+
+            <TextBlock Text="效果" FontSize="14" FontWeight="SemiBold" Foreground="#39424E" Margin="0,0,0,10" />
+
+            <CheckBox x:Name="ElasticCheck" Content="弹性缩放（逐字出现时回弹）"
+                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <CheckBox x:Name="RotateCheck" Content="旋转（逐字出现时轻微摆动）"
+                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <CheckBox x:Name="FlyInCheck" Content="飞入（逐字从下方进入）"
+                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+            <CheckBox x:Name="ColorGlowCheck" Content="彩色光晕（随机彩色模式下发光）"
+                      Margin="0,0,0,8" Checked="OnControlChanged" Unchecked="OnControlChanged" />
+
+            <TextBlock Text="节奏" FontSize="14" FontWeight="SemiBold" Foreground="#39424E" Margin="0,16,0,10" />
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="64" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="动画速度倍率" VerticalAlignment="Center" />
+                <Slider x:Name="SpeedSlider" Grid.Column="1" Minimum="0.3" Maximum="2"
+                        TickFrequency="0.05" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
+                <TextBlock x:Name="SpeedValue" Grid.Column="2" VerticalAlignment="Center"
+                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
+            </Grid>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="64" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="位置抖动" VerticalAlignment="Center" />
+                <Slider x:Name="JitterPixelsSlider" Grid.Column="1" Minimum="0" Maximum="8"
+                        TickFrequency="0.5" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
+                <TextBlock x:Name="JitterPixelsValue" Grid.Column="2" VerticalAlignment="Center"
+                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
+            </Grid>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="64" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="旋转抖动" VerticalAlignment="Center" />
+                <Slider x:Name="JitterDegreesSlider" Grid.Column="1" Minimum="0" Maximum="10"
+                        TickFrequency="0.5" VerticalAlignment="Center" ValueChanged="OnSliderChanged" />
+                <TextBlock x:Name="JitterDegreesValue" Grid.Column="2" VerticalAlignment="Center"
+                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
+            </Grid>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="64" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="旧句淡出时长" VerticalAlignment="Center" />
+                <Slider x:Name="FadeOutSlider" Grid.Column="1" Minimum="0" Maximum="1000"
+                        TickFrequency="50" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                        ValueChanged="OnSliderChanged" />
+                <TextBlock x:Name="FadeOutValue" Grid.Column="2" VerticalAlignment="Center"
+                           HorizontalAlignment="Right" Foreground="#5F6B7A" />
+            </Grid>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
