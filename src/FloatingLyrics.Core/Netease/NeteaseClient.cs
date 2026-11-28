@@ -325,7 +325,7 @@ public sealed class NeteaseClient : IDisposable
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    if (attempt < MaxAttempts)
+                    if (IsTransientFailure(response.StatusCode) && attempt < MaxAttempts)
                     {
                         await DelayBeforeRetryAsync(cancellationToken).ConfigureAwait(false);
                         continue;
@@ -368,6 +368,13 @@ public sealed class NeteaseClient : IDisposable
 
         return null;
     }
+
+    // Only transient failures are worth another attempt. Permanent client errors
+    // (400/401/403/404/405/410/422, etc.) return immediately so a speculative
+    // endpoint such as the YRC candidate cannot cost three round trips per song.
+    private static bool IsTransientFailure(HttpStatusCode statusCode) =>
+        statusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+        || (int)statusCode is >= 500 and <= 599;
 
     private static void AddBrowserHeaders(HttpRequestMessage request)
     {

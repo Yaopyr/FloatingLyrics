@@ -102,6 +102,35 @@ public class NeteaseSearchLyricTests
     }
 
     [Fact]
+    public async Task GetLyrics_RetriesThreeTimesOn429()
+    {
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.TooManyRequests, "{}", count: 3);
+        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+
+        var payload = await client.GetLyricsAsync(1, default);
+
+        Assert.Null(payload);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task GetLyrics_YrcNotFoundDoesNotRetryAndKeepsLrc()
+    {
+        var handler = new StubHandler("""{"lrc":{"lyric":"[00:01.00]你好"}}""");
+        handler.Enqueue(HttpStatusCode.NotFound, "{}");
+        using var client = new NeteaseClient(new MemoryCredentialStore(), handler, TimeSpan.Zero);
+
+        var payload = await client.GetLyricsAsync(1, default);
+
+        Assert.NotNull(payload);
+        Assert.Equal("[00:01.00]你好", payload!.Lrc);
+        Assert.Null(payload.Yrc);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal("/api/song/lyric/v1", handler.Requests[1].RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
     public async Task GetLyrics_ReturnsNullWhenNoLyric()
     {
         var handler = new StubHandler(
