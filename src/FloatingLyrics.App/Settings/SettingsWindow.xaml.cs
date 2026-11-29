@@ -1,8 +1,10 @@
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
@@ -87,6 +89,59 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
         PreviewButton.Content = _overlay.IsPreviewVisible ? "停止预览" : "实时预览";
         Activate();
+        BringToFront();
+    }
+
+    private void BringToFront()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        // A global-hotkey/background process can be denied foreground rights.
+        // Attach to the current foreground thread, raise the window above a
+        // maximized app, then detach so no input state leaks.
+        var foreground = NativeMethods.GetForegroundWindow();
+        var foregroundThread = foreground == IntPtr.Zero
+            ? 0
+            : NativeMethods.GetWindowThreadProcessId(foreground, out _);
+        var currentThread = NativeMethods.GetCurrentThreadId();
+        var attached = foregroundThread != 0
+            && foregroundThread != currentThread
+            && NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
+
+        try
+        {
+            NativeMethods.ShowWindow(handle, NativeMethods.SwRestore);
+            NativeMethods.SetWindowPos(
+                handle,
+                NativeMethods.HwndTopmost,
+                0,
+                0,
+                0,
+                0,
+                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpShowWindow);
+            NativeMethods.SetWindowPos(
+                handle,
+                NativeMethods.HwndNoTopmost,
+                0,
+                0,
+                0,
+                0,
+                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpShowWindow);
+            NativeMethods.BringWindowToTop(handle);
+            NativeMethods.SetForegroundWindow(handle);
+            Activate();
+        }
+        finally
+        {
+            if (attached)
+            {
+                NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
     }
 
     public void Dispose()
@@ -183,6 +238,13 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
     private void StopPreview()
     {
+        // A XAML load failure can leave the generated fields unset; closing the
+        // partially constructed window must not throw a second exception.
+        if (!IsInitialized)
+        {
+            return;
+        }
+
         PreviewButton.Content = "实时预览";
         _overlay.StopPreview();
         StatusText.Text = "就绪";
@@ -204,5 +266,45 @@ public sealed partial class SettingsWindow : Window, IDisposable
         StopPreview();
         _overlay.ClearIdleGlyphCache();
         Hide();
+    }
+
+    private static class NativeMethods
+    {
+        internal const int SwRestore = 9;
+        internal static readonly IntPtr HwndTopmost = new(-1);
+        internal static readonly IntPtr HwndNoTopmost = new(-2);
+        internal const uint SwpNoMove = 0x0002;
+        internal const uint SwpNoSize = 0x0001;
+        internal const uint SwpShowWindow = 0x0040;
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("kernel32.dll")]
+        internal static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetWindowPos(
+            IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool BringWindowToTop(IntPtr hWnd);
     }
 }

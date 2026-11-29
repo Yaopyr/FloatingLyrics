@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="FloatingLyrics 设置"
-        Icon="app.ico"
+        Icon="pack://application:,,,/app.ico"
         Width="1000"
         Height="680"
         MinWidth="840"
