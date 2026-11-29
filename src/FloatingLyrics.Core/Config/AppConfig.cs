@@ -23,13 +23,6 @@ public enum LyricSplitMode
     Word,
 }
 
-public enum DepthDirection
-{
-    Random,
-    LeftFarRightNear,
-    RightFarLeftNear,
-}
-
 public enum PerspectiveDirection
 {
     Random,
@@ -104,10 +97,6 @@ public sealed class AnimationConfig
     public double JitterDegrees { get; set; } = 5;
 
     public int FadeOutMs { get; set; } = 500;
-
-    public double DepthStrength { get; set; } = 1;
-
-    public DepthDirection DepthDirection { get; set; } = DepthDirection.Random;
 
     public bool Perspective3D { get; set; } = true;
 
@@ -219,8 +208,6 @@ public sealed class AppConfig
             JitterPixels = Animation.JitterPixels,
             JitterDegrees = Animation.JitterDegrees,
             FadeOutMs = Animation.FadeOutMs,
-            DepthStrength = Animation.DepthStrength,
-            DepthDirection = Animation.DepthDirection,
             Perspective3D = Animation.Perspective3D,
             PerspectiveYawMax = Animation.PerspectiveYawMax,
             PerspectivePitchMax = Animation.PerspectivePitchMax,
@@ -295,11 +282,6 @@ public sealed class AppConfig
         animation.JitterPixels = Math.Clamp(animation.JitterPixels, 0, 8);
         animation.JitterDegrees = Math.Clamp(animation.JitterDegrees, 0, 10);
         animation.FadeOutMs = Math.Max(0, animation.FadeOutMs);
-        animation.DepthStrength = Math.Clamp(animation.DepthStrength, 0, 1);
-        if (!Enum.IsDefined(animation.DepthDirection))
-        {
-            animation.DepthDirection = DepthDirection.Random;
-        }
 
         animation.PerspectiveYawMax = Math.Clamp(animation.PerspectiveYawMax, 0, 35);
         animation.PerspectivePitchMax = Math.Clamp(animation.PerspectivePitchMax, 0, 20);

@@ -210,38 +210,32 @@ public class AppConfigTests
     }
 
     [Fact]
-    public void Defaults_IncludeDepthAndTaskbarFields()
+    public void Defaults_IncludeMotionAndTaskbarFields()
     {
         var config = AppConfig.CreateDefault();
-        Assert.Equal(1, config.Animation.DepthStrength);
         Assert.Equal(3, config.Animation.FloatAmplitude);
         Assert.Equal(1.5, config.Animation.FloatSpeed);
         Assert.Equal(0.12, config.Animation.ShakeAmplitude);
-        Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
         Assert.Equal(MotionMode.PerCharacter, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
     }
 
     [Fact]
-    public void Normalize_ClampsDepthAndMotionFields()
+    public void Normalize_ClampsMotionFields()
     {
         var config = new AppConfig();
-        config.Animation.DepthStrength = 2;
         config.Animation.FloatAmplitude = 20;
         config.Animation.FloatSpeed = 0;
         config.Animation.ShakeAmplitude = 9;
-        config.Animation.DepthDirection = (DepthDirection)99;
         config.Animation.MotionMode = (MotionMode)99;
         config.Animation.ExitEffect = (ExitEffect)99;
 
         config.Normalize();
 
-        Assert.Equal(1, config.Animation.DepthStrength);
         Assert.Equal(16, config.Animation.FloatAmplitude);
         Assert.Equal(0.2, config.Animation.FloatSpeed);
         Assert.Equal(8, config.Animation.ShakeAmplitude);
-        Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
         Assert.Equal(MotionMode.WholeLine, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
     }
@@ -250,16 +244,12 @@ public class AppConfigTests
     public void Clone_CopiesTaskbarAndMotionFields()
     {
         var config = new AppConfig();
-        config.Animation.DepthStrength = 0.3;
-        config.Animation.DepthDirection = DepthDirection.LeftFarRightNear;
         config.Animation.MotionMode = MotionMode.PerCharacter;
         config.Animation.ExitEffect = ExitEffect.Dust;
         config.System.ShowTaskbarWidget = false;
 
         var clone = config.Clone();
 
-        Assert.Equal(0.3, clone.Animation.DepthStrength);
-        Assert.Equal(DepthDirection.LeftFarRightNear, clone.Animation.DepthDirection);
         Assert.Equal(MotionMode.PerCharacter, clone.Animation.MotionMode);
         Assert.Equal(ExitEffect.Dust, clone.Animation.ExitEffect);
         Assert.False(clone.System.ShowTaskbarWidget);
@@ -276,14 +266,14 @@ public class AppConfigTests
         config.Normalize();
 
         Assert.Equal(1.5, config.Animation.SpeedMultiplier);
-        Assert.Equal(1, config.Animation.DepthStrength);
         Assert.Equal(3, config.Animation.FloatAmplitude);
         Assert.Equal(1.5, config.Animation.FloatSpeed);
         Assert.Equal(0.12, config.Animation.ShakeAmplitude);
-        Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
         Assert.Equal(MotionMode.PerCharacter, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
+        Assert.True(config.Animation.Perspective3D);
+        Assert.Equal(18, config.Animation.PerspectiveYawMax);
     }
 
     [Fact]

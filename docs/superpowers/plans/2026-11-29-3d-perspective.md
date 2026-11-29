@@ -10,6 +10,13 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-29-3d-perspective-design.md`
 
+## Execution notes (authoritative)
+
+- WPF 没有 `Matrix3DProjection`；实际用 `Viewport3D + Viewport2DVisual3D + MatrixCamera`，矩阵数学与 `ProjectBounds` 保留。
+- 方向符号：`LeftFarRightNear => -1`、`RightFarLeftNear => +1`；Task 1 代码块与测试中的旧符号以本节为准。
+- 退出纹理留白 60 DIP，只进入 plane 纹理，不进入 `ContentSize`；透视距离按内容宽度；`CreateMatrix` 只保留 6 参版本。
+- 视觉终验因用户在主屏工作而推迟；代码/测试/Release 构建已完成。
+
 ## Global Constraints
 
 - 构建 SDK：`C:\Users\11355\.dotnet\dotnet.exe`（不在 PATH）。

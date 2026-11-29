@@ -7,16 +7,6 @@ namespace FloatingLyrics.App.Overlay;
 
 internal static class PerspectiveProjection
 {
-    public static Matrix3D CreateMatrix(double width, double height, PerspectivePose pose) =>
-        CreateMatrix(width, height, width, width, height, pose);
-
-    public static Matrix3D CreateMatrix(
-        double width,
-        double height,
-        double perspectiveWidth,
-        PerspectivePose pose) =>
-        CreateMatrix(width, height, perspectiveWidth, width, height, pose);
-
     /// <summary>
     /// Builds the plane transform. <paramref name="width"/> / <paramref name="height"/>
     /// locate the rotation pivot at the content center, while
