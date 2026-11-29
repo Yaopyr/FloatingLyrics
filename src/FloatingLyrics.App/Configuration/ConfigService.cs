@@ -17,6 +17,7 @@ public sealed class ConfigService : IDisposable
     private readonly DispatcherTimer _reloadTimer;
     private readonly FileSystemWatcher? _watcher;
     private long _suppressWatcherUntilTicks;
+    private string _lastConfigJson;
     private bool _usingFallbackDefaults;
     private bool _disposed;
 
@@ -25,6 +26,7 @@ public sealed class ConfigService : IDisposable
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         Current = LoadOrDefault(out _usingFallbackDefaults);
+        _lastConfigJson = ConfigStore.Serialize(Current);
 
         _saveTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = SaveDebounce };
         _saveTimer.Tick += OnSaveTimerTick;
@@ -45,6 +47,7 @@ public sealed class ConfigService : IDisposable
 
         mutate(Current);
         Current.Normalize();
+        _lastConfigJson = ConfigStore.Serialize(Current);
         ScheduleSave();
         RaiseChanged();
     }
@@ -55,8 +58,20 @@ public sealed class ConfigService : IDisposable
 
         try
         {
-            Current = _store.Load();
+            var loaded = _store.Load();
+            var json = ConfigStore.Serialize(loaded);
+            if (string.Equals(json, _lastConfigJson, StringComparison.Ordinal))
+            {
+                // The file was touched (sync client, editor, delayed watcher
+                // event) but no setting changed; rebuilding the overlay here
+                // would re-randomize the 3D pose and make the line jump.
+                return;
+            }
+
+            Current = loaded;
+            _lastConfigJson = json;
             _usingFallbackDefaults = false;
+            AppLog.Info("Configuration changed on disk; refreshing overlay.");
             RaiseChanged();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -81,6 +96,7 @@ public sealed class ConfigService : IDisposable
         try
         {
             _store.Save(Current);
+            _lastConfigJson = ConfigStore.Serialize(Current);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -106,6 +122,7 @@ public sealed class ConfigService : IDisposable
             try
             {
                 _store.Save(Current);
+                _lastConfigJson = ConfigStore.Serialize(Current);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

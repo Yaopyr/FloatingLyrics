@@ -45,6 +45,16 @@ public sealed class ConfigStore
         }
     }
 
+    /// <summary>
+    /// Canonical JSON used to detect no-op reloads: an external touch that does
+    /// not change any setting must not rebuild the lyric overlay.
+    /// </summary>
+    public static string Serialize(AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return JsonSerializer.Serialize(config, JsonOptions);
+    }
+
     public void Save(AppConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -58,7 +68,7 @@ public sealed class ConfigStore
         var tempPath = Path + ".tmp";
         try
         {
-            var json = JsonSerializer.Serialize(config, JsonOptions);
+            var json = Serialize(config);
             File.WriteAllText(tempPath, json);
             File.Move(tempPath, Path, overwrite: true);
         }

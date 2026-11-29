@@ -64,6 +64,18 @@ public class ConfigStoreTests
     }
 
     [Fact]
+    public void Store_SerializeIsDeterministicAndReflectsChanges()
+    {
+        var first = AppConfig.CreateDefault();
+        var second = AppConfig.CreateDefault();
+
+        Assert.Equal(ConfigStore.Serialize(first), ConfigStore.Serialize(second));
+
+        second.Appearance.FontSize = 30;
+        Assert.NotEqual(ConfigStore.Serialize(first), ConfigStore.Serialize(second));
+    }
+
+    [Fact]
     public void Store_LoadNormalizesOutOfRangeValues()
     {
         var dir = Directory.CreateTempSubdirectory("fl-config-");
