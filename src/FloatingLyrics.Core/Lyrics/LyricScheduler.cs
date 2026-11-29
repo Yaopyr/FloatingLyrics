@@ -14,6 +14,9 @@ public sealed class LyricScheduler
 
     public IReadOnlyList<int> VisibleLineIndices => _visibleLines;
 
+    public int LineIndexAt(TimeSpan position) =>
+        _document is null ? -1 : FindCurrentLine(position);
+
     public void Load(LyricDocument document, int maxVisibleLines)
     {
         _document = document;

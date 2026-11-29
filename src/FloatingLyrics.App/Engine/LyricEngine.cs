@@ -479,6 +479,21 @@ public sealed class LyricEngine : IDisposable
             return;
         }
 
+        // A clock resync that stays on the visible line must not reset the
+        // overlay: the scheduler would emit Reset + LineShown, recreating the
+        // line at a new random anchor and a new random 3D pose, which looks like
+        // the whole sentence jumping. Let the next normal tick reveal any
+        // remaining units instead.
+        var current = _scheduler.LineIndexAt(position);
+        var visible = _scheduler.VisibleLineIndices;
+        if (current >= 0 && visible.Count == 1 && visible[0] == current)
+        {
+            AppLog.Info("Lyric resync stayed on the visible line; overlay preserved.");
+            _lastScheduled = position;
+            _appliedSyncOffset = _config.Current.Lyrics.SyncOffsetSeconds;
+            return;
+        }
+
         foreach (var lyricEvent in _scheduler.Seek(position))
         {
             _overlay.Handle(lyricEvent, document);

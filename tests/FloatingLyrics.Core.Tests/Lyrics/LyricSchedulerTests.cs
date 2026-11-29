@@ -43,6 +43,17 @@ public class LyricSchedulerTests
     }
 
     [Fact]
+    public void LineIndexAt_ReturnsCurrentVisibleLine()
+    {
+        var scheduler = new LyricScheduler();
+        scheduler.Load(CreateTwoLineDocument(), maxVisibleLines: 1);
+
+        Assert.Equal(-1, scheduler.LineIndexAt(TimeSpan.FromSeconds(0.2)));
+        Assert.Equal(0, scheduler.LineIndexAt(TimeSpan.FromSeconds(1.2)));
+        Assert.Equal(1, scheduler.LineIndexAt(TimeSpan.FromSeconds(4.2)));
+    }
+
+    [Fact]
     public void Seek_Backward_ResetsAndReplaysCurrentLineWithoutAnimation()
     {
         var scheduler = new LyricScheduler();
