@@ -197,6 +197,7 @@ public partial class PlaybackTab : UserControl, IDisposable
         }
 
         var sample = _engine.CurrentSample;
+        SmtcHintCard.Visibility = sample is null ? Visibility.Visible : Visibility.Collapsed;
         if (sample is null)
         {
             TitleText.Text = "未检测到正在播放的歌曲";
