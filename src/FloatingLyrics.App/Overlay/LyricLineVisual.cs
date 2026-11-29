@@ -30,6 +30,11 @@ public sealed class LyricLineVisual : Canvas
     private const double MinShakePeriodMs = 90;
     private const double MaxShakePeriodMs = 180;
 
+    // A fully transparent Canvas can be ignored when the 3D visual host
+    // computes its texture bounds. A 1/255 alpha background pins the full
+    // plane rectangle so a flying-in glyph cannot rescale the whole texture.
+    private static readonly System.Windows.Media.Brush PlaneBoundsBrush = CreatePlaneBoundsBrush();
+
     private readonly List<Image> _unitImages = [];
     private readonly List<double> _restingRotations = [];
     private readonly AnimationSettings _animation;
@@ -250,7 +255,8 @@ public sealed class LyricLineVisual : Canvas
         // exit animations; otherwise the Viewport2DVisual3D texture clips them.
         // This margin belongs to the texture only, not to ContentSize, so the
         // window padding hides it and font-budget sizing stays untouched.
-        const double exitMargin = 60;
+        // Cover the largest pop fly-in (120 DIP) so it stays inside the texture.
+        const double exitMargin = 112;
         var exitMarginX = _animation.Perspective3D ? exitMargin : 0;
         var exitMarginY = _animation.Perspective3D ? exitMargin : 0;
         var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
@@ -272,11 +278,10 @@ public sealed class LyricLineVisual : Canvas
             Height = planeHeight,
 
             // Viewport2DVisual3D maps the hosted visual's bounds onto the quad.
-            // Without a background the Canvas reports only its children's ink
-            // bounds, so the content would be stretched to the larger texture
-            // (including the exit margins). A transparent background pins the
-            // full plane size and keeps glyphs at 1:1 scale.
-            Background = System.Windows.Media.Brushes.Transparent,
+            // A nearly transparent background pins the full plane size and
+            // keeps glyphs at 1:1 scale, even while a pop animation temporarily
+            // moves a glyph outside the text's resting ink bounds.
+            Background = PlaneBoundsBrush,
             ClipToBounds = false,
             IsHitTestVisible = false,
         };
@@ -847,6 +852,13 @@ public sealed class LyricLineVisual : Canvas
         var fastPhase = Math.Tau * t / (_shakePeriod * 0.57);
         return 0.65 * Math.Sin(shakePhase + phase)
             + 0.35 * Math.Sin(fastPhase + phase * 1.7);
+    }
+
+    private static System.Windows.Media.Brush CreatePlaneBoundsBrush()
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        brush.Freeze();
+        return brush;
     }
 
     private static GlyphStyle CreateGlyphStyle(
