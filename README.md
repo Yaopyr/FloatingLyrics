@@ -79,7 +79,7 @@ dotnet publish src/FloatingLyrics.App/FloatingLyrics.App.csproj `
 ```text
 FloatingLyrics.sln
 src/
-  FloatingLyrics.Core/       纯逻辑：歌词解析、切分、时轴、调度、落点、深度数学、配置
+  FloatingLyrics.Core/       纯逻辑：歌词解析、切分、时轴、调度、落点、透视数学、配置
   FloatingLyrics.App/        WPF：SMTC、透明歌词窗、渲染动画、设置、托盘、任务栏小组件
 tests/
   FloatingLyrics.Core.Tests/ xUnit 单元测试

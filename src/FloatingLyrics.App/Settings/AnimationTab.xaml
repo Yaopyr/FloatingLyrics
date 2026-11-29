@@ -114,6 +114,7 @@
                                 Style="{DynamicResource DarkSlider}"
                                 Minimum="0" Maximum="35"
                                 TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                IsEnabled="{Binding IsChecked, ElementName=Perspective3DCheck}"
                                 ValueChanged="OnSliderChanged" />
                         <TextBlock x:Name="PerspectiveYawValue" Grid.Column="2"
                                    VerticalAlignment="Center" HorizontalAlignment="Right"
@@ -131,6 +132,7 @@
                                 Style="{DynamicResource DarkSlider}"
                                 Minimum="0" Maximum="20"
                                 TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                IsEnabled="{Binding IsChecked, ElementName=Perspective3DCheck}"
                                 ValueChanged="OnSliderChanged" />
                         <TextBlock x:Name="PerspectivePitchValue" Grid.Column="2"
                                    VerticalAlignment="Center" HorizontalAlignment="Right"
@@ -148,6 +150,7 @@
                                 Style="{DynamicResource DarkSlider}"
                                 Minimum="0" Maximum="10"
                                 TickFrequency="0.5" VerticalAlignment="Center"
+                                IsEnabled="{Binding IsChecked, ElementName=Perspective3DCheck}"
                                 ValueChanged="OnSliderChanged" />
                         <TextBlock x:Name="PerspectiveRollValue" Grid.Column="2"
                                    VerticalAlignment="Center" HorizontalAlignment="Right"
@@ -165,6 +168,7 @@
                                 Style="{DynamicResource DarkSlider}"
                                 Minimum="0" Maximum="100"
                                 TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                IsEnabled="{Binding IsChecked, ElementName=Perspective3DCheck}"
                                 ValueChanged="OnSliderChanged" />
                         <TextBlock x:Name="PerspectiveStrengthValue" Grid.Column="2"
                                    VerticalAlignment="Center" HorizontalAlignment="Right"
@@ -180,6 +184,7 @@
                         <TextBlock Text="透视方向" Style="{DynamicResource SettingLabel}" />
                         <ComboBox x:Name="PerspectiveDirectionCombo" Grid.Column="1"
                                   Style="{DynamicResource DarkComboBox}"
+                                  IsEnabled="{Binding IsChecked, ElementName=Perspective3DCheck}"
                                   SelectionChanged="OnSelectionChanged" />
                     </Grid>
                     <TextBlock Text="每句在设定上限的 35%–100% 之间随机倾斜；默认值以可读性优先，关闭后完全平铺。"

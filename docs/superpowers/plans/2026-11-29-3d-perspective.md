@@ -4,9 +4,9 @@
 
 **Goal:** 用整行平面 3D 投影替换现有“逐字缩放 + 切变”的假纵深，并在设置中开放随机角度与透视范围。
 
-**Architecture:** Core 负责配置字段与随机姿态解析；App 用 `Matrix3DProjection` 投影内部 plane 容器，再按投影包围盒确定歌词窗口尺寸；设置页暴露开关、四个上限滑杆与方向。
+**Architecture:** Core 负责配置字段与随机姿态解析；App 用 `Viewport3D + Viewport2DVisual3D + MatrixCamera` 承载内部 plane 容器（矩阵数学不变），再按投影包围盒确定歌词窗口尺寸；设置页暴露开关、四个上限滑杆与方向。
 
-**Tech Stack:** C# / .NET 10 / WPF / xUnit / `System.Windows.Media.Media3D.Matrix3DProjection`
+**Tech Stack:** C# / .NET 10 / WPF / xUnit / `Viewport3D` + `Viewport2DVisual3D` + `MatrixCamera`（矩阵数学沿用 `Matrix3D`，不变）
 
 **Spec:** `docs/superpowers/specs/2026-11-29-3d-perspective-design.md`
 
@@ -80,7 +80,7 @@ public class PerspectiveLayoutTests
     {
         var pose = PerspectiveLayout.Resolve(
             20, 10, 4, 0.8, PerspectiveDirection.LeftFarRightNear, 0.5, -1, 0.5);
-        Assert.Equal(10, pose.YawDegrees, 6);
+        Assert.Equal(-10, pose.YawDegrees, 6);
         Assert.Equal(-5, pose.PitchDegrees, 6);
         Assert.Equal(1, pose.RollDegrees, 6);
         Assert.Equal(0.4, pose.PerspectiveStrength, 6);
@@ -91,7 +91,7 @@ public class PerspectiveLayoutTests
     {
         var pose = PerspectiveLayout.Resolve(
             20, 0, 0, 0.5, PerspectiveDirection.RightFarLeftNear, 1, 1, 0);
-        Assert.Equal(-20, pose.YawDegrees, 6);
+        Assert.Equal(20, pose.YawDegrees, 6);
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public class PerspectiveLayoutTests
     {
         var pose = PerspectiveLayout.Resolve(
             20, 10, 4, 1, PerspectiveDirection.LeftFarRightNear, 5, 0, -5);
-        Assert.Equal(20, pose.YawDegrees, 6);
+        Assert.Equal(-20, pose.YawDegrees, 6);
         Assert.Equal(-10, pose.PitchDegrees, 6);
         Assert.Equal(-4, pose.RollDegrees, 6);
         Assert.Equal(1, pose.PerspectiveStrength, 6);
@@ -275,8 +275,8 @@ public static class PerspectiveLayout
         var t = Math.Clamp(intensity, 0, 1);
         var sign = direction switch
         {
-            PerspectiveDirection.LeftFarRightNear => 1,
-            PerspectiveDirection.RightFarLeftNear => -1,
+            PerspectiveDirection.LeftFarRightNear => -1,
+            PerspectiveDirection.RightFarLeftNear => 1,
             _ => directionRandom >= 0 ? 1 : -1,
         };
 
@@ -467,9 +467,12 @@ var projected = PerspectiveProjection.ProjectBounds(
 const double safety = 4;
 var contentSize = new Size(projected.Width + safety * 2, projected.Height + safety * 2);
 
+// Execution note: WPF has no Matrix3DProjection. Shipped code hosts `plane`
+// on a Viewport3D + Viewport2DVisual3D and applies this matrix through
+// MatrixCamera. The matrix math and projected bounds below are unchanged.
 if (_animation.Perspective3D)
 {
-    plane.Projection = new Matrix3DProjection(projection);
+    // Attach `plane` to the 3D viewport here (see shipped LyricLineVisual).
 }
 
 Canvas.SetLeft(plane, safety - projected.Left);
@@ -480,7 +483,7 @@ Width = contentSize.Width;
 Height = contentSize.Height;
 ```
 
-7. 删除 `ApplyPose` 方法及所有 `DepthLayout` 引用；保留 `using FloatingLyrics.Core.Lyrics;`（`LyricLine` 仍需要），并新增 `using System.Windows.Media.Media3D;` 以使用 `Matrix3D` / `Matrix3DProjection`。
+7. 删除 `ApplyPose` 方法及所有 `DepthLayout` 引用；保留 `using FloatingLyrics.Core.Lyrics;`（`LyricLine` 仍需要），并新增 `using System.Windows.Media.Media3D;` 以使用 `Matrix3D`。
 8. 确保 `ClipToBounds = false`，且 `_motionLayer` 仍承载漂浮/抖动/退场变换。
 
 - [ ] **Step 4: 编译**
