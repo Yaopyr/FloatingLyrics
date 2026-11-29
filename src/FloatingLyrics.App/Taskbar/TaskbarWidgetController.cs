@@ -40,10 +40,11 @@ public sealed record TaskbarWidgetState(
 /// </remarks>
 public sealed class TaskbarWidgetController : IDisposable
 {
-    private const double WidgetWidthDip = 120;
-    private const double MinWidgetHeightDip = 32;
-    private const double TaskbarVerticalPaddingDip = 16;
+    private const double WidgetWidthDip = 96;
+    private const double MinWidgetHeightDip = 26;
+    private const double TaskbarVerticalPaddingDip = 22;
     private const double MinVisibleRatio = 0.6;
+    private const double AutoHideVisibleRatio = 0.98;
     private const int CoverCacheCapacity = 8;
 
     private readonly IPlaybackWatcher _watcher;
@@ -64,6 +65,7 @@ public sealed class TaskbarWidgetController : IDisposable
     private double _appliedHeightDip = -1;
     private bool _enabled;
     private bool _fullscreenHidden;
+    private bool _autoHidden;
     private bool _started;
     private bool _disposed;
 
@@ -159,17 +161,42 @@ public sealed class TaskbarWidgetController : IDisposable
 
         if (!_enabled || _fullscreenHidden)
         {
+            _autoHidden = false;
             Hide();
             return;
         }
 
         if (!TaskbarLocator.TryGet(out var snapshot)
-            || !TaskbarLayout.IsHorizontal(snapshot.Taskbar)
-            || TaskbarLayout.VisibleRatio(snapshot.Taskbar, snapshot.Screen) < MinVisibleRatio)
+            || !TaskbarLayout.IsHorizontal(snapshot.Taskbar))
         {
+            _autoHidden = false;
             Hide();
             return;
         }
+
+        var visibleRatio = TaskbarLayout.VisibleRatio(snapshot.Taskbar, snapshot.Screen);
+        if (visibleRatio < MinVisibleRatio)
+        {
+            _autoHidden = false;
+            Hide();
+            return;
+        }
+
+        // Auto-hide starts moving the taskbar down before it is fully gone.
+        // Fade in place and stop following it so the widget never slides away.
+        if (visibleRatio < AutoHideVisibleRatio)
+        {
+            if (!_autoHidden)
+            {
+                _autoHidden = true;
+                _window?.FadeOut();
+            }
+
+            return;
+        }
+
+        var wasAutoHidden = _autoHidden;
+        _autoHidden = false;
 
         var heightDip = Math.Max(
             MinWidgetHeightDip,
@@ -189,6 +216,10 @@ public sealed class TaskbarWidgetController : IDisposable
         EnsureWindow(heightDip);
         _window!.PlaceAt(rect.Value);
         _window.Apply(BuildState());
+        if (wasAutoHidden)
+        {
+            _window.FadeIn();
+        }
     }
 
     public void Dispose()
@@ -394,6 +425,7 @@ public sealed class TaskbarWidgetController : IDisposable
         {
             // Show off-screen first; the very same tick places the real
             // rectangle through SetWindowPos, so no stray frame flashes.
+            _window.ResetFade();
             _window.Left = -20000;
             _window.Top = -20000;
             _window.Show();
@@ -404,6 +436,7 @@ public sealed class TaskbarWidgetController : IDisposable
     {
         if (_window is { IsVisible: true })
         {
+            _window.ResetFade();
             _window.Hide();
         }
     }

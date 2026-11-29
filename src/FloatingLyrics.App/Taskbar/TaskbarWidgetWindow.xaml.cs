@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media.Animation;
 using FloatingLyrics.Core.Placement;
 
 namespace FloatingLyrics.App.Taskbar;
@@ -125,6 +126,41 @@ public partial class TaskbarWidgetWindow : Window
             (int)Math.Round(physicalRect.Width),
             (int)Math.Round(physicalRect.Height),
             SwpNoActivate | SwpShowWindow);
+    }
+
+    /// <summary>
+    /// Quickly fades the pill out without moving it. Used while the taskbar is
+    /// auto-hiding so the widget never follows it down.
+    /// </summary>
+    public void FadeOut(int milliseconds = 120)
+    {
+        RootBorder.IsHitTestVisible = false;
+        BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(0, TimeSpan.FromMilliseconds(milliseconds))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
+            });
+    }
+
+    /// <summary>Quickly fades the pill back in at its last position.</summary>
+    public void FadeIn(int milliseconds = 120)
+    {
+        RootBorder.IsHitTestVisible = true;
+        BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(1, TimeSpan.FromMilliseconds(milliseconds))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            });
+    }
+
+    /// <summary>Clears any fade animation and restores a normal visible state.</summary>
+    public void ResetFade()
+    {
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 1;
+        RootBorder.IsHitTestVisible = true;
     }
 
     private void UpdateProgressWidth()

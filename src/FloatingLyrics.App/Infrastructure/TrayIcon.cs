@@ -32,7 +32,7 @@ public sealed class TrayIcon : IDisposable
 
         _notifyIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = LoadAppIcon(),
             Text = BuildTooltip(_engine.Status),
             Visible = true,
         };
@@ -58,6 +58,28 @@ public sealed class TrayIcon : IDisposable
 
         _menuWindow?.Close();
         _menuWindow = null;
+    }
+
+    private static Icon LoadAppIcon()
+    {
+        try
+        {
+            var path = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                var icon = Icon.ExtractAssociatedIcon(path);
+                if (icon is not null)
+                {
+                    return icon;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to the generic icon if the executable icon is unavailable.
+        }
+
+        return SystemIcons.Application;
     }
 
     /// <summary>

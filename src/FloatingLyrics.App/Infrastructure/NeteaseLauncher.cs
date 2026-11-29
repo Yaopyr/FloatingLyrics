@@ -17,6 +17,8 @@ public static class NeteaseLauncher
     private const string ProcessName = "cloudmusic";
     private const string AppPathKey =
         @"Software\Microsoft\Windows\CurrentVersion\App Paths\cloudmusic.exe";
+    private const string MainWindowClass = "OrpheusBrowserHost";
+    private const int SwShow = 5;
     private const int SwRestore = 9;
 
     /// <summary>
@@ -67,10 +69,14 @@ public static class NeteaseLauncher
         {
             using (process)
             {
-                var handle = process.MainWindowHandle;
+                // The client's MainWindowHandle often points at the mini player
+                // or is zero when the main window was closed to the tray. Prefer
+                // the hidden OrpheusBrowserHost window, then fall back to the
+                // process's reported main window.
+                var handle = FindMainWindow(process.Id);
                 if (handle == IntPtr.Zero)
                 {
-                    handle = FindVisibleWindow(process.Id);
+                    handle = process.MainWindowHandle;
                 }
 
                 if (handle == IntPtr.Zero)
@@ -78,7 +84,15 @@ public static class NeteaseLauncher
                     continue;
                 }
 
-                NativeMethods.ShowWindow(handle, SwRestore);
+                if (NativeMethods.IsIconic(handle))
+                {
+                    NativeMethods.ShowWindow(handle, SwRestore);
+                }
+                else
+                {
+                    NativeMethods.ShowWindow(handle, SwShow);
+                }
+
                 NativeMethods.SetForegroundWindow(handle);
                 return true;
             }
@@ -87,23 +101,47 @@ public static class NeteaseLauncher
         return false;
     }
 
-    private static IntPtr FindVisibleWindow(int processId)
+    private static IntPtr FindMainWindow(int processId)
     {
-        var found = IntPtr.Zero;
+        var main = IntPtr.Zero;
+        var fallback = IntPtr.Zero;
         NativeMethods.EnumWindows(
             (hwnd, _) =>
             {
                 NativeMethods.GetWindowThreadProcessId(hwnd, out var owner);
-                if (owner != processId || !NativeMethods.IsWindowVisible(hwnd))
+                if (owner != processId)
                 {
                     return true;
                 }
 
-                found = hwnd;
-                return false;
+                var className = ReadClassName(hwnd);
+                if (string.Equals(className, MainWindowClass, StringComparison.Ordinal))
+                {
+                    main = hwnd;
+                    return false;
+                }
+
+                if (fallback == IntPtr.Zero
+                    && NativeMethods.IsWindowVisible(hwnd)
+                    && !string.Equals(className, "MiniPlayer", StringComparison.Ordinal)
+                    && !string.Equals(className, "DesktopLyrics", StringComparison.Ordinal)
+                    && !string.Equals(className, "IME", StringComparison.Ordinal))
+                {
+                    fallback = hwnd;
+                }
+
+                return true;
             },
             IntPtr.Zero);
-        return found;
+
+        return main != IntPtr.Zero ? main : fallback;
+    }
+
+    private static string ReadClassName(IntPtr hwnd)
+    {
+        var buffer = new System.Text.StringBuilder(256);
+        NativeMethods.GetClassName(hwnd, buffer, buffer.Capacity);
+        return buffer.ToString();
     }
 
     private static bool TryStartFromExecutable()
@@ -188,6 +226,13 @@ public static class NeteaseLauncher
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder className, int maxCount);
 
         [DllImport("user32.dll")]
         internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
