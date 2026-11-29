@@ -30,6 +30,13 @@ public enum DepthDirection
     RightFarLeftNear,
 }
 
+public enum PerspectiveDirection
+{
+    Random,
+    LeftFarRightNear,
+    RightFarLeftNear,
+}
+
 public enum MotionMode
 {
     WholeLine,
@@ -101,6 +108,18 @@ public sealed class AnimationConfig
     public double DepthStrength { get; set; } = 1;
 
     public DepthDirection DepthDirection { get; set; } = DepthDirection.Random;
+
+    public bool Perspective3D { get; set; } = true;
+
+    public double PerspectiveYawMax { get; set; } = 18;
+
+    public double PerspectivePitchMax { get; set; } = 5;
+
+    public double PerspectiveRollMax { get; set; } = 2;
+
+    public double PerspectiveStrength { get; set; } = 0.6;
+
+    public PerspectiveDirection PerspectiveDirection { get; set; } = PerspectiveDirection.Random;
 
     public double FloatAmplitude { get; set; } = 3;
 
@@ -202,6 +221,12 @@ public sealed class AppConfig
             FadeOutMs = Animation.FadeOutMs,
             DepthStrength = Animation.DepthStrength,
             DepthDirection = Animation.DepthDirection,
+            Perspective3D = Animation.Perspective3D,
+            PerspectiveYawMax = Animation.PerspectiveYawMax,
+            PerspectivePitchMax = Animation.PerspectivePitchMax,
+            PerspectiveRollMax = Animation.PerspectiveRollMax,
+            PerspectiveStrength = Animation.PerspectiveStrength,
+            PerspectiveDirection = Animation.PerspectiveDirection,
             FloatAmplitude = Animation.FloatAmplitude,
             FloatSpeed = Animation.FloatSpeed,
             ShakeAmplitude = Animation.ShakeAmplitude,
@@ -274,6 +299,15 @@ public sealed class AppConfig
         if (!Enum.IsDefined(animation.DepthDirection))
         {
             animation.DepthDirection = DepthDirection.Random;
+        }
+
+        animation.PerspectiveYawMax = Math.Clamp(animation.PerspectiveYawMax, 0, 35);
+        animation.PerspectivePitchMax = Math.Clamp(animation.PerspectivePitchMax, 0, 20);
+        animation.PerspectiveRollMax = Math.Clamp(animation.PerspectiveRollMax, 0, 10);
+        animation.PerspectiveStrength = Math.Clamp(animation.PerspectiveStrength, 0, 1);
+        if (!Enum.IsDefined(animation.PerspectiveDirection))
+        {
+            animation.PerspectiveDirection = PerspectiveDirection.Random;
         }
 
         animation.FloatAmplitude = Math.Clamp(animation.FloatAmplitude, 0, 16);

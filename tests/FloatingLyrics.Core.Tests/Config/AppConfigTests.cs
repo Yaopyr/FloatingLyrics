@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FloatingLyrics.Core.Config;
 
@@ -283,5 +284,76 @@ public class AppConfigTests
         Assert.Equal(MotionMode.PerCharacter, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
+    }
+
+    [Fact]
+    public void Defaults_IncludePerspectiveSettings()
+    {
+        var config = AppConfig.CreateDefault();
+        Assert.True(config.Animation.Perspective3D);
+        Assert.Equal(18, config.Animation.PerspectiveYawMax);
+        Assert.Equal(5, config.Animation.PerspectivePitchMax);
+        Assert.Equal(2, config.Animation.PerspectiveRollMax);
+        Assert.Equal(0.6, config.Animation.PerspectiveStrength);
+        Assert.Equal(PerspectiveDirection.Random, config.Animation.PerspectiveDirection);
+    }
+
+    [Fact]
+    public void Normalize_ClampsPerspectiveSettings()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveYawMax = 99;
+        config.Animation.PerspectivePitchMax = -1;
+        config.Animation.PerspectiveRollMax = 99;
+        config.Animation.PerspectiveStrength = 2;
+        config.Animation.PerspectiveDirection = (PerspectiveDirection)99;
+
+        config.Normalize();
+
+        Assert.Equal(35, config.Animation.PerspectiveYawMax);
+        Assert.Equal(0, config.Animation.PerspectivePitchMax);
+        Assert.Equal(10, config.Animation.PerspectiveRollMax);
+        Assert.Equal(1, config.Animation.PerspectiveStrength);
+        Assert.Equal(PerspectiveDirection.Random, config.Animation.PerspectiveDirection);
+    }
+
+    [Fact]
+    public void Clone_CopiesPerspectiveSettings()
+    {
+        var config = new AppConfig();
+        config.Animation.Perspective3D = false;
+        config.Animation.PerspectiveYawMax = 12;
+        config.Animation.PerspectivePitchMax = 7;
+        config.Animation.PerspectiveRollMax = 3;
+        config.Animation.PerspectiveStrength = 0.4;
+        config.Animation.PerspectiveDirection = PerspectiveDirection.RightFarLeftNear;
+
+        var clone = config.Clone();
+
+        Assert.False(clone.Animation.Perspective3D);
+        Assert.Equal(12, clone.Animation.PerspectiveYawMax);
+        Assert.Equal(7, clone.Animation.PerspectivePitchMax);
+        Assert.Equal(3, clone.Animation.PerspectiveRollMax);
+        Assert.Equal(0.4, clone.Animation.PerspectiveStrength);
+        Assert.Equal(PerspectiveDirection.RightFarLeftNear, clone.Animation.PerspectiveDirection);
+    }
+
+    [Fact]
+    public void LegacyJson_OldDepthFields_KeepPerspectiveDefaults()
+    {
+        const string json = """
+            { "animation": { "depthStrength": 0.2, "depthDirection": "leftFarRightNear" } }
+            """;
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                Converters = { new JsonStringEnumConverter() },
+            })!;
+
+        config.Normalize();
+
+        Assert.True(config.Animation.Perspective3D);
+        Assert.Equal(18, config.Animation.PerspectiveYawMax);
+        Assert.Equal(0.6, config.Animation.PerspectiveStrength);
     }
 }
