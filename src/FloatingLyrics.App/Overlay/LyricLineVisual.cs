@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using FloatingLyrics.Core.Config;
@@ -16,8 +17,8 @@ namespace FloatingLyrics.App.Overlay;
 
 /// <summary>
 /// Lays out one lyric line as a row of baked glyph images (one per unit) inside a
-/// transparent canvas and drives the per-unit pop animations plus the 2.5D pose,
-/// floating drift and per-glyph shake layers.
+/// transparent canvas and drives the per-unit pop animations, the 3D plane
+/// projection, the floating drift and the per-glyph shake layers.
 /// </summary>
 public sealed class LyricLineVisual : Canvas
 {
@@ -87,8 +88,10 @@ public sealed class LyricLineVisual : Canvas
         IsHitTestVisible = false;
         Opacity = Math.Clamp(style.Opacity, 0, 1);
 
-        // 2.5D is decorative motion, so the system-wide animation setting gates
-        // both the line pose and every storyboard we would otherwise start.
+        // Ambient motion is decorative, so the system-wide animation setting
+        // gates the float/shake drift and every storyboard we would otherwise
+        // start. The 3D projection is part of the line's static look and is
+        // applied regardless.
         var motionAllowed = SystemParameters.ClientAreaAnimation;
 
         var dpi = style.DpiScale > 0
@@ -96,19 +99,6 @@ public sealed class LyricLineVisual : Canvas
             : VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var padding = GlyphBitmapCache.ComputePadding(
             CreateGlyphStyle(style, style.BaseColor, style.FontSize, style.Weight, dpi));
-
-        // Resolve the sentence direction once so the depth gradient and the
-        // pose tilt always share the same far/near side.
-        var direction = DepthLayout.ResolveDirection(_animation.Direction, NextRandomUnit());
-
-        var pose = DepthLayout.LinePose(
-            _animation.DepthStrength,
-            direction,
-            NextRandomUnit(),
-            NextRandomUnit());
-        var poseEnabled = motionAllowed && _animation.DepthStrength > 0;
-        var widthInflation = poseEnabled ? pose.WidthInflation : 1.0;
-        var heightInflation = poseEnabled ? pose.HeightInflation : 1.0;
 
         var floatRotate = new RotateTransform();
         var floatTranslate = new TranslateTransform();
@@ -126,8 +116,7 @@ public sealed class LyricLineVisual : Canvas
         // First pass: measure every unit and derive its advance from the
         // leading space plus the glyph box only. The baked bitmap's transparent
         // glow/outline padding stays out of the advance so that padding can
-        // overlap instead of widening every line. Normalized centers then feed
-        // the depth gradient so the far side tightens and the near side widens.
+        // overlap instead of widening every line.
         var unitCount = line.Units.Count;
         var glyphStyles = new GlyphStyle[unitCount];
         var metricsList = new TextMetrics[unitCount];
@@ -151,35 +140,31 @@ public sealed class LyricLineVisual : Canvas
             totalAdvance += advanceWidths[i];
         }
 
-        // Second pass: place the hosts cumulatively on the scaled advances so
-        // the whole sentence leans toward the near side instead of jittering
-        // each glyph independently. Each host shifts left by its scaled padding
-        // so adjacent transparent glow/outline padding overlaps rather than
-        // adding real inter-glyph spacing.
-        var scaledAdvances = DepthLayout.ScaledWidths(advanceWidths, _animation.DepthStrength, direction);
+        var pose = _animation.Perspective3D
+            ? PerspectiveLayout.Resolve(
+                _animation.PerspectiveYawMax,
+                _animation.PerspectivePitchMax,
+                _animation.PerspectiveRollMax,
+                _animation.PerspectiveStrength,
+                _animation.Direction,
+                0.35 + _random.NextDouble() * 0.65,
+                NextRandomUnit(),
+                NextRandomUnit())
+            : default;
+
+        // Second pass: place the hosts cumulatively on the plain advances. The
+        // whole row is projected later as a single 3D plane, so each glyph keeps
+        // its natural size and adjacent glow/outline padding can overlap.
         var cursor = 0.0;
-        var advanceCursor = 0.0;
-        var contentWidth = 0.0;
-        var contentHeight = padding * 2;
         var slots = new List<(Canvas Host, double Left, double Top)>(unitCount);
 
         for (var i = 0; i < unitCount; i++)
         {
-            var position = totalAdvance <= 0
-                ? 0.5
-                : (advanceCursor + advanceWidths[i] / 2) / totalAdvance;
-            var depth = DepthLayout.UnitDepth(_animation.DepthStrength, position, direction);
-
-            var scaledAdvance = scaledAdvances[i];
-            var scaledHeight = baseHeights[i] * depth.Scale;
-            var scaledPadding = padding * depth.Scale;
-            var imageWidth = Math.Max(0, (metricsList[i].Width + padding * 2) * depth.Scale);
-
             var image = new Image
             {
                 Source = cache.Get(line.Units[i].Text, glyphStyles[i]),
-                Width = imageWidth,
-                Height = scaledHeight,
+                Width = metricsList[i].Width + padding * 2,
+                Height = baseHeights[i],
                 Stretch = Stretch.Fill,
                 Opacity = 0,
                 IsHitTestVisible = false,
@@ -188,28 +173,23 @@ public sealed class LyricLineVisual : Canvas
             var shake = new TranslateTransform();
             var host = new Canvas
             {
-                Width = imageWidth,
+                Width = image.Width,
                 Height = baseHeights[i],
-                Opacity = Math.Clamp(depth.Opacity, 0, 1),
+                Opacity = 1,
                 IsHitTestVisible = false,
                 RenderTransform = shake,
             };
 
             // The leading space offsets the image inside the host; the glyph
-            // box keeps its transparent padding. Depth owns the image
-            // Width/Height while Pop only animates its RenderTransform and
-            // Opacity.
-            Canvas.SetLeft(image, spaceWidths[i] * depth.Scale);
-            Canvas.SetTop(
-                image,
-                (baseHeights[i] - scaledHeight) / 2 + depth.VerticalOffset);
+            // box keeps its transparent padding while Pop only animates its
+            // RenderTransform and Opacity.
+            Canvas.SetLeft(image, spaceWidths[i]);
+            Canvas.SetTop(image, 0);
             host.Children.Add(image);
 
-            // Static jitter is applied after scaling so neighbours keep their
-            // gradient order.
             slots.Add((
                 host,
-                cursor - scaledPadding + NextJitter(animation.JitterPixels),
+                cursor + NextJitter(animation.JitterPixels),
                 NextJitter(animation.JitterPixels)));
             _motionLayer.Children.Add(host);
             _unitHosts.Add(host);
@@ -218,15 +198,17 @@ public sealed class LyricLineVisual : Canvas
             _unitImages.Add(image);
             _restingRotations.Add(NextJitter(animation.JitterDegrees));
 
-            cursor += scaledAdvance;
-            advanceCursor += advanceWidths[i];
-            contentWidth = Math.Max(contentWidth, cursor + scaledPadding);
-            contentHeight = Math.Max(
-                contentHeight,
-                (baseHeights[i] + scaledHeight) / 2 + Math.Abs(depth.VerticalOffset));
+            cursor += advanceWidths[i];
         }
 
-        var translationTop = 0.0;
+        var glyphHeight = padding * 2;
+        foreach (var height in baseHeights)
+        {
+            glyphHeight = Math.Max(glyphHeight, height);
+        }
+
+        var translationTop = glyphHeight + TranslationGap;
+        var translationWidth = 0.0;
         if (translation is not null && !string.IsNullOrWhiteSpace(line.Translation))
         {
             var translationFontSize = Math.Max(8, style.FontSize * Math.Max(0.1, translation.Scale));
@@ -249,59 +231,174 @@ public sealed class LyricLineVisual : Canvas
             };
 
             // A long translation must widen the line instead of being clipped.
-            contentWidth = Math.Max(contentWidth, image.Width);
-            translationTop = contentHeight + TranslationGap;
+            translationWidth = image.Width;
             _motionLayer.Children.Add(image);
 
             _translationImage = image;
             _translationOpacity = Math.Clamp(translation.Opacity, 0, 1);
-            contentHeight = translationTop + image.Height;
         }
 
-        // Inflate the measured content so the line pose and the float/shake
-        // drift cannot clip the glyphs, and center the row inside the result.
-        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
-        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
-        var motionMarginX = motionAllowed
-            ? floatMargin * 0.6 + shakeMargin + 4 + contentWidth * 0.012
-            : 0;
-        var motionMarginY = motionAllowed
-            ? floatMargin + shakeMargin + 4 + contentHeight * 0.012
-            : 0;
-        var inflatedWidth = Math.Max(1, contentWidth * widthInflation + motionMarginX * 2);
-        var inflatedHeight = Math.Max(1, contentHeight * heightInflation + motionMarginY * 2);
-        var offsetX = (inflatedWidth - contentWidth) / 2;
-        var offsetY = (inflatedHeight - contentHeight) / 2;
+        var layoutWidth = Math.Max(totalAdvance + padding * 2, translationWidth);
+        var layoutHeight = _translationImage is not null
+            ? translationTop + _translationImage.Height
+            : glyphHeight;
+
+        var plane = new Canvas
+        {
+            Width = layoutWidth,
+            Height = layoutHeight,
+            ClipToBounds = false,
+            IsHitTestVisible = false,
+        };
+        _motionLayer.Width = layoutWidth;
+        _motionLayer.Height = layoutHeight;
+        plane.Children.Add(_motionLayer);
 
         foreach (var (host, left, top) in slots)
         {
-            Canvas.SetLeft(host, left + offsetX);
-            Canvas.SetTop(host, top + offsetY);
+            Canvas.SetLeft(host, left);
+            Canvas.SetTop(host, top);
         }
 
         if (_translationImage is not null)
         {
-            Canvas.SetLeft(_translationImage, Math.Max(0, (contentWidth - _translationImage.Width) / 2) + offsetX);
-            Canvas.SetTop(_translationImage, translationTop + offsetY);
+            Canvas.SetLeft(_translationImage, Math.Max(0, (layoutWidth - _translationImage.Width) / 2));
+            Canvas.SetTop(_translationImage, translationTop);
         }
 
-        _motionLayer.Width = inflatedWidth;
-        _motionLayer.Height = inflatedHeight;
-        Children.Add(_motionLayer);
+        // Inflate the planar content for the float/shake drift, then project the
+        // whole plane and size the control from the projected bounds so the
+        // tilt cannot clip the glyphs.
+        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
+        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
+        var motionMarginX = motionAllowed
+            ? floatMargin * 0.6 + shakeMargin + 4 + layoutWidth * 0.012
+            : 0;
+        var motionMarginY = motionAllowed
+            ? floatMargin + shakeMargin + 4 + layoutHeight * 0.012
+            : 0;
+        var projection = _animation.Perspective3D
+            ? PerspectiveProjection.CreateMatrix(layoutWidth, layoutHeight, pose)
+            : Matrix3D.Identity;
+        var projected = PerspectiveProjection.ProjectBounds(
+            projection,
+            new Rect(
+                -motionMarginX,
+                -motionMarginY,
+                layoutWidth + motionMarginX * 2,
+                layoutHeight + motionMarginY * 2));
+        const double safety = 4;
+        var contentSize = new Size(projected.Width + safety * 2, projected.Height + safety * 2);
 
-        ContentSize = new Size(inflatedWidth, inflatedHeight);
-        Width = ContentSize.Width;
-        Height = ContentSize.Height;
-
-        if (poseEnabled)
+        if (_animation.Perspective3D)
         {
-            ApplyPose(pose, ContentSize);
+            // WPF 2D elements cannot take a projection matrix, so the plane is
+            // hosted on a 3D quad and the matrix is applied as the quad's
+            // transform. The camera then maps the already-projected pixels onto
+            // the viewport, matching the computed projected bounds exactly.
+            Children.Add(CreateProjectedViewport(
+                plane,
+                projection,
+                contentSize,
+                safety - projected.Left,
+                safety - projected.Top));
         }
+        else
+        {
+            Canvas.SetLeft(plane, safety - projected.Left);
+            Canvas.SetTop(plane, safety - projected.Top);
+            Children.Add(plane);
+        }
+
+        ContentSize = contentSize;
+        Width = contentSize.Width;
+        Height = contentSize.Height;
 
         if (motionAllowed)
         {
             BuildMotion(floatTranslate, floatRotate);
         }
+    }
+
+    /// <summary>
+    /// Hosts the flat plane on a 3D quad. The transform carries the yaw, pitch,
+    /// roll and the M34 perspective, giving the whole line real
+    /// near-large/far-small foreshortening, while the camera maps the resulting
+    /// pixel coordinates onto the viewport.
+    /// </summary>
+    private static Viewport3D CreateProjectedViewport(
+        Canvas plane,
+        Matrix3D transform,
+        Size viewportSize,
+        double left,
+        double top)
+    {
+        var width = plane.Width;
+        var height = plane.Height;
+        var geometry = new MeshGeometry3D
+        {
+            Positions = new Point3DCollection
+            {
+                new(0, 0, 0),
+                new(width, 0, 0),
+                new(width, height, 0),
+                new(0, height, 0),
+            },
+            TextureCoordinates = new PointCollection
+            {
+                new(0, 0),
+                new(1, 0),
+                new(1, 1),
+                new(0, 1),
+            },
+            TriangleIndices = new Int32Collection { 0, 2, 1, 0, 3, 2 },
+        };
+
+        var material = new DiffuseMaterial(System.Windows.Media.Brushes.White);
+        Viewport2DVisual3D.SetIsVisualHostMaterial(material, true);
+
+        // The quad transform already produced the final perspective-divided
+        // pixel coordinates, so the camera only maps those pixels onto NDC.
+        // A constant z keeps the flat quad clear of depth and near-plane
+        // clipping; the view pushes the quad in front of the camera.
+        var projection = Matrix3D.Identity;
+        projection.M11 = 2 / viewportSize.Width;
+        projection.M22 = -2 / viewportSize.Height;
+        projection.M33 = 0;
+        projection.OffsetX = -1;
+        projection.OffsetY = 1;
+        projection.OffsetZ = 0.5;
+
+        var view = Matrix3D.Identity;
+        view.Translate(new Vector3D(0, 0, -10000));
+
+        var viewport = new Viewport3D
+        {
+            Width = viewportSize.Width,
+            Height = viewportSize.Height,
+            IsHitTestVisible = false,
+            ClipToBounds = true,
+            Camera = new MatrixCamera
+            {
+                ViewMatrix = view,
+                ProjectionMatrix = projection,
+            },
+        };
+        viewport.Children.Add(new ModelVisual3D
+        {
+            Content = new AmbientLight(Color.FromRgb(255, 255, 255)),
+        });
+        viewport.Children.Add(new Viewport2DVisual3D
+        {
+            Geometry = geometry,
+            Material = material,
+            Visual = plane,
+            Transform = new MatrixTransform3D(transform),
+        });
+
+        Canvas.SetLeft(viewport, left);
+        Canvas.SetTop(viewport, top);
+        return viewport;
     }
 
     public Size ContentSize { get; }
@@ -681,35 +778,6 @@ public sealed class LyricLineVisual : Canvas
         var fastPhase = Math.Tau * t / (_shakePeriod * 0.57);
         return 0.65 * Math.Sin(shakePhase + phase)
             + 0.35 * Math.Sin(fastPhase + phase * 1.7);
-    }
-
-    /// <summary>
-    /// Applies the line pose as a centered affine approximation of the yaw/pitch
-    /// plane. WPF has no projection matrix on 2D elements, so foreshortening is
-    /// expressed as a cosine scale plus a small shear to keep the tilt readable.
-    /// </summary>
-    private void ApplyPose(DepthPose pose, Size size)
-    {
-        var yaw = pose.YawDegrees * Math.PI / 180;
-        var pitch = pose.PitchDegrees * Math.PI / 180;
-        var centerX = size.Width / 2;
-        var centerY = size.Height / 2;
-
-        var transform = new TransformGroup();
-        transform.Children.Add(new ScaleTransform(
-            Math.Cos(yaw),
-            Math.Cos(pitch),
-            centerX,
-            centerY));
-        transform.Children.Add(new SkewTransform(
-            pose.YawDegrees * 0.5,
-            -pose.PitchDegrees * 0.5,
-            centerX,
-            centerY));
-
-        // The transforms carry their own center; leave RenderTransformOrigin at
-        // its default so the pivot is not applied twice.
-        RenderTransform = transform;
     }
 
     private static GlyphStyle CreateGlyphStyle(
