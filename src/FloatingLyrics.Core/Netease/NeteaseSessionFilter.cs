@@ -2,7 +2,7 @@ namespace FloatingLyrics.Core.Netease;
 
 public static class NeteaseSessionFilter
 {
-    private static readonly string[] Markers = ["cloudmusic", "netease", "网易云"];
+    private static readonly string[] Markers = ["cloudmusic", "netease", "网易云", "orpheus"];
 
     public static bool IsNetease(string? appUserModelId)
     {

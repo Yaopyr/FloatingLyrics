@@ -21,6 +21,9 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
     private string? _coverKey;
     private byte[]? _coverBytes;
 
+    // The last set of session identifiers logged while no NetEase match existed.
+    private string? _loggedSessionIds;
+
     public event Action<PlaybackSample?>? SampleReceived;
 
     /// <summary>
@@ -319,6 +322,7 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
     {
         GlobalSystemMediaTransportControlsSession? mostRecent = null;
         var mostRecentUpdate = DateTimeOffset.MinValue;
+        var matchedNetease = false;
 
         foreach (var session in sessions)
         {
@@ -327,6 +331,7 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
                 continue;
             }
 
+            matchedNetease = true;
             try
             {
                 if (session.GetPlaybackInfo().PlaybackStatus
@@ -348,7 +353,32 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
             }
         }
 
+        if (!FollowAnyPlayer && !matchedNetease)
+        {
+            LogUnmatchedSessions(sessions);
+        }
+
         return mostRecent;
+    }
+
+    private void LogUnmatchedSessions(
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions)
+    {
+        var ids = sessions.Count == 0
+            ? "<none>"
+            : string.Join(
+                ", ",
+                sessions.Select(session =>
+                    string.IsNullOrWhiteSpace(session.SourceAppUserModelId)
+                        ? "<unknown>"
+                        : session.SourceAppUserModelId));
+        if (string.Equals(ids, _loggedSessionIds, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _loggedSessionIds = ids;
+        AppLog.Info($"SMTC sessions without a NetEase match: {ids}");
     }
 
     private void Emit(PlaybackSample? sample)
