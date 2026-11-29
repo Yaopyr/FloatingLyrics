@@ -187,7 +187,7 @@
                                   IsEnabled="{Binding IsChecked, ElementName=Perspective3DCheck}"
                                   SelectionChanged="OnSelectionChanged" />
                     </Grid>
-                    <TextBlock Text="每句在设定上限的 35%–100% 之间随机倾斜；默认值以可读性优先，关闭后完全平铺。"
+                    <TextBlock Text="每句在设定上限的 35%–100% 之间随机倾斜；默认值以可读性优先。拉高上限会增强透视，过高时远侧文字可能拥挤；关闭后完全平铺。"
                                Style="{DynamicResource SettingHint}"
                                Margin="0,0,0,14" />
 
