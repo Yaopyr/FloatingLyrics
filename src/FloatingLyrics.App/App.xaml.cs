@@ -102,7 +102,14 @@ public partial class App : System.Windows.Application
         _fullscreen.FullscreenChanged += OnFullscreenChanged;
         _fullscreen.Start();
 
-        _appMenu = new AppMenu(_config, _engine, _overlay, OpenSettings, RequestExit, OpenNetease);
+        _appMenu = new AppMenu(
+            _config,
+            _engine,
+            _overlay,
+            OpenSettings,
+            RequestExit,
+            OpenNetease,
+            () => _ = CheckForUpdatesAsync(manual: true));
         _tray = new TrayIcon(_engine, _appMenu, OpenSettings);
         AppLog.Info("Tray icon created.");
 
@@ -156,7 +163,7 @@ public partial class App : System.Windows.Application
             () => _tray?.ShowUpdate(info.Tag, info.ReleaseUrl));
     }
 
-    private async Task CheckForUpdatesAsync()
+    private async Task CheckForUpdatesAsync(bool manual = false)
     {
         if (_updates is null)
         {
@@ -165,7 +172,13 @@ public partial class App : System.Windows.Application
 
         try
         {
-            await _updates.CheckAsync().ConfigureAwait(false);
+            var info = await _updates.CheckAsync(manual).ConfigureAwait(false);
+            if (manual && info is null && !Dispatcher.HasShutdownStarted)
+            {
+                _ = Dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    () => _tray?.ShowInfo("已是最新版本。"));
+            }
         }
         catch (Exception ex)
         {

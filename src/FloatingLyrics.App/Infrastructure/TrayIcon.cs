@@ -89,7 +89,12 @@ public sealed class TrayIcon : IDisposable
     /// <summary>
     /// Shows a non-blocking tray balloon, used for hotkey registration conflicts.
     /// </summary>
-    public void ShowWarning(string message)
+    public void ShowWarning(string message) => ShowBalloon(message, ToolTipIcon.Warning);
+
+    /// <summary>Shows a neutral tray balloon for a completed manual action.</summary>
+    public void ShowInfo(string message) => ShowBalloon(message, ToolTipIcon.Info);
+
+    private void ShowBalloon(string message, ToolTipIcon icon)
     {
         Dispatch(() =>
         {
@@ -103,7 +108,7 @@ public sealed class TrayIcon : IDisposable
             {
                 _notifyIcon.BalloonTipTitle = "FloatingLyrics";
                 _notifyIcon.BalloonTipText = message;
-                _notifyIcon.BalloonTipIcon = ToolTipIcon.Warning;
+                _notifyIcon.BalloonTipIcon = icon;
                 _notifyIcon.ShowBalloonTip(5000);
             }
             catch (Exception ex)

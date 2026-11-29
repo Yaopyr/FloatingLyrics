@@ -29,6 +29,7 @@ public sealed class UpdateService : IDisposable
     private readonly HttpClient _http;
     private readonly string _stateFile;
     private readonly string _currentVersion;
+    private readonly string _currentReleaseVersion;
     private readonly Action<UpdateInfo> _onUpdateAvailable;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _checkGate = new(1, 1);
@@ -40,12 +41,13 @@ public sealed class UpdateService : IDisposable
         Action<UpdateInfo> onUpdateAvailable,
         HttpMessageHandler? handler = null)
     {
-        if (!UpdateVersion.TryParse(currentVersion, out _))
+        if (!UpdateVersion.TryParse(currentVersion, out var parsedCurrent))
         {
             throw new ArgumentException("A numeric version is required.", nameof(currentVersion));
         }
 
         _currentVersion = currentVersion;
+        _currentReleaseVersion = parsedCurrent.ToString();
         _stateFile = stateFile ?? throw new ArgumentNullException(nameof(stateFile));
         _onUpdateAvailable = onUpdateAvailable ?? throw new ArgumentNullException(nameof(onUpdateAvailable));
         _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: true);
@@ -69,7 +71,11 @@ public sealed class UpdateService : IDisposable
         {
             var state = LoadState();
             var now = DateTimeOffset.UtcNow;
-            if (!manual && now - state.LastCheckUtc < CheckInterval)
+            var versionChanged = !string.Equals(
+                state.LastCheckedVersion,
+                _currentReleaseVersion,
+                StringComparison.Ordinal);
+            if (!manual && !versionChanged && now - state.LastCheckUtc < CheckInterval)
             {
                 return null;
             }
@@ -79,7 +85,7 @@ public sealed class UpdateService : IDisposable
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 AppLog.Info("Update check: no published release.");
-                SaveState(state with { LastCheckUtc = now });
+                SaveState(state with { LastCheckUtc = now, LastCheckedVersion = _currentReleaseVersion });
                 return null;
             }
 
@@ -101,7 +107,7 @@ public sealed class UpdateService : IDisposable
                 : null;
             AppLog.Info($"Update check: latest={tag ?? "none"}, current={_currentVersion}.");
 
-            state = state with { LastCheckUtc = now };
+            state = state with { LastCheckUtc = now, LastCheckedVersion = _currentReleaseVersion };
             if (string.IsNullOrWhiteSpace(tag)
                 || string.IsNullOrWhiteSpace(releaseUrl)
                 || !UpdateVersion.TryParse(tag, out var latest)
@@ -144,17 +150,17 @@ public sealed class UpdateService : IDisposable
         {
             if (!File.Exists(_stateFile))
             {
-                return new UpdateState(DateTimeOffset.MinValue, null);
+                return new UpdateState(DateTimeOffset.MinValue, null, null);
             }
 
             var json = File.ReadAllText(_stateFile);
             return JsonSerializer.Deserialize<UpdateState>(json, JsonOptions)
-                ?? new UpdateState(DateTimeOffset.MinValue, null);
+                ?? new UpdateState(DateTimeOffset.MinValue, null, null);
         }
         catch (Exception ex)
         {
             AppLog.Warn($"Update state could not be read: {ex.Message}");
-            return new UpdateState(DateTimeOffset.MinValue, null);
+            return new UpdateState(DateTimeOffset.MinValue, null, null);
         }
     }
 
@@ -190,5 +196,8 @@ public sealed class UpdateService : IDisposable
         _http.Dispose();
     }
 
-    private sealed record UpdateState(DateTimeOffset LastCheckUtc, string? LastNotifiedTag);
+    private sealed record UpdateState(
+        DateTimeOffset LastCheckUtc,
+        string? LastNotifiedTag,
+        string? LastCheckedVersion);
 }

@@ -29,6 +29,7 @@ public sealed class AppMenu
     private readonly Action _openSettings;
     private readonly Action _exit;
     private readonly Action<string?> _openNetease;
+    private readonly Action _checkForUpdates;
     private readonly Dispatcher _dispatcher;
 
     public AppMenu(
@@ -37,7 +38,8 @@ public sealed class AppMenu
         OverlayManager overlay,
         Action openSettings,
         Action exit,
-        Action<string?> openNetease)
+        Action<string?> openNetease,
+        Action checkForUpdates)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
@@ -45,6 +47,7 @@ public sealed class AppMenu
         _openSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
         _exit = exit ?? throw new ArgumentNullException(nameof(exit));
         _openNetease = openNetease ?? throw new ArgumentNullException(nameof(openNetease));
+        _checkForUpdates = checkForUpdates ?? throw new ArgumentNullException(nameof(checkForUpdates));
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
     }
 
@@ -58,9 +61,12 @@ public sealed class AppMenu
         AppMenuItem.Separator,
         new AppMenuItem("打开网易云", OpenNetease),
         new AppMenuItem("打开设置", OpenSettings),
+        new AppMenuItem("检查更新", CheckForUpdates),
         AppMenuItem.Separator,
         new AppMenuItem("退出", Exit),
     ];
+
+    private void CheckForUpdates() => Dispatch(_checkForUpdates);
 
     private void ToggleLyrics() => Dispatch(() =>
     {
