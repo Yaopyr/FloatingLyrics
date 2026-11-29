@@ -267,6 +267,13 @@ public sealed class LyricLineVisual : Canvas
         {
             Width = planeWidth,
             Height = planeHeight,
+
+            // Viewport2DVisual3D maps the hosted visual's bounds onto the quad.
+            // Without a background the Canvas reports only its children's ink
+            // bounds, so the content would be stretched to the larger texture
+            // (including the exit margins). A transparent background pins the
+            // full plane size and keeps glyphs at 1:1 scale.
+            Background = System.Windows.Media.Brushes.Transparent,
             ClipToBounds = false,
             IsHitTestVisible = false,
         };
