@@ -28,6 +28,7 @@
 | 纵深方向 | 每句可选：随机 / 左远右近 / 右远左近；默认随机 |
 | 纵深强度 | 默认 0.8，范围 0–1；最大时远侧约 0.78、近侧约 1.22 |
 | 抖动 | 90–180ms 快速随机位移；默认 3px，范围 0–8 |
+| 漂浮晃动模式 | 整句 / 单字；默认整句，可在设置页切换 |
 | 漂浮 | 默认 6px，范围 0–16；周期仍为 6–12s / 速度 |
 | 运动驱动 | `DispatcherTimer` 30fps 直接更新变换，不依赖 Storyboard 的 Begin/Pause |
 | 冻结条件 | 只在歌词被用户隐藏、全屏隐藏、窗口不可见时停；播放暂停不再冻结 |
@@ -49,7 +50,10 @@
 ## 4. 漂浮与抖动
 
 - `OverlayManager.MotionAllowed` 移除 `_playbackActive` 条件；删除 `SetPlaybackActive` 及引擎调用。
-- 抖动由 `DispatcherTimer`（约 30fps）直接更新每个字形的 `TranslateTransform`：90–180ms 周期，两个不整除的正弦频率叠加成快速颤动，幅度 `ShakeAmplitude`（0–8）。
+- 抖动由 `DispatcherTimer`（约 30fps）直接更新变换：90–180ms 周期，两个不整除的正弦频率叠加成快速颤动，幅度 `ShakeAmplitude`（0–8）。
+- 漂浮晃动模式（`MotionMode`）：
+  - `WholeLine`（默认）：整行作为一个整体漂浮、倾斜并快速抖动；字形相对位置不变。
+  - `PerCharacter`：整行保持静止，每个字有自己的漂浮周期/相位与快速抖动，逐字独立晃动。
 - 漂浮同样由该计时器更新：6–12s 周期、±FloatAmplitude 上下（0–16）、±60% 横移、±0.6° 旋转；默认幅度 6。
 - 不使用 Storyboard 驱动环境动画，避免 `Begin/Pause` 在透明置顶小窗上的不可靠行为；暂停/隐藏时停表但保留相位。
 - 用户隐藏、全屏隐藏、窗口不可见时停；恢复可见时从原相位继续。
@@ -69,6 +73,7 @@ AnimationConfig:
   FloatAmplitude  默认 6     [0,16]     （原 4 / [0,12]）
   ShakeAmplitude  默认 3     [0,8]      （原 1.2 / [0,4]）
   DepthDirection  默认 Random（Random / LeftFarRightNear / RightFarLeftNear）
+  MotionMode      默认 WholeLine（WholeLine / PerCharacter）
 ```
 
 - `Clone()`、`Normalize()`、旧配置回退同步更新。

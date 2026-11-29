@@ -21,6 +21,12 @@ public partial class AnimationTab : UserControl
         ("右远左近", DepthDirection.RightFarLeftNear),
     ];
 
+    private static readonly (string Label, MotionMode Value)[] MotionModeOptions =
+    [
+        ("整句", MotionMode.WholeLine),
+        ("单字", MotionMode.PerCharacter),
+    ];
+
     private readonly ConfigService _config;
     private readonly Action _onSaved;
     private bool _loading = true;
@@ -79,6 +85,7 @@ public partial class AnimationTab : UserControl
             FloatSpeedSlider.Value = animation.FloatSpeed;
             ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
             SelectByTag(DepthDirectionCombo, animation.DepthDirection);
+            SelectByTag(MotionModeCombo, animation.MotionMode);
         }
         finally
         {
@@ -114,6 +121,7 @@ public partial class AnimationTab : UserControl
                 animation.FloatSpeed = FloatSpeedSlider.Value;
                 animation.ShakeAmplitude = ShakeAmplitudeSlider.Value;
                 animation.DepthDirection = SelectedDirection();
+                animation.MotionMode = SelectedMotionMode();
             });
         }
         finally
@@ -161,6 +169,11 @@ public partial class AnimationTab : UserControl
         {
             DepthDirectionCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         }
+
+        foreach (var (label, value) in MotionModeOptions)
+        {
+            MotionModeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        }
     }
 
     private static void SelectByTag(ComboBox combo, object value)
@@ -180,6 +193,10 @@ public partial class AnimationTab : UserControl
     private DepthDirection SelectedDirection() =>
         (DepthDirection)((DepthDirectionCombo.SelectedItem as ComboBoxItem)?.Tag
             ?? DepthDirection.Random);
+
+    private MotionMode SelectedMotionMode() =>
+        (MotionMode)((MotionModeCombo.SelectedItem as ComboBoxItem)?.Tag
+            ?? MotionMode.WholeLine);
 
     private void UpdateValueLabels()
     {

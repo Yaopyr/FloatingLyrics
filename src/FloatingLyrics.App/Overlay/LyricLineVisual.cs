@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using Color = System.Windows.Media.Color;
 using Image = System.Windows.Controls.Image;
@@ -48,6 +49,12 @@ public sealed class LyricLineVisual : Canvas
     private double _shakePeriod = 0.1;
     private double[] _shakePhaseX = [];
     private double[] _shakePhaseY = [];
+    private MotionMode _motionMode;
+    private double[] _glyphFloatPeriod = [];
+    private double[] _glyphFloatPhaseX = [];
+    private double[] _glyphFloatPhaseY = [];
+    private double _lineShakePhaseX;
+    private double _lineShakePhaseY;
     private bool _hasFloat;
     private bool _hasShake;
     private bool _motionControllable;
@@ -358,8 +365,10 @@ public sealed class LyricLineVisual : Canvas
 
         _floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 16);
         _shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
+        _motionMode = _animation.Mode;
         _hasFloat = _floatAmplitude > 0;
-        _hasShake = _shakeAmplitude > 0 && _shakeTransforms.Count > 0;
+        _hasShake = _shakeAmplitude > 0
+            && (_motionMode == MotionMode.WholeLine || _shakeTransforms.Count > 0);
         if (!_hasFloat && !_hasShake)
         {
             return;
@@ -378,6 +387,23 @@ public sealed class LyricLineVisual : Canvas
             (MinShakePeriodMs + _random.NextDouble() * (MaxShakePeriodMs - MinShakePeriodMs)) / 1000.0;
         _shakePhaseX = _shakeTransforms.Select(_ => _random.NextDouble() * Math.Tau).ToArray();
         _shakePhaseY = _shakeTransforms.Select(_ => _random.NextDouble() * Math.Tau).ToArray();
+        _lineShakePhaseX = _random.NextDouble() * Math.Tau;
+        _lineShakePhaseY = _random.NextDouble() * Math.Tau;
+
+        if (_motionMode == MotionMode.PerCharacter)
+        {
+            _glyphFloatPeriod = new double[_shakeTransforms.Count];
+            _glyphFloatPhaseX = new double[_shakeTransforms.Count];
+            _glyphFloatPhaseY = new double[_shakeTransforms.Count];
+            for (var i = 0; i < _shakeTransforms.Count; i++)
+            {
+                _glyphFloatPeriod[i] =
+                    (MinFloatPeriodSeconds + _random.NextDouble() * (MaxFloatPeriodSeconds - MinFloatPeriodSeconds))
+                    / speed;
+                _glyphFloatPhaseX[i] = _random.NextDouble() * Math.Tau;
+                _glyphFloatPhaseY[i] = _random.NextDouble() * Math.Tau;
+            }
+        }
 
         // Start immediately so a visible line never depends on a later
         // SetMotionEnabled call. Hidden/fullscreen paths stop it explicitly.
@@ -408,38 +434,66 @@ public sealed class LyricLineVisual : Canvas
 
     private void ApplyMotionFrame()
     {
-        if (!_motionEnabled)
+        if (!_motionEnabled || _floatTranslate is null || _floatRotate is null)
         {
             return;
         }
 
         var t = _motionClock.Elapsed.TotalSeconds;
-        if (_hasFloat && _floatTranslate is not null && _floatRotate is not null)
+        if (_motionMode == MotionMode.WholeLine)
         {
             var phase = Math.Tau * t / _floatPeriod;
-            _floatTranslate.X = _floatAmplitude * 0.6 * Math.Sin(phase + _floatPhaseX);
-            _floatTranslate.Y = _floatAmplitude * Math.Sin(phase + _floatPhaseY);
-            _floatRotate.Angle = FloatRotationAmplitude * Math.Sin(phase + _floatPhaseRotate);
-        }
+            var floatX = _hasFloat ? _floatAmplitude * 0.6 * Math.Sin(phase + _floatPhaseX) : 0;
+            var floatY = _hasFloat ? _floatAmplitude * Math.Sin(phase + _floatPhaseY) : 0;
+            var shakeX = _hasShake ? _shakeAmplitude * ShakeNoise(t, _lineShakePhaseX) : 0;
+            var shakeY = _hasShake ? _shakeAmplitude * ShakeNoise(t, _lineShakePhaseY) : 0;
 
-        if (!_hasShake)
-        {
+            _floatTranslate.X = floatX + shakeX;
+            _floatTranslate.Y = floatY + shakeY;
+            _floatRotate.Angle =
+                (_hasFloat ? FloatRotationAmplitude * Math.Sin(phase + _floatPhaseRotate) : 0)
+                + (_hasShake ? _shakeAmplitude * 0.25 * ShakeNoise(t, _lineShakePhaseX + 1.3) : 0);
             return;
         }
 
-        // Two incommensurate sine frequencies per axis produce a fast,
-        // non-repeating tremble instead of a smooth pendulum.
-        var shakePhase = Math.Tau * t / _shakePeriod;
-        var fastPhase = Math.Tau * t / (_shakePeriod * 0.57);
+        // Per-character mode: keep the sentence still and let every glyph
+        // drift and tremble on its own clock.
+        _floatTranslate.X = 0;
+        _floatTranslate.Y = 0;
+        _floatRotate.Angle = 0;
+
         for (var i = 0; i < _shakeTransforms.Count; i++)
         {
-            var x = 0.65 * Math.Sin(shakePhase + _shakePhaseX[i])
-                + 0.35 * Math.Sin(fastPhase + _shakePhaseX[i] * 1.7);
-            var y = 0.65 * Math.Sin(shakePhase + _shakePhaseY[i])
-                + 0.35 * Math.Sin(fastPhase + _shakePhaseY[i] * 1.7);
-            _shakeTransforms[i].X = _shakeAmplitude * x;
-            _shakeTransforms[i].Y = _shakeAmplitude * y;
+            var slowX = _hasFloat
+                ? _floatAmplitude * 0.35 * Math.Sin(
+                    Math.Tau * t / _glyphFloatPeriod[i] + _glyphFloatPhaseX[i])
+                : 0;
+            var slowY = _hasFloat
+                ? _floatAmplitude * Math.Sin(
+                    Math.Tau * t / _glyphFloatPeriod[i] + _glyphFloatPhaseY[i])
+                : 0;
+            var fastX = _hasShake
+                ? _shakeAmplitude * ShakeNoise(t, _shakePhaseX[i])
+                : 0;
+            var fastY = _hasShake
+                ? _shakeAmplitude * ShakeNoise(t, _shakePhaseY[i])
+                : 0;
+
+            _shakeTransforms[i].X = slowX + fastX;
+            _shakeTransforms[i].Y = slowY + fastY;
         }
+    }
+
+    /// <summary>
+    /// Two incommensurate sine frequencies produce a fast, non-repeating
+    /// tremble instead of a smooth pendulum.
+    /// </summary>
+    private double ShakeNoise(double t, double phase)
+    {
+        var shakePhase = Math.Tau * t / _shakePeriod;
+        var fastPhase = Math.Tau * t / (_shakePeriod * 0.57);
+        return 0.65 * Math.Sin(shakePhase + phase)
+            + 0.35 * Math.Sin(fastPhase + phase * 1.7);
     }
 
     /// <summary>

@@ -13,4 +13,5 @@ public sealed record AnimationSettings(
     double FloatAmplitude,
     double FloatSpeed,
     double ShakeAmplitude,
-    DepthDirection Direction);
+    DepthDirection Direction,
+    MotionMode Mode);

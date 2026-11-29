@@ -30,6 +30,12 @@ public enum DepthDirection
     RightFarLeftNear,
 }
 
+public enum MotionMode
+{
+    WholeLine,
+    PerCharacter,
+}
+
 public sealed class AppearanceConfig
 {
     public const string DefaultFontFamily = "Microsoft YaHei UI";
@@ -91,6 +97,8 @@ public sealed class AnimationConfig
     public double FloatSpeed { get; set; } = 1;
 
     public double ShakeAmplitude { get; set; } = 3;
+
+    public MotionMode MotionMode { get; set; } = MotionMode.WholeLine;
 }
 
 public sealed class LayoutConfig
@@ -185,6 +193,7 @@ public sealed class AppConfig
             FloatAmplitude = Animation.FloatAmplitude,
             FloatSpeed = Animation.FloatSpeed,
             ShakeAmplitude = Animation.ShakeAmplitude,
+            MotionMode = Animation.MotionMode,
         },
         Layout = new LayoutConfig
         {
@@ -257,6 +266,10 @@ public sealed class AppConfig
         animation.FloatAmplitude = Math.Clamp(animation.FloatAmplitude, 0, 16);
         animation.FloatSpeed = Math.Clamp(animation.FloatSpeed, 0.2, 2.5);
         animation.ShakeAmplitude = Math.Clamp(animation.ShakeAmplitude, 0, 8);
+        if (!Enum.IsDefined(animation.MotionMode))
+        {
+            animation.MotionMode = MotionMode.WholeLine;
+        }
 
         var layout = Layout;
         layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);

@@ -520,7 +520,8 @@ public sealed class OverlayManager : IDisposable
             config.Animation.FloatAmplitude,
             config.Animation.FloatSpeed,
             config.Animation.ShakeAmplitude,
-            config.Animation.DepthDirection);
+            config.Animation.DepthDirection,
+            config.Animation.MotionMode);
         var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
             ? new TranslationStyle(TranslationScale, TranslationOpacity)
             : null;

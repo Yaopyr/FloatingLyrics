@@ -131,6 +131,21 @@
                                Style="{DynamicResource SettingHint}"
                                Margin="0,0,0,14" />
 
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="漂浮晃动" Style="{DynamicResource SettingLabel}" />
+                        <ComboBox x:Name="MotionModeCombo" Grid.Column="1"
+                                  Style="{DynamicResource DarkComboBox}"
+                                  SelectionChanged="OnSelectionChanged" />
+                    </Grid>
+                    <TextBlock Text="整句：整行一起漂浮晃动；单字：每个字独立漂浮、独立抖动。"
+                               Style="{DynamicResource SettingHint}"
+                               Margin="0,0,0,14" />
+
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="140" />
