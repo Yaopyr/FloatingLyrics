@@ -19,7 +19,7 @@ public class PerspectiveLayoutTests
     {
         var pose = PerspectiveLayout.Resolve(
             20, 10, 4, 0.8, PerspectiveDirection.LeftFarRightNear, 0.5, -1, 0.5);
-        Assert.Equal(10, pose.YawDegrees, 6);
+        Assert.Equal(-10, pose.YawDegrees, 6);
         Assert.Equal(-5, pose.PitchDegrees, 6);
         Assert.Equal(1, pose.RollDegrees, 6);
         Assert.Equal(0.4, pose.PerspectiveStrength, 6);
@@ -30,7 +30,7 @@ public class PerspectiveLayoutTests
     {
         var pose = PerspectiveLayout.Resolve(
             20, 0, 0, 0.5, PerspectiveDirection.RightFarLeftNear, 1, 1, 0);
-        Assert.Equal(-20, pose.YawDegrees, 6);
+        Assert.Equal(20, pose.YawDegrees, 6);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public class PerspectiveLayoutTests
     {
         var pose = PerspectiveLayout.Resolve(
             20, 10, 4, 1, PerspectiveDirection.LeftFarRightNear, 5, 0, -5);
-        Assert.Equal(20, pose.YawDegrees, 6);
+        Assert.Equal(-20, pose.YawDegrees, 6);
         Assert.Equal(-10, pose.PitchDegrees, 6);
         Assert.Equal(-4, pose.RollDegrees, 6);
         Assert.Equal(1, pose.PerspectiveStrength, 6);

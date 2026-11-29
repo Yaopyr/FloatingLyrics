@@ -243,15 +243,34 @@ public sealed class LyricLineVisual : Canvas
             ? translationTop + _translationImage.Height
             : glyphHeight;
 
+        // The plane is the texture behind the 3D quad, so it must cover the
+        // float/shake drift and the exit animations as well; otherwise the
+        // Viewport2DVisual3D texture clips them. Margins stay symmetric so the
+        // projection still rotates around the content center.
+        const double exitMargin = 100;
+        var planeExitMargin = _animation.Perspective3D ? exitMargin : 0;
+        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
+        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
+        var planeMarginX = (motionAllowed
+            ? floatMargin * 0.6 + shakeMargin + 4 + layoutWidth * 0.012
+            : 0) + planeExitMargin;
+        var planeMarginY = (motionAllowed
+            ? floatMargin + shakeMargin + 4 + layoutHeight * 0.012
+            : 0) + planeExitMargin;
+        var planeWidth = layoutWidth + planeMarginX * 2;
+        var planeHeight = layoutHeight + planeMarginY * 2;
+
         var plane = new Canvas
         {
-            Width = layoutWidth,
-            Height = layoutHeight,
+            Width = planeWidth,
+            Height = planeHeight,
             ClipToBounds = false,
             IsHitTestVisible = false,
         };
         _motionLayer.Width = layoutWidth;
         _motionLayer.Height = layoutHeight;
+        Canvas.SetLeft(_motionLayer, planeMarginX);
+        Canvas.SetTop(_motionLayer, planeMarginY);
         plane.Children.Add(_motionLayer);
 
         foreach (var (host, left, top) in slots)
@@ -266,27 +285,14 @@ public sealed class LyricLineVisual : Canvas
             Canvas.SetTop(_translationImage, translationTop);
         }
 
-        // Inflate the planar content for the float/shake drift, then project the
-        // whole plane and size the control from the projected bounds so the
-        // tilt cannot clip the glyphs.
-        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
-        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
-        var motionMarginX = motionAllowed
-            ? floatMargin * 0.6 + shakeMargin + 4 + layoutWidth * 0.012
-            : 0;
-        var motionMarginY = motionAllowed
-            ? floatMargin + shakeMargin + 4 + layoutHeight * 0.012
-            : 0;
+        // Project the inflated plane and size the control from the projected
+        // bounds so neither the tilt nor the motion can clip the glyphs.
         var projection = _animation.Perspective3D
-            ? PerspectiveProjection.CreateMatrix(layoutWidth, layoutHeight, pose)
+            ? PerspectiveProjection.CreateMatrix(planeWidth, planeHeight, pose)
             : Matrix3D.Identity;
         var projected = PerspectiveProjection.ProjectBounds(
             projection,
-            new Rect(
-                -motionMarginX,
-                -motionMarginY,
-                layoutWidth + motionMarginX * 2,
-                layoutHeight + motionMarginY * 2));
+            new Rect(0, 0, planeWidth, planeHeight));
         const double safety = 4;
         var contentSize = new Size(projected.Width + safety * 2, projected.Height + safety * 2);
 
@@ -294,14 +300,17 @@ public sealed class LyricLineVisual : Canvas
         {
             // WPF 2D elements cannot take a projection matrix, so the plane is
             // hosted on a 3D quad and the matrix is applied as the quad's
-            // transform. The camera then maps the already-projected pixels onto
-            // the viewport, matching the computed projected bounds exactly.
-            Children.Add(CreateProjectedViewport(
+            // transform. The camera shifts the projected local pixels into the
+            // viewport, matching the computed projected bounds exactly.
+            var viewport = CreateProjectedViewport(
                 plane,
                 projection,
                 contentSize,
-                safety - projected.Left,
-                safety - projected.Top));
+                projected.Left,
+                projected.Top);
+            Canvas.SetLeft(viewport, safety);
+            Canvas.SetTop(viewport, safety);
+            Children.Add(viewport);
         }
         else
         {
@@ -323,15 +332,15 @@ public sealed class LyricLineVisual : Canvas
     /// <summary>
     /// Hosts the flat plane on a 3D quad. The transform carries the yaw, pitch,
     /// roll and the M34 perspective, giving the whole line real
-    /// near-large/far-small foreshortening, while the camera maps the resulting
-    /// pixel coordinates onto the viewport.
+    /// near-large/far-small foreshortening, while the camera shifts the
+    /// projected local pixels into the viewport.
     /// </summary>
     private static Viewport3D CreateProjectedViewport(
         Canvas plane,
         Matrix3D transform,
         Size viewportSize,
-        double left,
-        double top)
+        double offsetX,
+        double offsetY)
     {
         var width = plane.Width;
         var height = plane.Height;
@@ -370,7 +379,7 @@ public sealed class LyricLineVisual : Canvas
         projection.OffsetZ = 0.5;
 
         var view = Matrix3D.Identity;
-        view.Translate(new Vector3D(0, 0, -10000));
+        view.Translate(new Vector3D(-offsetX, -offsetY, -10000));
 
         var viewport = new Viewport3D
         {
@@ -396,8 +405,6 @@ public sealed class LyricLineVisual : Canvas
             Transform = new MatrixTransform3D(transform),
         });
 
-        Canvas.SetLeft(viewport, left);
-        Canvas.SetTop(viewport, top);
         return viewport;
     }
 

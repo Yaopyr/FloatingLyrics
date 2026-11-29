@@ -23,8 +23,8 @@ public static class PerspectiveLayout
         var t = Math.Clamp(intensity, 0, 1);
         var sign = direction switch
         {
-            PerspectiveDirection.LeftFarRightNear => 1,
-            PerspectiveDirection.RightFarLeftNear => -1,
+            PerspectiveDirection.LeftFarRightNear => -1,
+            PerspectiveDirection.RightFarLeftNear => 1,
             _ => directionRandom >= 0 ? 1 : -1,
         };
 
