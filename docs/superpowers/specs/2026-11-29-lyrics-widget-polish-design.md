@@ -26,9 +26,10 @@
 |---|---|
 | 纵深实现 | 逐字透视梯度（缩放 + 透明度 + 字距 + 轻微垂直偏移），不是真 3D |
 | 纵深方向 | 每句可选：随机 / 左远右近 / 右远左近；默认随机 |
-| 纵深强度 | 默认 0.8，范围 0–1；最大时远侧约 0.85、近侧约 1.15 |
+| 纵深强度 | 默认 0.8，范围 0–1；最大时远侧约 0.78、近侧约 1.22 |
 | 抖动 | 90–180ms 快速随机位移；默认 3px，范围 0–8 |
 | 漂浮 | 默认 6px，范围 0–16；周期仍为 6–12s / 速度 |
+| 运动驱动 | `DispatcherTimer` 30fps 直接更新变换，不依赖 Storyboard 的 Begin/Pause |
 | 冻结条件 | 只在歌词被用户隐藏、全屏隐藏、窗口不可见时停；播放暂停不再冻结 |
 | 亚克力 | 设置/菜单深色 tint 降到约 35%，保留 DWM；小组件完全透明 |
 | 小组件尺寸 | 约 120×32 DIP；封面 26、按钮 22、进度 2px |
@@ -38,19 +39,20 @@
 - 每句先解析方向 `direction = +1` 表示左远右近（左端 depth=-1，右端 +1），`-1` 表示反向。
 - 单元位置 `t ∈ [0,1]`（按基础字宽累计的中心位置），`depth = direction * (2t - 1)`。
 - 强度 `s ∈ [0,1]`：
-  - `scale = 1 + 0.15 * s * depth`（远 0.85、近 1.15）。
-  - `opacity = 1 - 0.25 * s * max(0, -depth)`（远 0.75、中心与近侧 1.0）。
-  - `verticalOffset = -2 * s * depth`（远侧下移、近侧上移，强化倾斜平面）。
+  - `scale = 1 + 0.22 * s * depth`（远 0.78、近 1.22）。
+  - `opacity = 1 - 0.35 * s * max(0, -depth)`（远 0.65、中心与近侧 1.0）。
+  - `verticalOffset = -3 * s * depth`（远侧下移、近侧上移，强化倾斜平面）。
 - 布局改为两遍：先按原始字宽计算每个单元的中心位置与深度/缩放，再按 `width * scale` 累计排布；字距随远侧收紧、近侧拉开。
-- 整句仍叠加居中 `ScaleTransform(cos(yaw), cos(pitch))` + `SkewTransform`，yaw 符号与方向一致；现有窗口放大与运动留白继续覆盖投影/漂浮/抖动。
+- 整句仍叠加居中 `ScaleTransform(cos(yaw), cos(pitch))` + `SkewTransform`，yaw = `direction * 14° * s + jitter`，符号与方向一致；窗口膨胀 1.25 / 1.15，现有运动留白继续覆盖投影/漂浮/抖动。
 - `DepthPose` 去掉未使用的 `PerspectiveDistance`；`LinePose` 增加 `direction` 与轻微随机 yaw 抖动。
 
 ## 4. 漂浮与抖动
 
 - `OverlayManager.MotionAllowed` 移除 `_playbackActive` 条件；删除 `SetPlaybackActive` 及引擎调用。
-- 抖动 Storyboard：周期 90–180ms，每个字形 3–5 个随机关键帧，幅度 `ShakeAmplitude`，随机相位，永久循环；观感是“抖”，不是慢摆。
-- 漂浮 Storyboard 保持 6–12s 周期、±FloatAmplitude 上下、±60% 横移、±0.6° 旋转；默认幅度提到 6。
-- 用户隐藏、全屏隐藏、窗口不可见时暂停；恢复可见时继续，不重置姿态。
+- 抖动由 `DispatcherTimer`（约 30fps）直接更新每个字形的 `TranslateTransform`：90–180ms 周期，两个不整除的正弦频率叠加成快速颤动，幅度 `ShakeAmplitude`（0–8）。
+- 漂浮同样由该计时器更新：6–12s 周期、±FloatAmplitude 上下（0–16）、±60% 横移、±0.6° 旋转；默认幅度 6。
+- 不使用 Storyboard 驱动环境动画，避免 `Begin/Pause` 在透明置顶小窗上的不可靠行为；暂停/隐藏时停表但保留相位。
+- 用户隐藏、全屏隐藏、窗口不可见时停；恢复可见时从原相位继续。
 
 ## 5. 亚克力与小组件
 

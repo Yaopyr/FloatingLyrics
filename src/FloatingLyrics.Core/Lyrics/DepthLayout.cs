@@ -24,10 +24,10 @@ public static class DepthLayout
         var pitch = Clamp(pitchRandom, -1, 1);
 
         return new DepthPose(
-            direction * 10 * s + yaw * 2 * s,
-            pitch * 3 * s,
-            1 + 0.18 * s,
-            1 + 0.12 * s);
+            direction * 14 * s + yaw * 3 * s,
+            pitch * 4 * s,
+            1 + 0.25 * s,
+            1 + 0.15 * s);
     }
 
     public static DepthUnit UnitDepth(double strength, double position, int direction)
@@ -36,9 +36,9 @@ public static class DepthLayout
         var depth = direction * (2 * Clamp(position, 0, 1) - 1);
 
         return new DepthUnit(
-            1 + 0.15 * s * depth,
-            1 - 0.25 * s * Math.Max(0, -depth),
-            -2 * s * depth);
+            1 + 0.22 * s * depth,
+            1 - 0.35 * s * Math.Max(0, -depth),
+            -3 * s * depth);
     }
 
     public static IReadOnlyList<double> ScaledWidths(

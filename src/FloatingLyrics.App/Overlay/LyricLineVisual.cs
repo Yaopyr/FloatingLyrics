@@ -1,7 +1,9 @@
 using System.Windows;
+using System.Diagnostics;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using FloatingLyrics.Core.Lyrics;
 using Color = System.Windows.Media.Color;
 using Image = System.Windows.Controls.Image;
@@ -31,12 +33,24 @@ public sealed class LyricLineVisual : Canvas
     private readonly TextMeasurer _measurer = new();
     private readonly Canvas _motionLayer;
     private readonly List<TranslateTransform> _shakeTransforms = [];
+    private readonly DispatcherTimer _motionTimer;
+    private readonly Stopwatch _motionClock = new();
     private Image? _translationImage;
     private double _translationOpacity;
-    private Storyboard? _floatStoryboard;
-    private Storyboard? _shakeStoryboard;
+    private TranslateTransform? _floatTranslate;
+    private RotateTransform? _floatRotate;
+    private double _floatAmplitude;
+    private double _floatPeriod = 1;
+    private double _floatPhaseX;
+    private double _floatPhaseY;
+    private double _floatPhaseRotate;
+    private double _shakeAmplitude;
+    private double _shakePeriod = 0.1;
+    private double[] _shakePhaseX = [];
+    private double[] _shakePhaseY = [];
+    private bool _hasFloat;
+    private bool _hasShake;
     private bool _motionControllable;
-    private bool _motionStarted;
     private bool _motionEnabled;
 
     public LyricLineVisual(
@@ -52,6 +66,12 @@ public sealed class LyricLineVisual : Canvas
         ArgumentNullException.ThrowIfNull(animation);
 
         _animation = animation;
+        _motionTimer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(33),
+        };
+        _motionTimer.Tick += OnMotionTick;
+        Unloaded += (_, _) => StopMotion();
         ClipToBounds = false;
         IsHitTestVisible = false;
         Opacity = Math.Clamp(style.Opacity, 0, 1);
@@ -275,9 +295,8 @@ public sealed class LyricLineVisual : Canvas
     public Size ContentSize { get; }
 
     /// <summary>
-    /// Starts, pauses, or resumes the float and shake storyboards. Pausing keeps
-    /// the clock state so resuming never snaps the glyphs back to rest; a line
-    /// that has never started simply stays at rest until motion is enabled.
+    /// Starts or stops the ambient float and shake motion. The clock is paused
+    /// rather than reset, so resuming never snaps the glyphs back to rest.
     /// </summary>
     public void SetMotionEnabled(bool enabled)
     {
@@ -287,38 +306,19 @@ public sealed class LyricLineVisual : Canvas
         }
 
         enabled = enabled && SystemParameters.ClientAreaAnimation;
-        if (_motionStarted && enabled == _motionEnabled)
+        if (enabled == _motionEnabled)
         {
             return;
         }
 
-        if (!enabled)
+        if (enabled)
         {
-            if (!_motionStarted)
-            {
-                _motionEnabled = false;
-                return;
-            }
-
-            _motionEnabled = false;
-            _floatStoryboard?.Pause(this);
-            _shakeStoryboard?.Pause(this);
-            return;
-        }
-
-        if (!_motionStarted)
-        {
-            _motionStarted = true;
-            _floatStoryboard?.Begin(this, true);
-            _shakeStoryboard?.Begin(this, true);
+            StartMotion();
         }
         else
         {
-            _floatStoryboard?.Resume(this);
-            _shakeStoryboard?.Resume(this);
+            StopMotion();
         }
-
-        _motionEnabled = true;
     }
 
     public void Pop(int unitIndex, bool animate)
@@ -353,114 +353,93 @@ public sealed class LyricLineVisual : Canvas
 
     private void BuildMotion(TranslateTransform floatTranslate, RotateTransform floatRotate)
     {
-        var floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 16);
-        var shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
-        var hasFloat = floatAmplitude > 0;
-        var hasShake = shakeAmplitude > 0;
-        if (!hasFloat && !hasShake)
+        _floatTranslate = floatTranslate;
+        _floatRotate = floatRotate;
+
+        _floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 16);
+        _shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
+        _hasFloat = _floatAmplitude > 0;
+        _hasShake = _shakeAmplitude > 0 && _shakeTransforms.Count > 0;
+        if (!_hasFloat && !_hasShake)
         {
             return;
         }
 
         _motionControllable = true;
+        var speed = Math.Clamp(_animation.FloatSpeed, 0.2, 2.5);
+        _floatPeriod =
+            (MinFloatPeriodSeconds + _random.NextDouble() * (MaxFloatPeriodSeconds - MinFloatPeriodSeconds))
+            / speed;
+        _floatPhaseX = _random.NextDouble() * Math.Tau;
+        _floatPhaseY = _random.NextDouble() * Math.Tau;
+        _floatPhaseRotate = _random.NextDouble() * Math.Tau;
 
-        if (hasFloat)
-        {
-            var speed = Math.Clamp(_animation.FloatSpeed, 0.2, 2.5);
-            var period = TimeSpan.FromSeconds(
-                (MinFloatPeriodSeconds + _random.NextDouble() * (MaxFloatPeriodSeconds - MinFloatPeriodSeconds))
-                / speed);
+        _shakePeriod =
+            (MinShakePeriodMs + _random.NextDouble() * (MaxShakePeriodMs - MinShakePeriodMs)) / 1000.0;
+        _shakePhaseX = _shakeTransforms.Select(_ => _random.NextDouble() * Math.Tau).ToArray();
+        _shakePhaseY = _shakeTransforms.Select(_ => _random.NextDouble() * Math.Tau).ToArray();
 
-            var storyboard = new Storyboard();
-            AddOscillation(storyboard, floatTranslate, TranslateTransform.XProperty, floatAmplitude * 0.6, period);
-            AddOscillation(storyboard, floatTranslate, TranslateTransform.YProperty, floatAmplitude, period);
-            AddOscillation(storyboard, floatRotate, RotateTransform.AngleProperty, FloatRotationAmplitude, period);
-            _floatStoryboard = storyboard;
-        }
-
-        if (hasShake)
-        {
-            var period = TimeSpan.FromMilliseconds(
-                MinShakePeriodMs + _random.NextDouble() * (MaxShakePeriodMs - MinShakePeriodMs));
-
-            var storyboard = new Storyboard();
-            foreach (var transform in _shakeTransforms)
-            {
-                AddShake(storyboard, transform, TranslateTransform.XProperty, shakeAmplitude, period);
-                AddShake(storyboard, transform, TranslateTransform.YProperty, shakeAmplitude, period);
-            }
-
-            _shakeStoryboard = storyboard;
-        }
+        // Start immediately so a visible line never depends on a later
+        // SetMotionEnabled call. Hidden/fullscreen paths stop it explicitly.
+        StartMotion();
     }
 
-    /// <summary>
-    /// Adds a smooth forever oscillation between -amplitude and +amplitude. A
-    /// negative begin time starts the clock at a random point of the cycle so
-    /// each layer moves independently from the others.
-    /// </summary>
-    private void AddOscillation(
-        Storyboard storyboard,
-        DependencyObject target,
-        DependencyProperty property,
-        double amplitude,
-        TimeSpan period)
+    private void StartMotion()
     {
-        var start = _random.Next(2) == 0 ? -amplitude : amplitude;
-        var spline = new KeySpline(0.4, 0, 0.6, 1);
-        var animation = new DoubleAnimationUsingKeyFrames
+        if (_motionEnabled || !_motionControllable)
         {
-            Duration = period,
-            RepeatBehavior = RepeatBehavior.Forever,
-            BeginTime = -TimeSpan.FromTicks((long)(_random.NextDouble() * period.Ticks)),
-        };
-
-        animation.KeyFrames.Add(new SplineDoubleKeyFrame(start, KeyTime.FromPercent(0), spline));
-        animation.KeyFrames.Add(new SplineDoubleKeyFrame(-start, KeyTime.FromPercent(0.5), spline));
-        animation.KeyFrames.Add(new SplineDoubleKeyFrame(start, KeyTime.FromPercent(1), spline));
-
-        Storyboard.SetTarget(animation, target);
-        Storyboard.SetTargetProperty(animation, new PropertyPath(property));
-        storyboard.Children.Add(animation);
-    }
-
-    /// <summary>
-    /// Adds a fast pseudo-random jitter: a few random keyframes per period plus
-    /// a random start phase make the shake feel organic without ever exceeding
-    /// the configured amplitude.
-    /// </summary>
-    private void AddShake(
-        Storyboard storyboard,
-        DependencyObject target,
-        DependencyProperty property,
-        double amplitude,
-        TimeSpan period)
-    {
-        var frameCount = _random.Next(3, 6);
-        var spline = new KeySpline(0.35, 0, 0.65, 1);
-        var animation = new DoubleAnimationUsingKeyFrames
-        {
-            Duration = period,
-            RepeatBehavior = RepeatBehavior.Forever,
-            BeginTime = -TimeSpan.FromTicks((long)(_random.NextDouble() * period.Ticks)),
-        };
-
-        var first = NextRandomUnit() * amplitude;
-        animation.KeyFrames.Add(new SplineDoubleKeyFrame(first, KeyTime.FromPercent(0), spline));
-        for (var i = 1; i < frameCount; i++)
-        {
-            animation.KeyFrames.Add(new SplineDoubleKeyFrame(
-                NextRandomUnit() * amplitude,
-                KeyTime.FromPercent((double)i / frameCount),
-                spline));
+            return;
         }
 
-        // Close the loop on the starting value so the forever repeat has no seam.
-        animation.KeyFrames.Add(new SplineDoubleKeyFrame(first, KeyTime.FromPercent(1), spline));
+        _motionEnabled = true;
+        _motionClock.Start();
+        _motionTimer.Start();
+        ApplyMotionFrame();
+    }
 
-        Storyboard.SetTarget(animation, target);
-        Storyboard.SetTargetProperty(animation, new PropertyPath(property));
-        storyboard.Children.Add(animation);
+    private void StopMotion()
+    {
+        _motionTimer.Stop();
+        _motionClock.Stop();
+        _motionEnabled = false;
+    }
+
+    private void OnMotionTick(object? sender, EventArgs e) => ApplyMotionFrame();
+
+    private void ApplyMotionFrame()
+    {
+        if (!_motionEnabled)
+        {
+            return;
+        }
+
+        var t = _motionClock.Elapsed.TotalSeconds;
+        if (_hasFloat && _floatTranslate is not null && _floatRotate is not null)
+        {
+            var phase = Math.Tau * t / _floatPeriod;
+            _floatTranslate.X = _floatAmplitude * 0.6 * Math.Sin(phase + _floatPhaseX);
+            _floatTranslate.Y = _floatAmplitude * Math.Sin(phase + _floatPhaseY);
+            _floatRotate.Angle = FloatRotationAmplitude * Math.Sin(phase + _floatPhaseRotate);
+        }
+
+        if (!_hasShake)
+        {
+            return;
+        }
+
+        // Two incommensurate sine frequencies per axis produce a fast,
+        // non-repeating tremble instead of a smooth pendulum.
+        var shakePhase = Math.Tau * t / _shakePeriod;
+        var fastPhase = Math.Tau * t / (_shakePeriod * 0.57);
+        for (var i = 0; i < _shakeTransforms.Count; i++)
+        {
+            var x = 0.65 * Math.Sin(shakePhase + _shakePhaseX[i])
+                + 0.35 * Math.Sin(fastPhase + _shakePhaseX[i] * 1.7);
+            var y = 0.65 * Math.Sin(shakePhase + _shakePhaseY[i])
+                + 0.35 * Math.Sin(fastPhase + _shakePhaseY[i] * 1.7);
+            _shakeTransforms[i].X = _shakeAmplitude * x;
+            _shakeTransforms[i].Y = _shakeAmplitude * y;
+        }
     }
 
     /// <summary>
