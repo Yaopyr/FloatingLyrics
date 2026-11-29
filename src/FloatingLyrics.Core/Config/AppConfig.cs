@@ -283,9 +283,9 @@ public sealed class AppConfig
         animation.JitterDegrees = Math.Clamp(animation.JitterDegrees, 0, 10);
         animation.FadeOutMs = Math.Max(0, animation.FadeOutMs);
 
-        animation.PerspectiveYawMax = Math.Clamp(animation.PerspectiveYawMax, 0, 35);
-        animation.PerspectivePitchMax = Math.Clamp(animation.PerspectivePitchMax, 0, 20);
-        animation.PerspectiveRollMax = Math.Clamp(animation.PerspectiveRollMax, 0, 10);
+        animation.PerspectiveYawMax = Math.Clamp(animation.PerspectiveYawMax, 0, 60);
+        animation.PerspectivePitchMax = Math.Clamp(animation.PerspectivePitchMax, 0, 40);
+        animation.PerspectiveRollMax = Math.Clamp(animation.PerspectiveRollMax, 0, 20);
         animation.PerspectiveStrength = Math.Clamp(animation.PerspectiveStrength, 0, 1);
         if (!Enum.IsDefined(animation.PerspectiveDirection))
         {

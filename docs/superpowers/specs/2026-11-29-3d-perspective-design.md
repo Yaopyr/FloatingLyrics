@@ -26,7 +26,7 @@
 | 3D 控制 | “3D 透视”开关 + 4 个范围滑杆 + 方向下拉 |
 | 每句随机 | 在用户设定上限的 35%–100% 之间随机，避免所有句子姿态相同 |
 | 可调参数 | 偏航上限、俯仰上限、滚转上限、透视强度、方向 |
-| 可读性 | 默认值克制；上限由用户控制，偏航最高 35° |
+| 可读性 | 默认值克制；上限由用户控制，偏航最高 60° |
 | 沿用动画 | 逐字弹出、漂浮、抖动、退场全部保留，在 3D 平面内播放 |
 | 默认值 | 开启；偏航 18°、俯仰 5°、滚转 2°、透视强度 60%、方向随机 |
 
@@ -52,9 +52,9 @@
 
 每句生成一次随机姿态，参数来自配置：
 
-- 偏航（Y）：0°–`PerspectiveYawMax`（默认 18°，上限 35°），随机左右；左右方向由“透视方向”决定（随机时每句随机）。
-- 俯仰（X）：0°–`PerspectivePitchMax`（默认 5°，上限 20°），顶部后仰。
-- 滚转（Z）：-`PerspectiveRollMax`..+`PerspectiveRollMax`（默认 2°，上限 10°）。
+- 偏航（Y）：0°–`PerspectiveYawMax`（默认 18°，上限 60°），随机左右；左右方向由“透视方向”决定（随机时每句随机）。
+- 俯仰（X）：0°–`PerspectivePitchMax`（默认 5°，上限 40°），顶部后仰。
+- 滚转（Z）：-`PerspectiveRollMax`..+`PerspectiveRollMax`（默认 2°，上限 20°）。
 - 透视强度：`PerspectiveStrength`（默认 0.6，范围 0–1）映射到透视距离 3.0→1.0 倍字宽；0 接近无透视，1 最强。
 - 每句随机系数 r ∈ [0.35, 1.0]，作用于三个角度与透视强度，因此每句强度不同。
 - 3D 开启时停用旧的逐字缩放、垂直偏移和远侧变暗，只保留透视本身，避免叠加变形、降低可读性。
@@ -75,9 +75,9 @@
 `AnimationConfig` 新增：
 
 - `Perspective3D`（bool，默认 `true`）
-- `PerspectiveYawMax`（默认 18，范围 0–35）
-- `PerspectivePitchMax`（默认 5，范围 0–20）
-- `PerspectiveRollMax`（默认 2，范围 0–10）
+- `PerspectiveYawMax`（默认 18，范围 0–60）
+- `PerspectivePitchMax`（默认 5，范围 0–40）
+- `PerspectiveRollMax`（默认 2，范围 0–20）
 - `PerspectiveStrength`（默认 0.6，范围 0–1）
 - `PerspectiveDirection`（枚举，默认随机）
 

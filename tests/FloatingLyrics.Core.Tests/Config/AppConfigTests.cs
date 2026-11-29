@@ -300,9 +300,9 @@ public class AppConfigTests
 
         config.Normalize();
 
-        Assert.Equal(35, config.Animation.PerspectiveYawMax);
+        Assert.Equal(60, config.Animation.PerspectiveYawMax);
         Assert.Equal(0, config.Animation.PerspectivePitchMax);
-        Assert.Equal(10, config.Animation.PerspectiveRollMax);
+        Assert.Equal(20, config.Animation.PerspectiveRollMax);
         Assert.Equal(1, config.Animation.PerspectiveStrength);
         Assert.Equal(PerspectiveDirection.Random, config.Animation.PerspectiveDirection);
     }
