@@ -244,19 +244,22 @@ public sealed class LyricLineVisual : Canvas
             : glyphHeight;
 
         // The plane is the texture behind the 3D quad, so it must cover the
-        // float/shake drift and the exit animations as well; otherwise the
-        // Viewport2DVisual3D texture clips them. Margins stay symmetric so the
-        // projection still rotates around the content center.
-        const double exitMargin = 100;
-        var planeExitMargin = _animation.Perspective3D ? exitMargin : 0;
+        // exit animations; otherwise the Viewport2DVisual3D texture clips them.
+        // This margin belongs to the texture only, not to ContentSize, so the
+        // window padding hides it and font-budget sizing stays untouched.
+        const double exitMargin = 60;
+        var exitMarginX = _animation.Perspective3D ? exitMargin : 0;
+        var exitMarginY = _animation.Perspective3D ? exitMargin : 0;
         var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
         var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
-        var planeMarginX = (motionAllowed
+        var motionMarginX = motionAllowed
             ? floatMargin * 0.6 + shakeMargin + 4 + layoutWidth * 0.012
-            : 0) + planeExitMargin;
-        var planeMarginY = (motionAllowed
+            : 0;
+        var motionMarginY = motionAllowed
             ? floatMargin + shakeMargin + 4 + layoutHeight * 0.012
-            : 0) + planeExitMargin;
+            : 0;
+        var planeMarginX = motionMarginX + exitMarginX;
+        var planeMarginY = motionMarginY + exitMarginY;
         var planeWidth = layoutWidth + planeMarginX * 2;
         var planeHeight = layoutHeight + planeMarginY * 2;
 
@@ -285,37 +288,63 @@ public sealed class LyricLineVisual : Canvas
             Canvas.SetTop(_translationImage, translationTop);
         }
 
-        // Project the inflated plane and size the control from the projected
-        // bounds so neither the tilt nor the motion can clip the glyphs.
+        // Content bounds drive ContentSize, window placement and font-budget
+        // scaling. The plane texture is larger by the symmetric exit margin,
+        // which only feeds the viewport so exit motion can extend into the
+        // window padding.
+        var contentBounds = _animation.Perspective3D
+            ? new Rect(
+                -motionMarginX,
+                -motionMarginY,
+                layoutWidth + motionMarginX * 2,
+                layoutHeight + motionMarginY * 2)
+            : new Rect(0, 0, planeWidth, planeHeight);
         var projection = _animation.Perspective3D
-            ? PerspectiveProjection.CreateMatrix(planeWidth, planeHeight, pose)
+            ? PerspectiveProjection.CreateMatrix(
+                layoutWidth,
+                layoutHeight,
+                layoutWidth,
+                planeWidth,
+                planeHeight,
+                pose)
             : Matrix3D.Identity;
-        var projected = PerspectiveProjection.ProjectBounds(
-            projection,
-            new Rect(0, 0, planeWidth, planeHeight));
+        var contentProjected = PerspectiveProjection.ProjectBounds(projection, contentBounds);
+        var planeProjected = _animation.Perspective3D
+            ? PerspectiveProjection.ProjectBounds(
+                projection,
+                new Rect(-planeMarginX, -planeMarginY, planeWidth, planeHeight))
+            : contentProjected;
         const double safety = 4;
-        var contentSize = new Size(projected.Width + safety * 2, projected.Height + safety * 2);
+        var contentSize = new Size(
+            contentProjected.Width + safety * 2,
+            contentProjected.Height + safety * 2);
 
         if (_animation.Perspective3D)
         {
             // WPF 2D elements cannot take a projection matrix, so the plane is
             // hosted on a 3D quad and the matrix is applied as the quad's
-            // transform. The camera shifts the projected local pixels into the
-            // viewport, matching the computed projected bounds exactly.
+            // transform. Shifting the quad into content-local coordinates keeps
+            // the symmetric exit margin from changing the content's projected
+            // shape: the content center is the plane center, so the pose still
+            // rotates around the plane center.
+            var renderTransform = Matrix3D.Identity;
+            renderTransform.Translate(new Vector3D(-planeMarginX, -planeMarginY, 0));
+            renderTransform.Append(projection);
+
             var viewport = CreateProjectedViewport(
                 plane,
-                projection,
-                contentSize,
-                projected.Left,
-                projected.Top);
-            Canvas.SetLeft(viewport, safety);
-            Canvas.SetTop(viewport, safety);
+                renderTransform,
+                planeProjected.Size,
+                planeProjected.Left,
+                planeProjected.Top);
+            Canvas.SetLeft(viewport, safety - (contentProjected.Left - planeProjected.Left));
+            Canvas.SetTop(viewport, safety - (contentProjected.Top - planeProjected.Top));
             Children.Add(viewport);
         }
         else
         {
-            Canvas.SetLeft(plane, safety - projected.Left);
-            Canvas.SetTop(plane, safety - projected.Top);
+            Canvas.SetLeft(plane, safety - contentProjected.Left);
+            Canvas.SetTop(plane, safety - contentProjected.Top);
             Children.Add(plane);
         }
 
