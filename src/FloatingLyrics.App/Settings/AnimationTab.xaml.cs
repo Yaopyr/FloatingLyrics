@@ -14,11 +14,11 @@ namespace FloatingLyrics.App.Settings;
 /// </summary>
 public partial class AnimationTab : UserControl
 {
-    private static readonly (string Label, DepthDirection Value)[] DepthDirectionOptions =
+    private static readonly (string Label, PerspectiveDirection Value)[] PerspectiveDirectionOptions =
     [
-        ("随机", DepthDirection.Random),
-        ("左远右近", DepthDirection.LeftFarRightNear),
-        ("右远左近", DepthDirection.RightFarLeftNear),
+        ("随机", PerspectiveDirection.Random),
+        ("左远右近", PerspectiveDirection.LeftFarRightNear),
+        ("右远左近", PerspectiveDirection.RightFarLeftNear),
     ];
 
     private static readonly (string Label, MotionMode Value)[] MotionModeOptions =
@@ -90,11 +90,15 @@ public partial class AnimationTab : UserControl
             JitterPixelsSlider.Value = animation.JitterPixels;
             JitterDegreesSlider.Value = animation.JitterDegrees;
             FadeOutSlider.Value = animation.FadeOutMs;
-            DepthSlider.Value = animation.DepthStrength * 100.0;
+            Perspective3DCheck.IsChecked = animation.Perspective3D;
+            PerspectiveYawSlider.Value = animation.PerspectiveYawMax;
+            PerspectivePitchSlider.Value = animation.PerspectivePitchMax;
+            PerspectiveRollSlider.Value = animation.PerspectiveRollMax;
+            PerspectiveStrengthSlider.Value = animation.PerspectiveStrength * 100.0;
             FloatAmplitudeSlider.Value = animation.FloatAmplitude;
             FloatSpeedSlider.Value = animation.FloatSpeed;
             ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
-            SelectByTag(DepthDirectionCombo, animation.DepthDirection);
+            SelectByTag(PerspectiveDirectionCombo, animation.PerspectiveDirection);
             SelectByTag(MotionModeCombo, animation.MotionMode);
             SelectByTag(ExitEffectCombo, animation.ExitEffect);
         }
@@ -127,11 +131,15 @@ public partial class AnimationTab : UserControl
                 animation.JitterPixels = JitterPixelsSlider.Value;
                 animation.JitterDegrees = JitterDegreesSlider.Value;
                 animation.FadeOutMs = (int)Math.Round(FadeOutSlider.Value);
-                animation.DepthStrength = DepthSlider.Value / 100.0;
+                animation.Perspective3D = Perspective3DCheck.IsChecked == true;
+                animation.PerspectiveYawMax = PerspectiveYawSlider.Value;
+                animation.PerspectivePitchMax = PerspectivePitchSlider.Value;
+                animation.PerspectiveRollMax = PerspectiveRollSlider.Value;
+                animation.PerspectiveStrength = PerspectiveStrengthSlider.Value / 100.0;
                 animation.FloatAmplitude = FloatAmplitudeSlider.Value;
                 animation.FloatSpeed = FloatSpeedSlider.Value;
                 animation.ShakeAmplitude = ShakeAmplitudeSlider.Value;
-                animation.DepthDirection = SelectedDirection();
+                animation.PerspectiveDirection = SelectedDirection();
                 animation.MotionMode = SelectedMotionMode();
                 animation.ExitEffect = SelectedExitEffect();
             });
@@ -177,9 +185,9 @@ public partial class AnimationTab : UserControl
 
     private void LoadOptions()
     {
-        foreach (var (label, value) in DepthDirectionOptions)
+        foreach (var (label, value) in PerspectiveDirectionOptions)
         {
-            DepthDirectionCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+            PerspectiveDirectionCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         }
 
         foreach (var (label, value) in MotionModeOptions)
@@ -207,9 +215,9 @@ public partial class AnimationTab : UserControl
         combo.SelectedIndex = -1;
     }
 
-    private DepthDirection SelectedDirection() =>
-        (DepthDirection)((DepthDirectionCombo.SelectedItem as ComboBoxItem)?.Tag
-            ?? DepthDirection.Random);
+    private PerspectiveDirection SelectedDirection() =>
+        (PerspectiveDirection)((PerspectiveDirectionCombo.SelectedItem as ComboBoxItem)?.Tag
+            ?? PerspectiveDirection.Random);
 
     private MotionMode SelectedMotionMode() =>
         (MotionMode)((MotionModeCombo.SelectedItem as ComboBoxItem)?.Tag
@@ -225,7 +233,10 @@ public partial class AnimationTab : UserControl
         JitterPixelsValue.Text = $"{JitterPixelsSlider.Value:0.0} px";
         JitterDegreesValue.Text = $"{JitterDegreesSlider.Value:0.0}°";
         FadeOutValue.Text = $"{FadeOutSlider.Value:0} ms";
-        DepthValue.Text = $"{DepthSlider.Value:0}%";
+        PerspectiveYawValue.Text = $"{PerspectiveYawSlider.Value:0}°";
+        PerspectivePitchValue.Text = $"{PerspectivePitchSlider.Value:0}°";
+        PerspectiveRollValue.Text = $"{PerspectiveRollSlider.Value:0.#}°";
+        PerspectiveStrengthValue.Text = $"{PerspectiveStrengthSlider.Value:0}%";
         FloatAmplitudeValue.Text = $"{FloatAmplitudeSlider.Value:0.0} px";
         FloatSpeedValue.Text = $"{FloatSpeedSlider.Value:0.00}×";
         ShakeAmplitudeValue.Text = $"{ShakeAmplitudeSlider.Value:0.0} px";

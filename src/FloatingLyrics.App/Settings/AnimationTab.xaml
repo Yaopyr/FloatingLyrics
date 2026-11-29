@@ -96,22 +96,26 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="2.5D 立体与漂浮" Style="{DynamicResource SectionTitle}" />
+            <TextBlock Text="3D 透视与漂浮" Style="{DynamicResource SectionTitle}" />
             <Border Style="{DynamicResource CardBorder}">
                 <StackPanel>
+                    <CheckBox x:Name="Perspective3DCheck" Content="3D 透视（每句随机角度）"
+                              Style="{DynamicResource DarkCheckBox}" Margin="0,0,0,10"
+                              Checked="OnControlChanged" Unchecked="OnControlChanged" />
+
                     <Grid Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="140" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="70" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="立体纵深" Style="{DynamicResource SettingLabel}" />
-                        <Slider x:Name="DepthSlider" Grid.Column="1"
+                        <TextBlock Text="偏航角上限" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="PerspectiveYawSlider" Grid.Column="1"
                                 Style="{DynamicResource DarkSlider}"
-                                Minimum="0" Maximum="100"
+                                Minimum="0" Maximum="35"
                                 TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
                                 ValueChanged="OnSliderChanged" />
-                        <TextBlock x:Name="DepthValue" Grid.Column="2"
+                        <TextBlock x:Name="PerspectiveYawValue" Grid.Column="2"
                                    VerticalAlignment="Center" HorizontalAlignment="Right"
                                    Foreground="{DynamicResource BrushMuted}" FontSize="12" />
                     </Grid>
@@ -122,12 +126,63 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="70" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="纵深方向" Style="{DynamicResource SettingLabel}" />
-                        <ComboBox x:Name="DepthDirectionCombo" Grid.Column="1"
+                        <TextBlock Text="俯仰角上限" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="PerspectivePitchSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="20"
+                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="PerspectivePitchValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="滚转角上限" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="PerspectiveRollSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="10"
+                                TickFrequency="0.5" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="PerspectiveRollValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="透视强度" Style="{DynamicResource SettingLabel}" />
+                        <Slider x:Name="PerspectiveStrengthSlider" Grid.Column="1"
+                                Style="{DynamicResource DarkSlider}"
+                                Minimum="0" Maximum="100"
+                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="OnSliderChanged" />
+                        <TextBlock x:Name="PerspectiveStrengthValue" Grid.Column="2"
+                                   VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Foreground="{DynamicResource BrushMuted}" FontSize="12" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="透视方向" Style="{DynamicResource SettingLabel}" />
+                        <ComboBox x:Name="PerspectiveDirectionCombo" Grid.Column="1"
                                   Style="{DynamicResource DarkComboBox}"
                                   SelectionChanged="OnSelectionChanged" />
                     </Grid>
-                    <TextBlock Text="立体纵深：让各行歌词具有不同的远近与倾斜，0 时完全平铺，调高后倾斜更明显。"
+                    <TextBlock Text="每句在设定上限的 35%–100% 之间随机倾斜；默认值以可读性优先，关闭后完全平铺。"
                                Style="{DynamicResource SettingHint}"
                                Margin="0,0,0,14" />
 
