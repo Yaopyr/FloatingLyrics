@@ -6,6 +6,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Media3D;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using Color = System.Windows.Media.Color;
@@ -41,6 +42,8 @@ public sealed class LyricLineVisual : Canvas
     private readonly ScaleTransform _exitScale = new(1, 1);
     private readonly DispatcherTimer _motionTimer;
     private readonly Stopwatch _motionClock = new();
+    private double _motionTime;
+    private double _lastMotionFrameTime;
     private Image? _translationImage;
     private double _translationOpacity;
     private TranslateTransform? _floatTranslate;
@@ -746,6 +749,7 @@ public sealed class LyricLineVisual : Canvas
 
         _motionEnabled = true;
         _motionClock.Start();
+        _lastMotionFrameTime = _motionClock.Elapsed.TotalSeconds;
         _motionTimer.Start();
         ApplyMotionFrame();
     }
@@ -766,7 +770,29 @@ public sealed class LyricLineVisual : Canvas
             return;
         }
 
-        var t = _motionClock.Elapsed.TotalSeconds;
+        // Advance by the frame delta instead of the absolute stopwatch time.
+        // A UI-thread stall (settings window, 3D texture upload, GC) would
+        // otherwise jump the sine phases and visibly twitch the line. Capping
+        // the step keeps the motion continuous; the phase slows briefly.
+        var now = _motionClock.Elapsed.TotalSeconds;
+        var delta = now - _lastMotionFrameTime;
+        _lastMotionFrameTime = now;
+        if (delta < 0)
+        {
+            delta = 0;
+        }
+        else if (delta > 0.06)
+        {
+            if (delta > 0.12)
+            {
+                AppLog.Warn($"Lyric motion frame gap {delta * 1000:0} ms.");
+            }
+
+            delta = 0.06;
+        }
+
+        _motionTime += delta;
+        var t = _motionTime;
         if (_motionMode == MotionMode.WholeLine)
         {
             var phase = Math.Tau * t / _floatPeriod;
