@@ -69,7 +69,7 @@
                                Foreground="{DynamicResource BrushText}"
                                FontSize="13"
                                FontWeight="SemiBold" />
-                    <TextBlock Text="FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取网易云播放状态。若网易云正在播放但这里一直等待：请确认使用网易云桌面版，并在网易云设置中开启“系统媒体控制”后完全重启网易云；Windows 11 按 Win+A、Windows 10 查看音量浮层，确认能看到网易云播放卡片。系统需 Windows 10 19041 或更高。"
+                    <TextBlock Text="FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取网易云播放状态。若网易云正在播放但这里一直等待：请使用网易云桌面版，打开网易云「设置 → 系统 → 开启 SMTC」，然后完全退出并重启网易云；Windows 11 按 Win+A、Windows 10 查看音量浮层，确认能看到网易云播放卡片。系统需 Windows 10 19041 或更高。"
                                Style="{DynamicResource SettingHint}"
                                Margin="0,6,0,0" />
                 </StackPanel>
