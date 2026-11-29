@@ -280,7 +280,8 @@
         <Setter Property="CaretBrush" Value="{StaticResource BrushText}" />
         <Setter Property="SelectionBrush" Value="{StaticResource BrushAccent}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">

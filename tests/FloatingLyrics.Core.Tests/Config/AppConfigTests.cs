@@ -8,11 +8,11 @@ public class AppConfigTests
     public void Defaults_MatchSpec()
     {
         var c = AppConfig.CreateDefault();
-        Assert.Equal(48, c.Appearance.FontSize);
-        Assert.Equal(3, c.Layout.MaxVisibleLines);
-        Assert.Equal(48, c.Layout.Margin);
-        Assert.Equal(24, c.Layout.Gap);
-        Assert.Equal(0.8, c.Layout.MaxWidthRatio);
+        Assert.Equal(28, c.Appearance.FontSize);
+        Assert.Equal(1, c.Layout.MaxVisibleLines);
+        Assert.Equal(0, c.Layout.Margin);
+        Assert.Equal(0, c.Layout.Gap);
+        Assert.Equal(0.3, c.Layout.MaxWidthRatio);
         Assert.True(c.System.HideOnFullscreen);
         Assert.False(c.Lyrics.ShowTranslation);
         Assert.Equal("Ctrl+Alt+L", c.System.ToggleHotkey);
@@ -24,29 +24,29 @@ public class AppConfigTests
         var c = AppConfig.CreateDefault();
 
         Assert.Equal("Microsoft YaHei UI", c.Appearance.FontFamily);
-        Assert.Equal("SemiBold", c.Appearance.FontWeight);
-        Assert.Equal(0.95, c.Appearance.Opacity);
-        Assert.Equal(ColorMode.RandomColor, c.Appearance.ColorMode);
-        Assert.Equal(PalettePreset.Neon, c.Appearance.Palette);
+        Assert.Equal("Light", c.Appearance.FontWeight);
+        Assert.Equal(0.75, c.Appearance.Opacity);
+        Assert.Equal(ColorMode.SingleColor, c.Appearance.ColorMode);
+        Assert.Equal(PalettePreset.Cool, c.Appearance.Palette);
         Assert.True(c.Appearance.OutlineEnabled);
         Assert.Equal("#000000", c.Appearance.OutlineColor);
-        Assert.Equal(1.2, c.Appearance.OutlineThickness);
-        Assert.Equal(0.6, c.Appearance.GlowStrength);
-        Assert.Equal(0.0, c.Appearance.FontSizeVariation);
+        Assert.Equal(0.97, c.Appearance.OutlineThickness);
+        Assert.Equal(0, c.Appearance.GlowStrength);
+        Assert.Equal(0.3, c.Appearance.FontSizeVariation);
 
         Assert.True(c.Animation.Elastic);
         Assert.True(c.Animation.Rotate);
         Assert.True(c.Animation.FlyIn);
         Assert.True(c.Animation.ColorGlow);
-        Assert.Equal(1.0, c.Animation.SpeedMultiplier);
-        Assert.Equal(2, c.Animation.JitterPixels);
-        Assert.Equal(3, c.Animation.JitterDegrees);
-        Assert.Equal(350, c.Animation.FadeOutMs);
+        Assert.Equal(1.2, c.Animation.SpeedMultiplier);
+        Assert.Equal(3, c.Animation.JitterPixels);
+        Assert.Equal(5, c.Animation.JitterDegrees);
+        Assert.Equal(500, c.Animation.FadeOutMs);
 
         Assert.True(c.Layout.AvoidOverlap);
         Assert.Empty(c.Layout.Monitors);
 
-        Assert.Equal(0, c.Lyrics.SyncOffsetSeconds);
+        Assert.Equal(1, c.Lyrics.SyncOffsetSeconds);
         Assert.Equal(LyricSplitMode.Auto, c.Lyrics.SplitMode);
 
         Assert.False(c.System.FollowAnyPlayer);
@@ -134,7 +134,7 @@ public class AppConfigTests
         c.Normalize();
 
         Assert.Equal("Microsoft YaHei UI", c.Appearance.FontFamily);
-        Assert.Equal("SemiBold", c.Appearance.FontWeight);
+        Assert.Equal("Light", c.Appearance.FontWeight);
         Assert.Equal("#000000", c.Appearance.OutlineColor);
         Assert.Equal("#FFFFFF", c.Appearance.SingleColor);
         Assert.Equal("Ctrl+Alt+L", c.System.ToggleHotkey);
@@ -163,7 +163,7 @@ public class AppConfigTests
         Assert.NotNull(c.System);
         Assert.Empty(c.Layout.Monitors);
         Assert.Empty(c.Appearance.CustomPalette);
-        Assert.Equal(48, c.Appearance.FontSize);
+        Assert.Equal(28, c.Appearance.FontSize);
     }
 
     [Fact]
@@ -197,12 +197,12 @@ public class AppConfigTests
     public void Defaults_IncludeDepthAndTaskbarFields()
     {
         var config = AppConfig.CreateDefault();
-        Assert.Equal(0.8, config.Animation.DepthStrength);
-        Assert.Equal(6, config.Animation.FloatAmplitude);
-        Assert.Equal(1, config.Animation.FloatSpeed);
-        Assert.Equal(3, config.Animation.ShakeAmplitude);
+        Assert.Equal(1, config.Animation.DepthStrength);
+        Assert.Equal(3, config.Animation.FloatAmplitude);
+        Assert.Equal(1.5, config.Animation.FloatSpeed);
+        Assert.Equal(0.12, config.Animation.ShakeAmplitude);
         Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
-        Assert.Equal(MotionMode.WholeLine, config.Animation.MotionMode);
+        Assert.Equal(MotionMode.PerCharacter, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
     }
@@ -260,12 +260,12 @@ public class AppConfigTests
         config.Normalize();
 
         Assert.Equal(1.5, config.Animation.SpeedMultiplier);
-        Assert.Equal(0.8, config.Animation.DepthStrength);
-        Assert.Equal(6, config.Animation.FloatAmplitude);
-        Assert.Equal(1, config.Animation.FloatSpeed);
-        Assert.Equal(3, config.Animation.ShakeAmplitude);
+        Assert.Equal(1, config.Animation.DepthStrength);
+        Assert.Equal(3, config.Animation.FloatAmplitude);
+        Assert.Equal(1.5, config.Animation.FloatSpeed);
+        Assert.Equal(0.12, config.Animation.ShakeAmplitude);
         Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
-        Assert.Equal(MotionMode.WholeLine, config.Animation.MotionMode);
+        Assert.Equal(MotionMode.PerCharacter, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
     }

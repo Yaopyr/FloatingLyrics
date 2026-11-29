@@ -49,21 +49,21 @@ public enum ExitEffect
 public sealed class AppearanceConfig
 {
     public const string DefaultFontFamily = "Microsoft YaHei UI";
-    public const string DefaultFontWeight = "SemiBold";
+    public const string DefaultFontWeight = "Light";
     public const string DefaultOutlineColor = "#000000";
     public const string DefaultSingleColor = "#FFFFFF";
 
     public string FontFamily { get; set; } = DefaultFontFamily;
 
-    public double FontSize { get; set; } = 48;
+    public double FontSize { get; set; } = 28;
 
     public string FontWeight { get; set; } = DefaultFontWeight;
 
-    public double Opacity { get; set; } = 0.95;
+    public double Opacity { get; set; } = 0.75;
 
-    public ColorMode ColorMode { get; set; } = ColorMode.RandomColor;
+    public ColorMode ColorMode { get; set; } = ColorMode.SingleColor;
 
-    public PalettePreset Palette { get; set; } = PalettePreset.Neon;
+    public PalettePreset Palette { get; set; } = PalettePreset.Cool;
 
     public string SingleColor { get; set; } = DefaultSingleColor;
 
@@ -73,11 +73,11 @@ public sealed class AppearanceConfig
 
     public string OutlineColor { get; set; } = DefaultOutlineColor;
 
-    public double OutlineThickness { get; set; } = 1.2;
+    public double OutlineThickness { get; set; } = 0.97;
 
-    public double GlowStrength { get; set; } = 0.6;
+    public double GlowStrength { get; set; }
 
-    public double FontSizeVariation { get; set; }
+    public double FontSizeVariation { get; set; } = 0.3;
 }
 
 public sealed class AnimationConfig
@@ -90,38 +90,38 @@ public sealed class AnimationConfig
 
     public bool ColorGlow { get; set; } = true;
 
-    public double SpeedMultiplier { get; set; } = 1.0;
+    public double SpeedMultiplier { get; set; } = 1.2;
 
-    public double JitterPixels { get; set; } = 2;
+    public double JitterPixels { get; set; } = 3;
 
-    public double JitterDegrees { get; set; } = 3;
+    public double JitterDegrees { get; set; } = 5;
 
-    public int FadeOutMs { get; set; } = 350;
+    public int FadeOutMs { get; set; } = 500;
 
-    public double DepthStrength { get; set; } = 0.8;
+    public double DepthStrength { get; set; } = 1;
 
     public DepthDirection DepthDirection { get; set; } = DepthDirection.Random;
 
-    public double FloatAmplitude { get; set; } = 6;
+    public double FloatAmplitude { get; set; } = 3;
 
-    public double FloatSpeed { get; set; } = 1;
+    public double FloatSpeed { get; set; } = 1.5;
 
-    public double ShakeAmplitude { get; set; } = 3;
+    public double ShakeAmplitude { get; set; } = 0.12;
 
-    public MotionMode MotionMode { get; set; } = MotionMode.WholeLine;
+    public MotionMode MotionMode { get; set; } = MotionMode.PerCharacter;
 
     public ExitEffect ExitEffect { get; set; } = ExitEffect.Scatter;
 }
 
 public sealed class LayoutConfig
 {
-    public int MaxVisibleLines { get; set; } = 3;
+    public int MaxVisibleLines { get; set; } = 1;
 
-    public double Margin { get; set; } = 48;
+    public double Margin { get; set; }
 
-    public double Gap { get; set; } = 24;
+    public double Gap { get; set; }
 
-    public double MaxWidthRatio { get; set; } = 0.8;
+    public double MaxWidthRatio { get; set; } = 0.3;
 
     public bool AvoidOverlap { get; set; } = true;
 
@@ -132,7 +132,7 @@ public sealed class LyricConfig
 {
     public bool ShowTranslation { get; set; }
 
-    public double SyncOffsetSeconds { get; set; }
+    public double SyncOffsetSeconds { get; set; } = 1;
 
     public LyricSplitMode SplitMode { get; set; } = LyricSplitMode.Auto;
 }

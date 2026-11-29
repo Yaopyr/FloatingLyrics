@@ -10,8 +10,8 @@ public class ConfigStoreTests
 
         var loaded = store.Load();
 
-        Assert.Equal(48, loaded.Appearance.FontSize);
-        Assert.Equal(3, loaded.Layout.MaxVisibleLines);
+        Assert.Equal(28, loaded.Appearance.FontSize);
+        Assert.Equal(1, loaded.Layout.MaxVisibleLines);
         Assert.False(File.Exists(store.Path));
     }
 
@@ -28,7 +28,7 @@ public class ConfigStoreTests
 
         File.WriteAllText(path, "{ broken");
         var loaded = store.Load();
-        Assert.Equal(48, loaded.Appearance.FontSize);
+        Assert.Equal(28, loaded.Appearance.FontSize);
         Assert.Single(Directory.GetFiles(dir.FullName, "config.bad-*.json"));
     }
 
@@ -56,9 +56,9 @@ public class ConfigStoreTests
         store.Save(AppConfig.CreateDefault());
         var json = File.ReadAllText(path);
 
-        Assert.Contains("\"fontSize\": 48", json);
-        Assert.Contains("\"colorMode\": \"randomColor\"", json);
-        Assert.Contains("\"palette\": \"neon\"", json);
+        Assert.Contains("\"fontSize\": 28", json);
+        Assert.Contains("\"colorMode\": \"singleColor\"", json);
+        Assert.Contains("\"palette\": \"cool\"", json);
         Assert.Contains("\"splitMode\": \"auto\"", json);
         Assert.Contains(Environment.NewLine + "  \"appearance\"", json);
     }
@@ -100,7 +100,7 @@ public class ConfigStoreTests
 
         Assert.Equal(60, loaded.Appearance.FontSize);
         Assert.Equal("Microsoft YaHei UI", loaded.Appearance.FontFamily);
-        Assert.Equal(3, loaded.Layout.MaxVisibleLines);
+        Assert.Equal(1, loaded.Layout.MaxVisibleLines);
         Assert.Equal("Ctrl+Alt+L", loaded.System.ToggleHotkey);
     }
 
