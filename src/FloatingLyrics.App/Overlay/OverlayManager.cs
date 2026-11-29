@@ -110,7 +110,7 @@ public sealed class OverlayManager : IDisposable
             preview.Visual.SetMotionEnabled(false);
             if (animate)
             {
-                BeginFade(preview.Window, preview.Anchor, animate: true);
+                BeginFade(preview.Window, preview.Anchor, preview.Visual, animate: true);
             }
             else
             {
@@ -133,11 +133,11 @@ public sealed class OverlayManager : IDisposable
             line.Visual.SetMotionEnabled(false);
         }
 
-        var fading = _lines.Values.Select(line => (line.Window, line.Anchor)).ToList();
+        var fading = _lines.Values.Select(line => (line.Window, line.Anchor, line.Visual)).ToList();
         _lines.Clear();
-        foreach (var (window, anchor) in fading)
+        foreach (var (window, anchor, visual) in fading)
         {
-            BeginFade(window, anchor, animate);
+            BeginFade(window, anchor, visual, animate);
         }
     }
 
@@ -270,7 +270,7 @@ public sealed class OverlayManager : IDisposable
         StopPreviewTimers();
         var preview = _previewLine;
         _previewLine = null;
-        BeginFade(preview.Window, preview.Anchor, animate: true);
+        BeginFade(preview.Window, preview.Anchor, preview.Visual, animate: true);
         ClearIdleGlyphCache();
     }
 
@@ -420,7 +420,7 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        BeginFade(visible.Window, visible.Anchor, animate: true);
+        BeginFade(visible.Window, visible.Anchor, visible.Visual, animate: true);
     }
 
     private void Rebuild(VisibleLine visible, MonitorInfo? monitor, bool preserveAnchor)
@@ -521,7 +521,8 @@ public sealed class OverlayManager : IDisposable
             config.Animation.FloatSpeed,
             config.Animation.ShakeAmplitude,
             config.Animation.DepthDirection,
-            config.Animation.MotionMode);
+            config.Animation.MotionMode,
+            config.Animation.ExitEffect);
         var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
             ? new TranslationStyle(TranslationScale, TranslationOpacity)
             : null;
@@ -801,8 +802,10 @@ public sealed class OverlayManager : IDisposable
         window.Visibility = Visibility.Visible;
     }
 
-    private void BeginFade(LyricLineWindow window, PixelRect anchor, bool animate)
+    private void BeginFade(
+        LyricLineWindow window, PixelRect anchor, LyricLineVisual? visual, bool animate)
     {
+        var effect = _config.Current.Animation.ExitEffect;
         var fadeMs = _config.Current.Animation.FadeOutMs;
         if (!animate || fadeMs <= 0)
         {
@@ -818,6 +821,26 @@ public sealed class OverlayManager : IDisposable
         // Keep the fading window's anchor reserved so a newly placed line does
         // not land on top of it while it is still visible.
         _fading[window] = anchor;
+
+        if (effect != ExitEffect.Fade && visual is not null)
+        {
+            var totalMs = visual.PlayExitAnimation(effect, fadeMs);
+            if (totalMs > 0)
+            {
+                var timer = new DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(totalMs + 20),
+                };
+                timer.Tick += (_, _) =>
+                {
+                    timer.Stop();
+                    _fading.Remove(window);
+                    CloseWindow(window);
+                };
+                timer.Start();
+                return;
+            }
+        }
 
         var animation = new DoubleAnimation(0, TimeSpan.FromMilliseconds(fadeMs))
         {

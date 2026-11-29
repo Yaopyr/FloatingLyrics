@@ -146,6 +146,21 @@
                                Style="{DynamicResource SettingHint}"
                                Margin="0,0,0,14" />
 
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="消失效果" Style="{DynamicResource SettingLabel}" />
+                        <ComboBox x:Name="ExitEffectCombo" Grid.Column="1"
+                                  Style="{DynamicResource DarkComboBox}"
+                                  SelectionChanged="OnSelectionChanged" />
+                    </Grid>
+                    <TextBlock Text="歌词结束时的退场动画；“淡出”为原来的纯淡出，时长由“淡出时长”控制。"
+                               Style="{DynamicResource SettingHint}"
+                               Margin="0,0,0,14" />
+
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="140" />

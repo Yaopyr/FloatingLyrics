@@ -27,6 +27,16 @@ public partial class AnimationTab : UserControl
         ("单字", MotionMode.PerCharacter),
     ];
 
+    private static readonly (string Label, ExitEffect Value)[] ExitEffectOptions =
+    [
+        ("淡出", ExitEffect.Fade),
+        ("散开", ExitEffect.Scatter),
+        ("上浮", ExitEffect.FloatUp),
+        ("缩小", ExitEffect.Shrink),
+        ("逐字反向", ExitEffect.ReversePerCharacter),
+        ("尘埃", ExitEffect.Dust),
+    ];
+
     private readonly ConfigService _config;
     private readonly Action _onSaved;
     private bool _loading = true;
@@ -86,6 +96,7 @@ public partial class AnimationTab : UserControl
             ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
             SelectByTag(DepthDirectionCombo, animation.DepthDirection);
             SelectByTag(MotionModeCombo, animation.MotionMode);
+            SelectByTag(ExitEffectCombo, animation.ExitEffect);
         }
         finally
         {
@@ -122,6 +133,7 @@ public partial class AnimationTab : UserControl
                 animation.ShakeAmplitude = ShakeAmplitudeSlider.Value;
                 animation.DepthDirection = SelectedDirection();
                 animation.MotionMode = SelectedMotionMode();
+                animation.ExitEffect = SelectedExitEffect();
             });
         }
         finally
@@ -174,6 +186,11 @@ public partial class AnimationTab : UserControl
         {
             MotionModeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         }
+
+        foreach (var (label, value) in ExitEffectOptions)
+        {
+            ExitEffectCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        }
     }
 
     private static void SelectByTag(ComboBox combo, object value)
@@ -197,6 +214,10 @@ public partial class AnimationTab : UserControl
     private MotionMode SelectedMotionMode() =>
         (MotionMode)((MotionModeCombo.SelectedItem as ComboBoxItem)?.Tag
             ?? MotionMode.WholeLine);
+
+    private ExitEffect SelectedExitEffect() =>
+        (ExitEffect)((ExitEffectCombo.SelectedItem as ComboBoxItem)?.Tag
+            ?? ExitEffect.Scatter);
 
     private void UpdateValueLabels()
     {

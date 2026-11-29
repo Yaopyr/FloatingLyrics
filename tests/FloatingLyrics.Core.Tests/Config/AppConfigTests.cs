@@ -203,6 +203,7 @@ public class AppConfigTests
         Assert.Equal(3, config.Animation.ShakeAmplitude);
         Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
         Assert.Equal(MotionMode.WholeLine, config.Animation.MotionMode);
+        Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
     }
 
@@ -216,6 +217,7 @@ public class AppConfigTests
         config.Animation.ShakeAmplitude = 9;
         config.Animation.DepthDirection = (DepthDirection)99;
         config.Animation.MotionMode = (MotionMode)99;
+        config.Animation.ExitEffect = (ExitEffect)99;
 
         config.Normalize();
 
@@ -225,6 +227,7 @@ public class AppConfigTests
         Assert.Equal(8, config.Animation.ShakeAmplitude);
         Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
         Assert.Equal(MotionMode.WholeLine, config.Animation.MotionMode);
+        Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
     }
 
     [Fact]
@@ -234,6 +237,7 @@ public class AppConfigTests
         config.Animation.DepthStrength = 0.3;
         config.Animation.DepthDirection = DepthDirection.LeftFarRightNear;
         config.Animation.MotionMode = MotionMode.PerCharacter;
+        config.Animation.ExitEffect = ExitEffect.Dust;
         config.System.ShowTaskbarWidget = false;
 
         var clone = config.Clone();
@@ -241,6 +245,7 @@ public class AppConfigTests
         Assert.Equal(0.3, clone.Animation.DepthStrength);
         Assert.Equal(DepthDirection.LeftFarRightNear, clone.Animation.DepthDirection);
         Assert.Equal(MotionMode.PerCharacter, clone.Animation.MotionMode);
+        Assert.Equal(ExitEffect.Dust, clone.Animation.ExitEffect);
         Assert.False(clone.System.ShowTaskbarWidget);
     }
 
@@ -261,6 +266,7 @@ public class AppConfigTests
         Assert.Equal(3, config.Animation.ShakeAmplitude);
         Assert.Equal(DepthDirection.Random, config.Animation.DepthDirection);
         Assert.Equal(MotionMode.WholeLine, config.Animation.MotionMode);
+        Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
     }
 }

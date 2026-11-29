@@ -29,6 +29,7 @@
 | 纵深强度 | 默认 0.8，范围 0–1；最大时远侧约 0.78、近侧约 1.22 |
 | 抖动 | 90–180ms 快速随机位移；默认 3px，范围 0–8 |
 | 漂浮晃动模式 | 整句 / 单字；默认整句，可在设置页切换 |
+| 消失效果 | 淡出 / 散开 / 上浮 / 缩小 / 逐字反向 / 尘埃；默认散开，时长复用“淡出时长” |
 | 漂浮 | 默认 6px，范围 0–16；周期仍为 6–12s / 速度 |
 | 运动驱动 | `DispatcherTimer` 30fps 直接更新变换，不依赖 Storyboard 的 Begin/Pause |
 | 冻结条件 | 只在歌词被用户隐藏、全屏隐藏、窗口不可见时停；播放暂停不再冻结 |
@@ -58,6 +59,18 @@
 - 不使用 Storyboard 驱动环境动画，避免 `Begin/Pause` 在透明置顶小窗上的不可靠行为；暂停/隐藏时停表但保留相位。
 - 用户隐藏、全屏隐藏、窗口不可见时停；恢复可见时从原相位继续。
 
+## 4.1 消失动画
+
+- `ExitEffect` 六种：
+  - `Fade`：沿用整窗透明度淡出。
+  - `Scatter`（默认）：每个字随机方向飞散、轻微旋转、缩小并淡出，带 0–80ms 随机延迟。
+  - `FloatUp`：整行向上飘 48px 并淡出。
+  - `Shrink`：整行向中心缩到 0.15 并淡出。
+  - `ReversePerCharacter`：从最后一个字开始逐字缩小/淡出。
+  - `Dust`：每个字向上/向外飘散、缩小并淡出，同时生成 22 个细小白点尘埃，随机方向飘散。
+- 逐字类效果不整体淡出窗口，由 `PlayExitAnimation` 返回总时长，`OverlayManager` 用一次性计时器在该时长后关闭窗口；`Fade` 仍走原来的窗口透明度动画。
+- 时长沿用 `AnimationConfig.FadeOutMs`（默认 350ms）；逐字反向/尘埃会额外叠加字间延迟。
+
 ## 5. 亚克力与小组件
 
 - `Theme.xaml`：`BrushSurfaceAcrylic` 从 `#D9` 降到 `#59`（35% 深色）；回退色保持近不透明；卡片/侧栏仍用现有半透明层保证可读。
@@ -74,6 +87,7 @@ AnimationConfig:
   ShakeAmplitude  默认 3     [0,8]      （原 1.2 / [0,4]）
   DepthDirection  默认 Random（Random / LeftFarRightNear / RightFarLeftNear）
   MotionMode      默认 WholeLine（WholeLine / PerCharacter）
+  ExitEffect      默认 Scatter（Fade / Scatter / FloatUp / Shrink / ReversePerCharacter / Dust）
 ```
 
 - `Clone()`、`Normalize()`、旧配置回退同步更新。

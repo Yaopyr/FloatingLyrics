@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
@@ -34,6 +35,9 @@ public sealed class LyricLineVisual : Canvas
     private readonly TextMeasurer _measurer = new();
     private readonly Canvas _motionLayer;
     private readonly List<TranslateTransform> _shakeTransforms = [];
+    private readonly List<Canvas> _unitHosts = [];
+    private readonly TranslateTransform _exitTranslate = new();
+    private readonly ScaleTransform _exitScale = new(1, 1);
     private readonly DispatcherTimer _motionTimer;
     private readonly Stopwatch _motionClock = new();
     private Image? _translationImage;
@@ -115,7 +119,7 @@ public sealed class LyricLineVisual : Canvas
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new TransformGroup
             {
-                Children = { floatRotate, floatTranslate },
+                Children = { floatRotate, floatTranslate, _exitTranslate, _exitScale },
             },
         };
 
@@ -208,6 +212,7 @@ public sealed class LyricLineVisual : Canvas
                 cursor - scaledPadding + NextJitter(animation.JitterPixels),
                 NextJitter(animation.JitterPixels)));
             _motionLayer.Children.Add(host);
+            _unitHosts.Add(host);
             _shakeTransforms.Add(shake);
 
             _unitImages.Add(image);
@@ -354,6 +359,188 @@ public sealed class LyricLineVisual : Canvas
             OpacityProperty,
             new DoubleAnimation(0, _translationOpacity, TimeSpan.FromMilliseconds(300))
             {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            });
+    }
+
+    /// <summary>
+    /// Plays the configured exit animation and returns the total milliseconds
+    /// after which the host window can be closed. <see cref="ExitEffect.Fade"/>
+    /// returns 0 and leaves the fade to the window.
+    /// </summary>
+    public int PlayExitAnimation(ExitEffect effect, int durationMs)
+    {
+        SetMotionEnabled(false);
+        if (effect == ExitEffect.Fade)
+        {
+            return 0;
+        }
+
+        var ms = Math.Max(100, durationMs);
+        var duration = TimeSpan.FromMilliseconds(ms);
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+
+        if (effect == ExitEffect.FloatUp)
+        {
+            _exitTranslate.BeginAnimation(
+                TranslateTransform.YProperty,
+                new DoubleAnimation(-48, duration) { EasingFunction = ease });
+            _motionLayer.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0, duration) { EasingFunction = ease });
+            return ms;
+        }
+
+        if (effect == ExitEffect.Shrink)
+        {
+            _exitScale.BeginAnimation(
+                ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(0.15, duration) { EasingFunction = ease });
+            _exitScale.BeginAnimation(
+                ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(0.15, duration) { EasingFunction = ease });
+            _motionLayer.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0, duration) { EasingFunction = ease });
+            return ms;
+        }
+
+        if (_unitHosts.Count == 0)
+        {
+            _motionLayer.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0, duration) { EasingFunction = ease });
+            return ms;
+        }
+
+        var total = ms;
+        _translationImage?.BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(0, duration) { EasingFunction = ease });
+        for (var i = 0; i < _unitHosts.Count; i++)
+        {
+            var host = _unitHosts[i];
+            var shake = _shakeTransforms[i];
+            var exit = new TransformGroup();
+            exit.Children.Add(shake);
+            var move = new TranslateTransform();
+            var scale = new ScaleTransform(1, 1, host.Width / 2, host.Height / 2);
+            var rotate = new RotateTransform(0, host.Width / 2, host.Height / 2);
+            exit.Children.Add(move);
+            exit.Children.Add(scale);
+            exit.Children.Add(rotate);
+            host.RenderTransform = exit;
+
+            int delay;
+            double dx;
+            double dy;
+            double targetScale;
+            double targetAngle;
+            var opacityMs = ms;
+
+            if (effect == ExitEffect.ReversePerCharacter)
+            {
+                var step = Math.Max(20, ms / Math.Max(2, _unitHosts.Count * 2));
+                delay = (_unitHosts.Count - 1 - i) * step;
+                opacityMs = Math.Max(100, ms / 2);
+                dx = 0;
+                dy = -8;
+                targetScale = 0.7;
+                targetAngle = 0;
+                total = Math.Max(total, delay + opacityMs);
+            }
+            else if (effect == ExitEffect.Dust)
+            {
+                delay = _random.Next(0, 121);
+                dx = NextRandomUnit() * 35;
+                dy = -30 - _random.NextDouble() * 70;
+                targetScale = 0.12;
+                targetAngle = NextRandomUnit() * 65;
+                total = Math.Max(total, delay + ms + 50);
+            }
+            else
+            {
+                delay = _random.Next(0, 81);
+                dx = NextRandomUnit() * 55;
+                dy = NextRandomUnit() * 40;
+                targetScale = 0.55;
+                targetAngle = NextRandomUnit() * 30;
+                total = Math.Max(total, delay + ms);
+            }
+
+            Animate(move, TranslateTransform.XProperty, dx, duration, delay);
+            Animate(move, TranslateTransform.YProperty, dy, duration, delay);
+            Animate(scale, ScaleTransform.ScaleXProperty, targetScale, duration, delay);
+            Animate(scale, ScaleTransform.ScaleYProperty, targetScale, duration, delay);
+            Animate(rotate, RotateTransform.AngleProperty, targetAngle, duration, delay);
+            host.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0, TimeSpan.FromMilliseconds(opacityMs))
+                {
+                    BeginTime = TimeSpan.FromMilliseconds(delay),
+                    EasingFunction = ease,
+                });
+        }
+
+        if (effect == ExitEffect.Dust)
+        {
+            SpawnDust(ms, ease);
+        }
+
+        return total + 40;
+    }
+
+    private void SpawnDust(int durationMs, IEasingFunction ease)
+    {
+        var layer = new Canvas
+        {
+            Width = ContentSize.Width,
+            Height = ContentSize.Height,
+            IsHitTestVisible = false,
+        };
+
+        for (var i = 0; i < 22; i++)
+        {
+            var dot = new Ellipse
+            {
+                Width = 2,
+                Height = 2,
+                Fill = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255)),
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(dot, _random.NextDouble() * ContentSize.Width);
+            Canvas.SetTop(dot, _random.NextDouble() * ContentSize.Height);
+            var move = new TranslateTransform();
+            dot.RenderTransform = move;
+            layer.Children.Add(dot);
+
+            var delay = _random.Next(0, 121);
+            Animate(move, TranslateTransform.XProperty, NextRandomUnit() * 45, TimeSpan.FromMilliseconds(durationMs), delay);
+            Animate(move, TranslateTransform.YProperty, -30 - _random.NextDouble() * 80, TimeSpan.FromMilliseconds(durationMs), delay);
+            dot.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0, TimeSpan.FromMilliseconds(durationMs))
+                {
+                    BeginTime = TimeSpan.FromMilliseconds(delay),
+                    EasingFunction = ease,
+                });
+        }
+
+        Children.Add(layer);
+    }
+
+    private static void Animate(
+        Animatable target,
+        DependencyProperty property,
+        double to,
+        TimeSpan duration,
+        int delayMs)
+    {
+        target.BeginAnimation(
+            property,
+            new DoubleAnimation(to, duration)
+            {
+                BeginTime = TimeSpan.FromMilliseconds(delayMs),
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
             });
     }

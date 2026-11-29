@@ -14,4 +14,5 @@ public sealed record AnimationSettings(
     double FloatSpeed,
     double ShakeAmplitude,
     DepthDirection Direction,
-    MotionMode Mode);
+    MotionMode Mode,
+    ExitEffect Exit);

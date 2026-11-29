@@ -36,6 +36,16 @@ public enum MotionMode
     PerCharacter,
 }
 
+public enum ExitEffect
+{
+    Fade,
+    Scatter,
+    FloatUp,
+    Shrink,
+    ReversePerCharacter,
+    Dust,
+}
+
 public sealed class AppearanceConfig
 {
     public const string DefaultFontFamily = "Microsoft YaHei UI";
@@ -99,6 +109,8 @@ public sealed class AnimationConfig
     public double ShakeAmplitude { get; set; } = 3;
 
     public MotionMode MotionMode { get; set; } = MotionMode.WholeLine;
+
+    public ExitEffect ExitEffect { get; set; } = ExitEffect.Scatter;
 }
 
 public sealed class LayoutConfig
@@ -194,6 +206,7 @@ public sealed class AppConfig
             FloatSpeed = Animation.FloatSpeed,
             ShakeAmplitude = Animation.ShakeAmplitude,
             MotionMode = Animation.MotionMode,
+            ExitEffect = Animation.ExitEffect,
         },
         Layout = new LayoutConfig
         {
@@ -269,6 +282,11 @@ public sealed class AppConfig
         if (!Enum.IsDefined(animation.MotionMode))
         {
             animation.MotionMode = MotionMode.WholeLine;
+        }
+
+        if (!Enum.IsDefined(animation.ExitEffect))
+        {
+            animation.ExitEffect = ExitEffect.Scatter;
         }
 
         var layout = Layout;
