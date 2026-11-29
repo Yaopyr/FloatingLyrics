@@ -57,11 +57,20 @@ public partial class AppearanceTab : UserControl
         ("按词", LyricSplitMode.Word),
     ];
 
+    private static readonly string[] PresetColors =
+    [
+        "#FFFFFF", "#F2F5F9", "#9AA4B2", "#000000",
+        "#FF6B6B", "#FF9E45", "#FFD166", "#9BE564",
+        "#4FE3FF", "#6EC6FF", "#6B7CFF", "#B57CFF",
+        "#FF5CD6", "#FF8FC7", "#7FE7C4", "#66FFB2",
+    ];
+
     private readonly ConfigService _config;
     private readonly Action _onSaved;
     private readonly ObservableCollection<string> _fonts = [];
     private bool _loading = true;
     private bool _applying;
+    private bool _swatchesBuilt;
 
     public AppearanceTab(ConfigService config, Action onSaved)
     {
@@ -79,6 +88,13 @@ public partial class AppearanceTab : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _config.Changed += OnConfigChanged;
+        if (!_swatchesBuilt)
+        {
+            _swatchesBuilt = true;
+            BuildSwatches(SingleColorSwatches, SingleColorBox);
+            BuildSwatches(OutlineColorSwatches, OutlineColorBox);
+        }
+
         LoadFromConfig();
     }
 
@@ -285,6 +301,57 @@ public partial class AppearanceTab : UserControl
             return;
         }
 
+        ApplyFromControls();
+    }
+
+    private void BuildSwatches(WrapPanel panel, TextBox target)
+    {
+        foreach (var hex in PresetColors)
+        {
+            if (!TryParseColor(hex, out var color))
+            {
+                continue;
+            }
+
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            var button = new System.Windows.Controls.Button
+            {
+                Background = brush,
+                Tag = hex,
+                ToolTip = hex,
+                Style = TryFindResource("ColorSwatchButton") as Style,
+            };
+            button.Click += (_, _) =>
+            {
+                target.Text = hex;
+                ApplyFromControls();
+            };
+            panel.Children.Add(button);
+        }
+    }
+
+    private void OnPickSingleColor(object sender, RoutedEventArgs e) => PickColor(SingleColorBox);
+
+    private void OnPickOutlineColor(object sender, RoutedEventArgs e) => PickColor(OutlineColorBox);
+
+    private void PickColor(TextBox target)
+    {
+        using var dialog = new System.Windows.Forms.ColorDialog
+        {
+            FullOpen = true,
+            AnyColor = true,
+            Color = TryParseColor(target.Text, out var current)
+                ? System.Drawing.Color.FromArgb(current.R, current.G, current.B)
+                : System.Drawing.Color.White,
+        };
+
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+        {
+            return;
+        }
+
+        target.Text = $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
         ApplyFromControls();
     }
 

@@ -104,15 +104,26 @@
                             <ColumnDefinition Width="70" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="单色（#RRGGBB）" Style="{DynamicResource SettingLabel}" />
-                        <DockPanel Grid.Column="1" Grid.ColumnSpan="2">
-                            <Border x:Name="SingleColorPreview" DockPanel.Dock="Right"
-                                    Width="42" Height="22" Margin="8,0,0,0" CornerRadius="3"
-                                    BorderBrush="{DynamicResource BrushStroke}" BorderThickness="1" />
-                            <TextBox x:Name="SingleColorBox"
-                                     Style="{DynamicResource DarkTextBox}"
-                                     Height="32" VerticalContentAlignment="Center"
-                                     LostFocus="OnColorCommit" KeyDown="OnColorKeyDown" />
-                        </DockPanel>
+                        <StackPanel Grid.Column="1" Grid.ColumnSpan="2">
+                            <DockPanel>
+                                <Border x:Name="SingleColorPreview" DockPanel.Dock="Right"
+                                        Width="42" Height="22" Margin="8,0,0,0" CornerRadius="3"
+                                        BorderBrush="{DynamicResource BrushStroke}" BorderThickness="1" />
+                                <Button Content="选色…"
+                                        DockPanel.Dock="Right"
+                                        Style="{DynamicResource GhostButton}"
+                                        Height="26"
+                                        Padding="10,0"
+                                        Margin="8,0,0,0"
+                                        FontSize="12"
+                                        Click="OnPickSingleColor" />
+                                <TextBox x:Name="SingleColorBox"
+                                         Style="{DynamicResource DarkTextBox}"
+                                         Height="32" VerticalContentAlignment="Center"
+                                         LostFocus="OnColorCommit" KeyDown="OnColorKeyDown" />
+                            </DockPanel>
+                            <WrapPanel x:Name="SingleColorSwatches" Margin="0,8,0,0" />
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -133,15 +144,26 @@
                             <ColumnDefinition Width="70" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="描边颜色（#RRGGBB）" Style="{DynamicResource SettingLabel}" />
-                        <DockPanel Grid.Column="1" Grid.ColumnSpan="2">
-                            <Border x:Name="OutlineColorPreview" DockPanel.Dock="Right"
-                                    Width="42" Height="22" Margin="8,0,0,0" CornerRadius="3"
-                                    BorderBrush="{DynamicResource BrushStroke}" BorderThickness="1" />
-                            <TextBox x:Name="OutlineColorBox"
-                                     Style="{DynamicResource DarkTextBox}"
-                                     Height="32" VerticalContentAlignment="Center"
-                                     LostFocus="OnColorCommit" KeyDown="OnColorKeyDown" />
-                        </DockPanel>
+                        <StackPanel Grid.Column="1" Grid.ColumnSpan="2">
+                            <DockPanel>
+                                <Border x:Name="OutlineColorPreview" DockPanel.Dock="Right"
+                                        Width="42" Height="22" Margin="8,0,0,0" CornerRadius="3"
+                                        BorderBrush="{DynamicResource BrushStroke}" BorderThickness="1" />
+                                <Button Content="选色…"
+                                        DockPanel.Dock="Right"
+                                        Style="{DynamicResource GhostButton}"
+                                        Height="26"
+                                        Padding="10,0"
+                                        Margin="8,0,0,0"
+                                        FontSize="12"
+                                        Click="OnPickOutlineColor" />
+                                <TextBox x:Name="OutlineColorBox"
+                                         Style="{DynamicResource DarkTextBox}"
+                                         Height="32" VerticalContentAlignment="Center"
+                                         LostFocus="OnColorCommit" KeyDown="OnColorKeyDown" />
+                            </DockPanel>
+                            <WrapPanel x:Name="OutlineColorSwatches" Margin="0,8,0,0" />
+                        </StackPanel>
                     </Grid>
 
                     <Grid Margin="0,0,0,10">
