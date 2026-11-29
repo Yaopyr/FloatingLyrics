@@ -304,13 +304,18 @@ public sealed class AppConfig
         }
 
         var system = System;
-        system.ToggleHotkey = NormalizeText(system.ToggleHotkey, SystemConfig.DefaultToggleHotkey);
-        system.PauseHotkey = NormalizeText(system.PauseHotkey, SystemConfig.DefaultPauseHotkey);
-        system.SettingsHotkey = NormalizeText(system.SettingsHotkey, SystemConfig.DefaultSettingsHotkey);
+        system.ToggleHotkey = NormalizeOptionalText(system.ToggleHotkey);
+        system.PauseHotkey = NormalizeOptionalText(system.PauseHotkey);
+        system.SettingsHotkey = NormalizeOptionalText(system.SettingsHotkey);
     }
 
     private static string NormalizeText(string? value, string fallback) =>
         string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    // Empty hotkeys are valid: they disable the action instead of falling back
+    // to the shipped defaults.
+    private static string NormalizeOptionalText(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
 
     private static string NormalizeColor(string? value, string fallback)
     {

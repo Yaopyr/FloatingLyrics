@@ -74,10 +74,10 @@ public sealed class HotkeyManager : IDisposable
     public event Action? SettingsRequested;
 
     /// <summary>
-    /// Applies the three combinations per action. An action whose new value
-    /// cannot be parsed keeps its previous registration; parsed actions have
-    /// only their own previous registration replaced. If nothing parses,
-    /// nothing is unregistered.
+    /// Applies the three combinations per action. An empty combination is
+    /// valid and disables that action. An action whose new value cannot be
+    /// parsed keeps its previous registration; parsed actions have only their
+    /// own previous registration replaced.
     /// </summary>
     public HotkeyRegistrationResult TryRegister(string toggle, string pause, string settings)
     {
@@ -92,8 +92,16 @@ public sealed class HotkeyManager : IDisposable
 
         var failures = new List<HotkeyFailure>();
         var parsed = new List<(int Id, uint Modifiers, uint VirtualKey, string Spec, string Action)>(specs.Length);
+        var cleared = new List<int>(specs.Length);
         foreach (var (id, spec, action) in specs)
         {
+            if (string.IsNullOrWhiteSpace(spec))
+            {
+                // Blank disables the action and releases its registration.
+                cleared.Add(id);
+                continue;
+            }
+
             if (!TryParse(spec, out var modifiers, out var virtualKey, out var reason))
             {
                 failures.Add(new HotkeyFailure(action, spec, 0, $"组合无效：{reason}（保留原热键）"));
@@ -107,12 +115,13 @@ public sealed class HotkeyManager : IDisposable
             }
 
             parsed.Add((id, modifiers, virtualKey, spec, action));
+            cleared.Add(id);
         }
 
         // Two phases free the old combinations of successfully parsed actions
         // before registering, so swapping two combinations cannot collide.
         // Actions with invalid values are deliberately left untouched.
-        foreach (var (id, _, _, _, _) in parsed)
+        foreach (var id in cleared)
         {
             Unregister(id);
         }
@@ -219,12 +228,6 @@ public sealed class HotkeyManager : IDisposable
         modifiers = 0;
         virtualKey = 0;
         reason = null;
-
-        if (string.IsNullOrWhiteSpace(spec))
-        {
-            reason = "热键为空";
-            return false;
-        }
 
         var tokens = spec.Split(
             '+',

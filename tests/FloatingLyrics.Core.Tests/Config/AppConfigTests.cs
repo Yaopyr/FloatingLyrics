@@ -137,9 +137,24 @@ public class AppConfigTests
         Assert.Equal("Light", c.Appearance.FontWeight);
         Assert.Equal("#000000", c.Appearance.OutlineColor);
         Assert.Equal("#FFFFFF", c.Appearance.SingleColor);
-        Assert.Equal("Ctrl+Alt+L", c.System.ToggleHotkey);
-        Assert.Equal("Ctrl+Alt+P", c.System.PauseHotkey);
-        Assert.Equal("Ctrl+Alt+S", c.System.SettingsHotkey);
+        Assert.Equal(string.Empty, c.System.ToggleHotkey);
+        Assert.Equal(string.Empty, c.System.PauseHotkey);
+        Assert.Equal(string.Empty, c.System.SettingsHotkey);
+    }
+
+    [Fact]
+    public void Normalize_AllowsEmptyHotkeysToDisableActions()
+    {
+        var c = AppConfig.CreateDefault();
+        c.System.ToggleHotkey = "";
+        c.System.PauseHotkey = "   ";
+        c.System.SettingsHotkey = "Ctrl+Shift+S ";
+
+        c.Normalize();
+
+        Assert.Equal(string.Empty, c.System.ToggleHotkey);
+        Assert.Equal(string.Empty, c.System.PauseHotkey);
+        Assert.Equal("Ctrl+Shift+S", c.System.SettingsHotkey);
     }
 
     [Fact]
