@@ -50,6 +50,13 @@ public partial class AppearanceTab : UserControl
         ("随机彩色", ColorMode.RandomColor),
     ];
 
+    private static readonly (string Label, LyricSplitMode Value)[] SplitModeOptions =
+    [
+        ("自动", LyricSplitMode.Auto),
+        ("按字", LyricSplitMode.Character),
+        ("按词", LyricSplitMode.Word),
+    ];
+
     private readonly ConfigService _config;
     private readonly Action _onSaved;
     private readonly ObservableCollection<string> _fonts = [];
@@ -129,6 +136,11 @@ public partial class AppearanceTab : UserControl
         {
             PaletteCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         }
+
+        foreach (var (label, value) in SplitModeOptions)
+        {
+            SplitModeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        }
     }
 
     private void LoadFromConfig()
@@ -153,6 +165,7 @@ public partial class AppearanceTab : UserControl
             OutlineThicknessSlider.Value = appearance.OutlineThickness;
             GlowSlider.Value = appearance.GlowStrength;
             VariationSlider.Value = appearance.FontSizeVariation;
+            SelectByTag(SplitModeCombo, _config.Current.Lyrics.SplitMode);
             TranslationCheck.IsChecked = _config.Current.Lyrics.ShowTranslation;
         }
         finally
@@ -227,6 +240,11 @@ public partial class AppearanceTab : UserControl
                 appearance.OutlineThickness = OutlineThicknessSlider.Value;
                 appearance.GlowStrength = GlowSlider.Value;
                 appearance.FontSizeVariation = VariationSlider.Value;
+                if (SelectedTag(SplitModeCombo) is LyricSplitMode splitMode)
+                {
+                    config.Lyrics.SplitMode = splitMode;
+                }
+
                 config.Lyrics.ShowTranslation = TranslationCheck.IsChecked == true;
             });
         }

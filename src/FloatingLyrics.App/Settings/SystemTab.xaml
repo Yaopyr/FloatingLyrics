@@ -25,15 +25,6 @@
                               Unchecked="OnAutoStartChanged" />
                     <TextBlock Text="写入当前用户的启动项（HKCU Run）。仅在切换该选项时修改注册表。"
                                Style="{DynamicResource SettingHint}"
-                               Margin="0,6,0,14" />
-
-                    <CheckBox x:Name="ShowTaskbarWidgetCheck"
-                              Content="显示任务栏小组件"
-                              Style="{DynamicResource DarkCheckBox}"
-                              Checked="OnShowTaskbarWidgetChanged"
-                              Unchecked="OnShowTaskbarWidgetChanged" />
-                    <TextBlock Text="在任务栏上显示当前歌曲与歌词。切换后立即生效。"
-                               Style="{DynamicResource SettingHint}"
                                Margin="0,6,0,0" />
                 </StackPanel>
             </Border>
@@ -44,7 +35,7 @@
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="140" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="显示/隐藏歌词" Style="{DynamicResource SettingLabel}" />
@@ -56,7 +47,7 @@
                     </Grid>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="140" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="暂停/恢复歌词" Style="{DynamicResource SettingLabel}" />
@@ -68,7 +59,7 @@
                     </Grid>
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="140" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="打开设置" Style="{DynamicResource SettingLabel}" />

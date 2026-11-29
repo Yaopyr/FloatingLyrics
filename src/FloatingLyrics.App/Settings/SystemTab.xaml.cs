@@ -99,7 +99,6 @@ public partial class SystemTab : UserControl
         {
             HideOnFullscreenCheck.IsChecked = system.HideOnFullscreen;
             AutoStartCheck.IsChecked = AutoStart.IsEnabled();
-            ShowTaskbarWidgetCheck.IsChecked = system.ShowTaskbarWidget;
             ToggleHotkeyBox.Text = system.ToggleHotkey;
             PauseHotkeyBox.Text = system.PauseHotkey;
             SettingsHotkeyBox.Text = system.SettingsHotkey;
@@ -181,27 +180,6 @@ public partial class SystemTab : UserControl
         }
 
         SetHotkeyStatus(actual ? "已开启开机自启" : "已关闭开机自启", SuccessBrush);
-        _onSaved();
-    }
-
-    private void OnShowTaskbarWidgetChanged(object sender, RoutedEventArgs e)
-    {
-        if (_loading || _applying)
-        {
-            return;
-        }
-
-        var show = ShowTaskbarWidgetCheck.IsChecked == true;
-        _applying = true;
-        try
-        {
-            _config.Update(config => config.System.ShowTaskbarWidget = show);
-        }
-        finally
-        {
-            _applying = false;
-        }
-
         _onSaved();
     }
 

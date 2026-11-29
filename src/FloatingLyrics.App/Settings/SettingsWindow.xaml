@@ -123,7 +123,7 @@
                                  Style="{StaticResource NavListBox}"
                                  SelectionChanged="OnNavSelectionChanged">
                             <ListBoxItem Content="播放" />
-                            <ListBoxItem Content="歌词" />
+                            <ListBoxItem Content="外观" />
                             <ListBoxItem Content="动效" />
                             <ListBoxItem Content="布局" />
                             <ListBoxItem Content="系统" />

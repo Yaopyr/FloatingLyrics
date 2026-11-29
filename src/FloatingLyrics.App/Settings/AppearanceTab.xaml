@@ -200,6 +200,21 @@
             <TextBlock Text="文字内容" Style="{DynamicResource SectionTitle}" />
             <Border Style="{DynamicResource CardBorder}">
                 <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="140" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="拆分方式" Style="{DynamicResource SettingLabel}" />
+                        <ComboBox x:Name="SplitModeCombo" Grid.Column="1" Grid.ColumnSpan="2"
+                                  Style="{DynamicResource DarkComboBox}"
+                                  SelectionChanged="OnSelectionChanged" />
+                    </Grid>
+                    <TextBlock Text="自动：中文按字、英文按词；也可以强制按字或按词。"
+                               Style="{DynamicResource SettingHint}"
+                               Margin="0,0,0,12" />
+
                     <CheckBox x:Name="TranslationCheck"
                               Content="翻译副行"
                               Style="{DynamicResource DarkCheckBox}"

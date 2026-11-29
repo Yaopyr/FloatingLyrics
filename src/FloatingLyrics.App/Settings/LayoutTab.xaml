@@ -84,6 +84,20 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="任务栏小组件" Style="{DynamicResource SectionTitle}" />
+            <Border Style="{DynamicResource CardBorder}" Margin="0,0,0,16">
+                <StackPanel>
+                    <CheckBox x:Name="ShowTaskbarWidgetCheck"
+                              Content="显示任务栏小组件"
+                              Style="{DynamicResource DarkCheckBox}"
+                              Checked="OnControlChanged"
+                              Unchecked="OnControlChanged" />
+                    <TextBlock Text="在任务栏上显示当前歌曲与歌词。切换后立即生效。"
+                               Style="{DynamicResource SettingHint}"
+                               Margin="0,6,0,0" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="显示器" Style="{DynamicResource SectionTitle}" />
             <Border Style="{DynamicResource CardBorder}">
                 <StackPanel>

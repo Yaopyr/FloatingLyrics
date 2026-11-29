@@ -85,6 +85,7 @@ public partial class LayoutTab : UserControl
             GapSlider.Value = layout.Gap;
             WidthRatioSlider.Value = layout.MaxWidthRatio;
             AvoidOverlapCheck.IsChecked = layout.AvoidOverlap;
+            ShowTaskbarWidgetCheck.IsChecked = _config.Current.System.ShowTaskbarWidget;
             RebuildMonitors();
         }
         finally
@@ -159,6 +160,7 @@ public partial class LayoutTab : UserControl
                 layout.MaxWidthRatio = WidthRatioSlider.Value;
                 layout.AvoidOverlap = AvoidOverlapCheck.IsChecked == true;
                 layout.Monitors = selectedMonitors;
+                config.System.ShowTaskbarWidget = ShowTaskbarWidgetCheck.IsChecked == true;
             });
         }
         finally
