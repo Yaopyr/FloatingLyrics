@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
@@ -34,6 +35,7 @@ public partial class App : System.Windows.Application
     private AppMenu? _appMenu;
     private TrayIcon? _tray;
     private TaskbarWidgetController? _taskbarWidget;
+    private UpdateService? _updates;
     private HotkeyManager? _hotkeys;
     private SettingsWindow? _settingsWindow;
     private (string Toggle, string Pause, string Settings)? _appliedHotkeys;
@@ -120,6 +122,55 @@ public partial class App : System.Windows.Application
         ApplyHotkeys(_config.Current.System);
 
         _engine.Start();
+
+        _updates = new UpdateService(
+            GetAppVersion(),
+            AppPaths.UpdateStateFile,
+            OnUpdateAvailable);
+        _ = CheckForUpdatesAsync();
+    }
+
+    private static string GetAppVersion()
+    {
+        var assembly = typeof(App).Assembly;
+        var informational = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            return informational;
+        }
+
+        return assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+    }
+
+    private void OnUpdateAvailable(UpdateInfo info)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            () => _tray?.ShowUpdate(info.Tag, info.ReleaseUrl));
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (_updates is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _updates.CheckAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Update check failed: {ex.GetType().Name}: {ex.Message}");
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -154,6 +205,8 @@ public partial class App : System.Windows.Application
 
             TryDispose("taskbar widget", _taskbarWidget);
             _taskbarWidget = null;
+            TryDispose("update service", _updates);
+            _updates = null;
             TryDispose("tray icon", _tray);
             _tray = null;
             _appMenu = null;

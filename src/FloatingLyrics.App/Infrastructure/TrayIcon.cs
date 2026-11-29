@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -21,6 +22,7 @@ public sealed class TrayIcon : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly NotifyIcon _notifyIcon;
     private AcrylicMenuWindow? _menuWindow;
+    private string? _updateUrl;
     private bool _disposed;
 
     public TrayIcon(LyricEngine engine, AppMenu menu, Action openSettings)
@@ -38,6 +40,7 @@ public sealed class TrayIcon : IDisposable
         };
         _notifyIcon.DoubleClick += OnDoubleClick;
         _notifyIcon.MouseUp += OnMouseUp;
+        _notifyIcon.BalloonTipClicked += OnBalloonTipClicked;
 
         _engine.StatusChanged += OnEngineStatusChanged;
     }
@@ -53,6 +56,7 @@ public sealed class TrayIcon : IDisposable
         _engine.StatusChanged -= OnEngineStatusChanged;
         _notifyIcon.DoubleClick -= OnDoubleClick;
         _notifyIcon.MouseUp -= OnMouseUp;
+        _notifyIcon.BalloonTipClicked -= OnBalloonTipClicked;
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
 
@@ -94,6 +98,7 @@ public sealed class TrayIcon : IDisposable
                 return;
             }
 
+            _updateUrl = null;
             try
             {
                 _notifyIcon.BalloonTipTitle = "FloatingLyrics";
@@ -106,6 +111,56 @@ public sealed class TrayIcon : IDisposable
                 // A failed balloon (e.g. shell not ready) must not raise another
                 // unhandled exception or recurse through the global handler.
                 AppLog.Error("Tray warning balloon failed.", ex);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Shows a system notification for a newer release; clicking the balloon
+    /// opens the GitHub release page in the default browser.
+    /// </summary>
+    public void ShowUpdate(string tag, string releaseUrl)
+    {
+        Dispatch(() =>
+        {
+            if (_disposed || string.IsNullOrWhiteSpace(releaseUrl))
+            {
+                return;
+            }
+
+            _updateUrl = releaseUrl;
+            try
+            {
+                _notifyIcon.BalloonTipTitle = $"FloatingLyrics {tag} 可用";
+                _notifyIcon.BalloonTipText = "点击此通知前往 GitHub Release 页面下载更新。";
+                _notifyIcon.BalloonTipIcon = ToolTipIcon.Info;
+                _notifyIcon.ShowBalloonTip(10000);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Update balloon failed.", ex);
+            }
+        });
+    }
+
+    private void OnBalloonTipClicked(object? sender, EventArgs e)
+    {
+        Dispatch(() =>
+        {
+            var url = _updateUrl;
+            _updateUrl = null;
+            if (_disposed || string.IsNullOrWhiteSpace(url))
+            {
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn($"Update page could not be opened: {ex.Message}");
             }
         });
     }

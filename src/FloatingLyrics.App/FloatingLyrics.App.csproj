@@ -10,7 +10,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>FloatingLyrics</AssemblyName>
     <RootNamespace>FloatingLyrics.App</RootNamespace>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <AssemblyTitle>FloatingLyrics</AssemblyTitle>
     <Product>FloatingLyrics</Product>
     <Company>FloatingLyrics</Company>
