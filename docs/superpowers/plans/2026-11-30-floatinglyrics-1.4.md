@@ -130,7 +130,7 @@ git commit -m "test(overlay): add app test project and easing parity coverage"
 - Produces:
   - `record GlyphPlacement(int UnitIndex, BitmapSource Bitmap, double Left, double Top, double RestingRotation)`
   - `record LineLayoutPlan(IReadOnlyList<GlyphPlacement> Glyphs, BitmapSource? Translation, double TranslationLeft, double TranslationTop, double TranslationOpacity, double LayoutWidth, double LayoutHeight, double PlaneWidth, double PlaneHeight, double PlaneMarginX, double PlaneMarginY, double TextureScale, Matrix3D PlaneToWindow, Size ContentSize)`
-  - `static LineLayoutBuilder.Build(LyricLine line, LineStyle style, GlyphBitmapCache cache, AnimationSettings animation, TranslationStyle? translation, TextMeasurer measurer, bool motionAllowed) -> LineLayoutPlan`
+  - `static LineLayoutBuilder.Build(LyricLine line, LineStyle style, GlyphBitmapCache cache, AnimationSettings animation, TranslationStyle? translation, TextMeasurer measurer, Random random, bool motionAllowed) -> LineLayoutPlan`
 - 布局算法从 `LyricLineVisual` 构造函数（`src/FloatingLyrics.App/Overlay/LyricLineVisual.cs:155-470`）逐行迁移：advance、空格、jitter、margin、content bounds、投影、`PlaneToWindow`。
 
 - [ ] **Step 1: 写失败测试**
