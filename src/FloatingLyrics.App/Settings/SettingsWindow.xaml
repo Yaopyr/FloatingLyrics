@@ -4,9 +4,9 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="FloatingLyrics 设置"
         Icon="pack://application:,,,/app.ico"
-        Width="1000"
+        Width="960"
         Height="680"
-        MinWidth="840"
+        MinWidth="820"
         MinHeight="560"
         WindowStyle="None"
         ResizeMode="CanResize"
@@ -20,7 +20,7 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display"
-        Closing="OnWindowClosing">
+        Closed="OnWindowClosed">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="0"
                             ResizeBorderThickness="6"
@@ -56,12 +56,12 @@
                         BorderThickness="0,0,0,1"
                         MouseLeftButtonDown="OnTitleBarMouseLeftButtonDown">
                     <DockPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                        <Border Width="18"
-                                Height="18"
-                                CornerRadius="6"
-                                Background="{StaticResource BrushAccent}"
-                                Margin="0,0,10,0"
-                                VerticalAlignment="Center" />
+                        <Image Source="pack://application:,,,/app.ico"
+                               Width="16"
+                               Height="16"
+                               Margin="0,0,10,0"
+                               VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
                         <TextBlock Text="浮动歌词设置"
                                    Foreground="{StaticResource BrushText}"
                                    FontSize="13"
@@ -100,10 +100,10 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Sidebar + page host -->
+            <!-- Navigation rail + page area -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="200" />
+                    <ColumnDefinition Width="220" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
@@ -119,14 +119,39 @@
 
                         <ListBox x:Name="NavList"
                                  Grid.Row="0"
-                                 Margin="0,10,0,0"
+                                 Margin="0,12,0,0"
                                  Style="{StaticResource NavListBox}"
                                  SelectionChanged="OnNavSelectionChanged">
-                            <ListBoxItem Content="播放" />
-                            <ListBoxItem Content="外观" />
-                            <ListBoxItem Content="动效" />
-                            <ListBoxItem Content="布局" />
-                            <ListBoxItem Content="系统" />
+                            <ListBoxItem AutomationProperties.Name="播放">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE768;" Style="{StaticResource NavGlyph}" />
+                                    <TextBlock Text="播放" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="外观">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE790;" Style="{StaticResource NavGlyph}" />
+                                    <TextBlock Text="外观" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="动效">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE945;" Style="{StaticResource NavGlyph}" />
+                                    <TextBlock Text="动效" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="布局">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE8A9;" Style="{StaticResource NavGlyph}" />
+                                    <TextBlock Text="布局" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="系统">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE713;" Style="{StaticResource NavGlyph}" />
+                                    <TextBlock Text="系统" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </ListBoxItem>
                         </ListBox>
 
                         <Border Grid.Row="1"
@@ -148,12 +173,57 @@
                     </Grid>
                 </Border>
 
-                <Grid Grid.Column="1" Margin="24,18,20,0">
-                    <Grid x:Name="PlaybackContentHost" Visibility="Visible" />
-                    <Grid x:Name="AppearanceContentHost" Visibility="Collapsed" />
-                    <Grid x:Name="AnimationContentHost" Visibility="Collapsed" />
-                    <Grid x:Name="LayoutContentHost" Visibility="Collapsed" />
-                    <Grid x:Name="SystemContentHost" Visibility="Collapsed" />
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Fixed page header: title, one-line description and the
+                         per-page reset placeholder wired up in a later task. -->
+                    <Border Grid.Row="0" Style="{StaticResource PageHeader}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="PageTitleText"
+                                           Text="播放"
+                                           Style="{StaticResource PageHeaderTitle}" />
+                                <TextBlock x:Name="PageDescriptionText"
+                                           Text="查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"
+                                           Style="{StaticResource PageHeaderDescription}" />
+                            </StackPanel>
+
+                            <Button x:Name="RestorePageButton"
+                                    Grid.Column="1"
+                                    Content="恢复默认"
+                                    Style="{StaticResource GhostButton}"
+                                    Height="32"
+                                    Padding="14,0"
+                                    Margin="16,0,0,0"
+                                    VerticalAlignment="Center"
+                                    IsEnabled="False"
+                                    ToolTip="本页恢复默认将在后续版本提供" />
+                        </Grid>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1"
+                                  Margin="24,0,20,16"
+                                  Padding="0,0,4,0"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False">
+                        <Grid>
+                            <Grid x:Name="PlaybackContentHost" Visibility="Visible" />
+                            <Grid x:Name="AppearanceContentHost" Visibility="Collapsed" />
+                            <Grid x:Name="AnimationContentHost" Visibility="Collapsed" />
+                            <Grid x:Name="LayoutContentHost" Visibility="Collapsed" />
+                            <Grid x:Name="SystemContentHost" Visibility="Collapsed" />
+                        </Grid>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
 

@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -14,16 +13,27 @@ using Brush = System.Windows.Media.Brush;
 namespace FloatingLyrics.App.Settings;
 
 /// <summary>
-/// Single settings window hosted by the WPF dispatcher. Closing it only hides
-/// the window so the next request reuses the same instance. The shell is a
-/// custom borderless acrylic window with sidebar navigation; the pages are
-/// kept alive in a content host and shown by toggling visibility. Tabs write
-/// through <see cref="ConfigService"/>; the app host debounces
+/// Settings window hosted by the WPF dispatcher. The window is destroyed when
+/// the user closes it: preview stops, the idle glyph cache is cleared and the
+/// playback tab unsubscribes before the app drops its reference, so the next
+/// request builds a fresh instance. The shell is a custom borderless acrylic
+/// window with fluent-style navigation; the pages live in named content hosts
+/// and are shown by toggling visibility. Tabs write through
+/// <see cref="ConfigService"/>; the app host debounces
 /// <see cref="OverlayManager.RefreshStyle"/> so slider drags do not thrash the
 /// overlay.
 /// </summary>
 public sealed partial class SettingsWindow : Window, IDisposable
 {
+    private static readonly (string Title, string Description)[] Pages =
+    {
+        ("播放", "查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"),
+        ("外观", "调整字体、配色、描边与光晕，让歌词更贴合桌面。"),
+        ("动效", "配置歌词的入场、退场与漂浮节奏。"),
+        ("布局", "设定同屏句数、边距、显示器与任务栏小组件。"),
+        ("系统", "管理窗口行为、全局热键与更新维护。"),
+    };
+
     private readonly ConfigService _config;
     private readonly OverlayManager _overlay;
     private readonly MonitorService _monitors;
@@ -31,8 +41,9 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly HotkeyManager _hotkeys;
     private readonly FullscreenService _fullscreen;
     private readonly PlaybackTab _playbackTab;
-    private bool _allowClose;
     private bool _disposed;
+    private bool _closed;
+    private bool _cleanedUp;
 
     public SettingsWindow(
         ConfigService config,
@@ -144,6 +155,10 @@ public sealed partial class SettingsWindow : Window, IDisposable
         }
     }
 
+    /// <summary>
+    /// Tears the window down for app shutdown. Safe to call more than once and
+    /// safe after the user already closed the window; it never hides.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
@@ -152,10 +167,52 @@ public sealed partial class SettingsWindow : Window, IDisposable
         }
 
         _disposed = true;
-        _allowClose = true;
-        _playbackTab.Dispose();
+        Cleanup();
+
+        if (_closed)
+        {
+            return;
+        }
+
+        try
+        {
+            Close();
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The window may already be tearing down on another path.
+            AppLog.Warn($"Settings window could not be closed: {ex.Message}");
+        }
+    }
+
+    private void Cleanup()
+    {
+        if (_cleanedUp)
+        {
+            return;
+        }
+
+        _cleanedUp = true;
         StopPreview();
-        Close();
+        _overlay.ClearIdleGlyphCache();
+
+        // Detach the hosted tabs before the window goes away. Their Unloaded
+        // handlers unsubscribe from the long-lived config/monitor services, so
+        // WPF can collect the whole page tree instead of keeping it alive.
+        PlaybackContentHost.Children.Clear();
+        AppearanceContentHost.Children.Clear();
+        AnimationContentHost.Children.Clear();
+        LayoutContentHost.Children.Clear();
+        SystemContentHost.Children.Clear();
+
+        _playbackTab.Dispose();
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _closed = true;
+        _disposed = true;
+        Cleanup();
     }
 
     private static string GetVersion()
@@ -194,6 +251,12 @@ public sealed partial class SettingsWindow : Window, IDisposable
         AnimationContentHost.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         LayoutContentHost.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
         SystemContentHost.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (index >= 0 && index < Pages.Length)
+        {
+            PageTitleText.Text = Pages[index].Title;
+            PageDescriptionText.Text = Pages[index].Description;
+        }
     }
 
     private void OnTitleBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -253,19 +316,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private void ShowSavedStatus()
     {
         StatusText.Text = $"已保存 · {DateTime.Now:HH:mm:ss}";
-    }
-
-    private void OnWindowClosing(object? sender, CancelEventArgs e)
-    {
-        if (_allowClose)
-        {
-            return;
-        }
-
-        e.Cancel = true;
-        StopPreview();
-        _overlay.ClearIdleGlyphCache();
-        Hide();
     }
 
     private static class NativeMethods

@@ -483,17 +483,34 @@ public partial class App : System.Windows.Application
 
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(
+            var window = new SettingsWindow(
                 _config,
                 _overlay,
                 _monitors,
                 _engine,
                 _hotkeys,
                 _fullscreen);
+            window.Closed += OnSettingsWindowClosed;
+            _settingsWindow = window;
             AppLog.Info("Settings window created.");
         }
 
         _settingsWindow.ShowOrActivate();
+    }
+
+    /// <summary>
+    /// The settings window is destroyed on close, so the next request builds a
+    /// fresh instance instead of reusing a hidden one.
+    /// </summary>
+    private void OnSettingsWindowClosed(object? sender, EventArgs e)
+    {
+        if (sender is SettingsWindow window)
+        {
+            window.Closed -= OnSettingsWindowClosed;
+        }
+
+        _settingsWindow = null;
+        AppLog.Info("Settings window closed.");
     }
 
     /// <summary>
