@@ -43,6 +43,19 @@ public class LyricDocumentBuilderTests
     }
 
     [Fact]
+    public void Build_YrcEnglishLine_KeepsWordGaps()
+    {
+        var doc = new LyricDocumentBuilder().Build(
+            null,
+            null,
+            "[1000,2000](1000,300,0)Hello (1300,400,0)world (1700,400,0)again");
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal("Hello world again", line.Text);
+        Assert.Equal(new[] { false, true, true }, line.Units.Select(unit => unit.SpaceBefore));
+    }
+
+    [Fact]
     public void Build_YrcJsonWithoutUnits_FallsBackToUniform()
     {
         var yrc = "{\"t\":0,\"c\":[{\"tx\":\"一二三四\"}]}\n{\"t\":2000,\"c\":[{\"tx\":\"五六\"}]}";

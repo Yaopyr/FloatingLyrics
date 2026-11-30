@@ -14,6 +14,17 @@ public class YrcParserTests
     }
 
     [Fact]
+    public void TryParse_KeepsWordGapsForEnglish()
+    {
+        var line = Assert.Single(
+            YrcParser.TryParse("[1000,2000](1000,300,0)Hello (1300,300,0)world (1600,300,0)again")!);
+
+        Assert.Equal("Hello world again", line.Text);
+        Assert.Equal(new[] { "Hello", "world", "again" }, line.Units.Select(u => u.Text));
+        Assert.Equal(new[] { false, true, true }, line.Units.Select(u => u.SpaceBefore));
+    }
+
+    [Fact]
     public void TryParse_ReadsJsonLines_WithoutUnitTimes()
     {
         var json = "{\"t\":0,\"c\":[{\"tx\":\"作词: \"},{\"tx\":\"张三\"}]}\n{\"t\":1000,\"c\":[{\"tx\":\"你好\"}]}";

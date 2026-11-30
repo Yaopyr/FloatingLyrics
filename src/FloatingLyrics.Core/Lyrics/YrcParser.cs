@@ -78,6 +78,7 @@ public static class YrcParser
         var unitMatches = UnitPattern.Matches(rest);
         var units = new List<YrcUnit>();
         var text = new StringBuilder();
+        var pendingSpace = false;
 
         if (unitMatches.Count == 0)
         {
@@ -85,20 +86,25 @@ public static class YrcParser
         }
         else
         {
-            var prefix = rest[..unitMatches[0].Index].Trim();
+            var prefixRaw = rest[..unitMatches[0].Index];
+            var prefix = prefixRaw.Trim();
             if (prefix.Length > 0)
             {
                 units.Add(new YrcUnit(prefix, start));
                 text.Append(prefix);
+                pendingSpace = char.IsWhiteSpace(prefixRaw[^1]);
             }
 
             for (var i = 0; i < unitMatches.Count; i++)
             {
                 var match = unitMatches[i];
                 var segmentEnd = i + 1 < unitMatches.Count ? unitMatches[i + 1].Index : rest.Length;
-                var unitText = rest[(match.Index + match.Length)..segmentEnd].Trim();
+                var rawUnit = rest[(match.Index + match.Length)..segmentEnd];
+                var unitText = rawUnit.Trim();
                 if (unitText.Length == 0)
                 {
+                    // The segment may only carry the word separator.
+                    pendingSpace |= rawUnit.Length > 0;
                     continue;
                 }
 
@@ -107,9 +113,21 @@ public static class YrcParser
                     return null;
                 }
 
+                // NetEase YRC keeps the word gap at the end of the previous
+                // segment ("Hello "), and trimming it would glue English words
+                // together. Carry the gap into the unit so the line layout can
+                // add a real space.
+                var spaceBefore = units.Count > 0
+                    && (pendingSpace || char.IsWhiteSpace(rawUnit[0]));
                 var appearAt = TimeSpan.FromMilliseconds(appearAtMilliseconds);
-                units.Add(new YrcUnit(unitText, appearAt));
+                units.Add(new YrcUnit(unitText, appearAt, spaceBefore));
+                if (spaceBefore)
+                {
+                    text.Append(' ');
+                }
+
                 text.Append(unitText);
+                pendingSpace = char.IsWhiteSpace(rawUnit[^1]);
             }
         }
 

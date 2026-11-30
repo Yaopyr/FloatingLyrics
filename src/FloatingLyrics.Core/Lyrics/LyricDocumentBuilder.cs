@@ -43,7 +43,9 @@ public sealed class LyricDocumentBuilder
             var end = ResolveYrcEnd(source, nextStart);
 
             var units = source.Units.Count > 0
-                ? source.Units.Select(unit => new LyricUnit(unit.Text, unit.AppearAt, false)).ToList()
+                ? source.Units
+                    .Select(unit => new LyricUnit(unit.Text, unit.AppearAt, unit.SpaceBefore))
+                    .ToList()
                 : DistributeUnits(source.Text, source.Start, end);
 
             lines.Add(new LyricLine(
