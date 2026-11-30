@@ -48,9 +48,9 @@ public enum ExitEffect
 
 public sealed class AppearanceConfig
 {
-    public const string DefaultFontFamily = "Microsoft YaHei UI";
-    public const string DefaultFontWeight = "Light";
-    public const string DefaultOutlineColor = "#000000";
+    public const string DefaultFontFamily = "Yu Gothic";
+    public const string DefaultFontWeight = "Medium";
+    public const string DefaultOutlineColor = "#0000FF";
     public const string DefaultSingleColor = "#FFFFFF";
 
     public string FontFamily { get; set; } = DefaultFontFamily;
@@ -59,11 +59,11 @@ public sealed class AppearanceConfig
 
     public string FontWeight { get; set; } = DefaultFontWeight;
 
-    public double Opacity { get; set; } = 0.75;
+    public double Opacity { get; set; } = 1;
 
     public ColorMode ColorMode { get; set; } = ColorMode.SingleColor;
 
-    public PalettePreset Palette { get; set; } = PalettePreset.Cool;
+    public PalettePreset Palette { get; set; } = PalettePreset.Neon;
 
     public string SingleColor { get; set; } = DefaultSingleColor;
 
@@ -73,11 +73,11 @@ public sealed class AppearanceConfig
 
     public string OutlineColor { get; set; } = DefaultOutlineColor;
 
-    public double OutlineThickness { get; set; } = 0.97;
+    public double OutlineThickness { get; set; } = 0.52;
 
     public double GlowStrength { get; set; }
 
-    public double FontSizeVariation { get; set; } = 0.3;
+    public double FontSizeVariation { get; set; } = 0.2;
 }
 
 public sealed class AnimationConfig
@@ -96,37 +96,42 @@ public sealed class AnimationConfig
 
     public double JitterDegrees { get; set; } = 5;
 
-    public int FadeOutMs { get; set; } = 500;
+    public int FadeOutMs { get; set; } = 600;
 
     public bool Perspective3D { get; set; } = true;
 
-    public double PerspectiveYawMax { get; set; } = 18;
+    public double PerspectiveYawMax { get; set; } = 30;
 
-    public double PerspectivePitchMax { get; set; } = 5;
+    public double PerspectivePitchMax { get; set; } = 20;
 
-    public double PerspectiveRollMax { get; set; } = 2;
+    public double PerspectiveRollMax { get; set; } = 15;
 
-    public double PerspectiveStrength { get; set; } = 0.6;
+    public double PerspectiveStrength { get; set; } = 1;
 
     public PerspectiveDirection PerspectiveDirection { get; set; } = PerspectiveDirection.Random;
 
-    public double FloatAmplitude { get; set; } = 3;
+    public double FloatAmplitude { get; set; } = 5;
 
-    public double FloatSpeed { get; set; } = 1.5;
+    public double FloatSpeed { get; set; } = 1.2;
 
-    public double ShakeAmplitude { get; set; } = 0.12;
+    public double ShakeAmplitude { get; set; }
 
     public MotionMode MotionMode { get; set; } = MotionMode.PerCharacter;
 
     public ExitEffect ExitEffect { get; set; } = ExitEffect.Scatter;
 
     /// <summary>Exit effects chosen in settings; one is picked at random per line.</summary>
-    public List<ExitEffect> ExitEffects { get; set; } = [];
+    public List<ExitEffect> ExitEffects { get; set; } =
+    [
+        ExitEffect.Scatter,
+        ExitEffect.ReversePerCharacter,
+        ExitEffect.Dust,
+    ];
 }
 
 public sealed class LayoutConfig
 {
-    public int MaxVisibleLines { get; set; } = 1;
+    public int MaxVisibleLines { get; set; } = 2;
 
     public double Margin { get; set; }
 
@@ -143,16 +148,18 @@ public sealed class LyricConfig
 {
     public bool ShowTranslation { get; set; }
 
-    public double SyncOffsetSeconds { get; set; } = 1;
+    public double SyncOffsetSeconds { get; set; } = 0.5;
 
-    public LyricSplitMode SplitMode { get; set; } = LyricSplitMode.Auto;
+    public LyricSplitMode SplitMode { get; set; } = LyricSplitMode.Character;
 }
 
 public sealed class SystemConfig
 {
-    public const string DefaultToggleHotkey = "Ctrl+Alt+L";
-    public const string DefaultPauseHotkey = "Ctrl+Alt+P";
-    public const string DefaultSettingsHotkey = "Ctrl+Alt+S";
+    // The shipped defaults leave the global hotkeys unassigned; users can set
+    // them on the 快捷键 page without fighting a pre-registered combination.
+    public const string DefaultToggleHotkey = "";
+    public const string DefaultPauseHotkey = "";
+    public const string DefaultSettingsHotkey = "";
 
     public bool HideOnFullscreen { get; set; } = true;
 

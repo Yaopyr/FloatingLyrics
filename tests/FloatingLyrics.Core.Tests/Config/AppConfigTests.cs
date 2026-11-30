@@ -10,13 +10,13 @@ public class AppConfigTests
     {
         var c = AppConfig.CreateDefault();
         Assert.Equal(28, c.Appearance.FontSize);
-        Assert.Equal(1, c.Layout.MaxVisibleLines);
+        Assert.Equal(2, c.Layout.MaxVisibleLines);
         Assert.Equal(0, c.Layout.Margin);
         Assert.Equal(0, c.Layout.Gap);
         Assert.Equal(0.3, c.Layout.MaxWidthRatio);
         Assert.True(c.System.HideOnFullscreen);
         Assert.False(c.Lyrics.ShowTranslation);
-        Assert.Equal("Ctrl+Alt+L", c.System.ToggleHotkey);
+        Assert.Equal(string.Empty, c.System.ToggleHotkey);
     }
 
     [Fact]
@@ -24,16 +24,16 @@ public class AppConfigTests
     {
         var c = AppConfig.CreateDefault();
 
-        Assert.Equal("Microsoft YaHei UI", c.Appearance.FontFamily);
-        Assert.Equal("Light", c.Appearance.FontWeight);
-        Assert.Equal(0.75, c.Appearance.Opacity);
+        Assert.Equal("Yu Gothic", c.Appearance.FontFamily);
+        Assert.Equal("Medium", c.Appearance.FontWeight);
+        Assert.Equal(1, c.Appearance.Opacity);
         Assert.Equal(ColorMode.SingleColor, c.Appearance.ColorMode);
-        Assert.Equal(PalettePreset.Cool, c.Appearance.Palette);
+        Assert.Equal(PalettePreset.Neon, c.Appearance.Palette);
         Assert.True(c.Appearance.OutlineEnabled);
-        Assert.Equal("#000000", c.Appearance.OutlineColor);
-        Assert.Equal(0.97, c.Appearance.OutlineThickness);
+        Assert.Equal("#0000FF", c.Appearance.OutlineColor);
+        Assert.Equal(0.52, c.Appearance.OutlineThickness);
         Assert.Equal(0, c.Appearance.GlowStrength);
-        Assert.Equal(0.3, c.Appearance.FontSizeVariation);
+        Assert.Equal(0.2, c.Appearance.FontSizeVariation);
 
         Assert.True(c.Animation.Elastic);
         Assert.True(c.Animation.Rotate);
@@ -42,18 +42,18 @@ public class AppConfigTests
         Assert.Equal(1.2, c.Animation.SpeedMultiplier);
         Assert.Equal(3, c.Animation.JitterPixels);
         Assert.Equal(5, c.Animation.JitterDegrees);
-        Assert.Equal(500, c.Animation.FadeOutMs);
+        Assert.Equal(600, c.Animation.FadeOutMs);
 
         Assert.True(c.Layout.AvoidOverlap);
         Assert.Empty(c.Layout.Monitors);
 
-        Assert.Equal(1, c.Lyrics.SyncOffsetSeconds);
-        Assert.Equal(LyricSplitMode.Auto, c.Lyrics.SplitMode);
+        Assert.Equal(0.5, c.Lyrics.SyncOffsetSeconds);
+        Assert.Equal(LyricSplitMode.Character, c.Lyrics.SplitMode);
 
         Assert.False(c.System.FollowAnyPlayer);
         Assert.False(c.System.AutoStart);
-        Assert.Equal("Ctrl+Alt+P", c.System.PauseHotkey);
-        Assert.Equal("Ctrl+Alt+S", c.System.SettingsHotkey);
+        Assert.Equal(string.Empty, c.System.PauseHotkey);
+        Assert.Equal(string.Empty, c.System.SettingsHotkey);
     }
 
     [Fact]
@@ -160,9 +160,9 @@ public class AppConfigTests
         c.System.SettingsHotkey = "  ";
         c.Normalize();
 
-        Assert.Equal("Microsoft YaHei UI", c.Appearance.FontFamily);
-        Assert.Equal("Light", c.Appearance.FontWeight);
-        Assert.Equal("#000000", c.Appearance.OutlineColor);
+        Assert.Equal("Yu Gothic", c.Appearance.FontFamily);
+        Assert.Equal("Medium", c.Appearance.FontWeight);
+        Assert.Equal("#0000FF", c.Appearance.OutlineColor);
         Assert.Equal("#FFFFFF", c.Appearance.SingleColor);
         Assert.Equal(string.Empty, c.System.ToggleHotkey);
         Assert.Equal(string.Empty, c.System.PauseHotkey);
@@ -239,11 +239,14 @@ public class AppConfigTests
     public void Defaults_IncludeMotionAndTaskbarFields()
     {
         var config = AppConfig.CreateDefault();
-        Assert.Equal(3, config.Animation.FloatAmplitude);
-        Assert.Equal(1.5, config.Animation.FloatSpeed);
-        Assert.Equal(0.12, config.Animation.ShakeAmplitude);
+        Assert.Equal(5, config.Animation.FloatAmplitude);
+        Assert.Equal(1.2, config.Animation.FloatSpeed);
+        Assert.Equal(0, config.Animation.ShakeAmplitude);
         Assert.Equal(MotionMode.PerCharacter, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
+        Assert.Equal(
+            new[] { ExitEffect.Scatter, ExitEffect.ReversePerCharacter, ExitEffect.Dust },
+            config.Animation.ExitEffects);
         Assert.True(config.System.ShowTaskbarWidget);
     }
 
@@ -292,14 +295,14 @@ public class AppConfigTests
         config.Normalize();
 
         Assert.Equal(1.5, config.Animation.SpeedMultiplier);
-        Assert.Equal(3, config.Animation.FloatAmplitude);
-        Assert.Equal(1.5, config.Animation.FloatSpeed);
-        Assert.Equal(0.12, config.Animation.ShakeAmplitude);
+        Assert.Equal(5, config.Animation.FloatAmplitude);
+        Assert.Equal(1.2, config.Animation.FloatSpeed);
+        Assert.Equal(0, config.Animation.ShakeAmplitude);
         Assert.Equal(MotionMode.PerCharacter, config.Animation.MotionMode);
         Assert.Equal(ExitEffect.Scatter, config.Animation.ExitEffect);
         Assert.True(config.System.ShowTaskbarWidget);
         Assert.True(config.Animation.Perspective3D);
-        Assert.Equal(18, config.Animation.PerspectiveYawMax);
+        Assert.Equal(30, config.Animation.PerspectiveYawMax);
     }
 
     [Fact]
@@ -307,10 +310,10 @@ public class AppConfigTests
     {
         var config = AppConfig.CreateDefault();
         Assert.True(config.Animation.Perspective3D);
-        Assert.Equal(18, config.Animation.PerspectiveYawMax);
-        Assert.Equal(5, config.Animation.PerspectivePitchMax);
-        Assert.Equal(2, config.Animation.PerspectiveRollMax);
-        Assert.Equal(0.6, config.Animation.PerspectiveStrength);
+        Assert.Equal(30, config.Animation.PerspectiveYawMax);
+        Assert.Equal(20, config.Animation.PerspectivePitchMax);
+        Assert.Equal(15, config.Animation.PerspectiveRollMax);
+        Assert.Equal(1, config.Animation.PerspectiveStrength);
         Assert.Equal(PerspectiveDirection.Random, config.Animation.PerspectiveDirection);
     }
 
@@ -369,7 +372,7 @@ public class AppConfigTests
         config.Normalize();
 
         Assert.True(config.Animation.Perspective3D);
-        Assert.Equal(18, config.Animation.PerspectiveYawMax);
-        Assert.Equal(0.6, config.Animation.PerspectiveStrength);
+        Assert.Equal(30, config.Animation.PerspectiveYawMax);
+        Assert.Equal(1, config.Animation.PerspectiveStrength);
     }
 }

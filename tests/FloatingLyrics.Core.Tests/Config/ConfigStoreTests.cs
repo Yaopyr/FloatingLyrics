@@ -11,7 +11,7 @@ public class ConfigStoreTests
         var loaded = store.Load();
 
         Assert.Equal(28, loaded.Appearance.FontSize);
-        Assert.Equal(1, loaded.Layout.MaxVisibleLines);
+        Assert.Equal(2, loaded.Layout.MaxVisibleLines);
         Assert.False(File.Exists(store.Path));
     }
 
@@ -58,8 +58,8 @@ public class ConfigStoreTests
 
         Assert.Contains("\"fontSize\": 28", json);
         Assert.Contains("\"colorMode\": \"singleColor\"", json);
-        Assert.Contains("\"palette\": \"cool\"", json);
-        Assert.Contains("\"splitMode\": \"auto\"", json);
+        Assert.Contains("\"palette\": \"neon\"", json);
+        Assert.Contains("\"splitMode\": \"character\"", json);
         Assert.Contains(Environment.NewLine + "  \"appearance\"", json);
     }
 
@@ -94,7 +94,7 @@ public class ConfigStoreTests
 
         Assert.Equal(160, loaded.Appearance.FontSize);
         Assert.Equal(0.2, loaded.Appearance.Opacity);
-        Assert.Equal("Microsoft YaHei UI", loaded.Appearance.FontFamily);
+        Assert.Equal("Yu Gothic", loaded.Appearance.FontFamily);
         Assert.Equal(2.0, loaded.Animation.SpeedMultiplier);
         Assert.Equal(5, loaded.Layout.MaxVisibleLines);
         Assert.Equal(-5, loaded.Lyrics.SyncOffsetSeconds);
@@ -111,9 +111,9 @@ public class ConfigStoreTests
         var loaded = store.Load();
 
         Assert.Equal(60, loaded.Appearance.FontSize);
-        Assert.Equal("Microsoft YaHei UI", loaded.Appearance.FontFamily);
-        Assert.Equal(1, loaded.Layout.MaxVisibleLines);
-        Assert.Equal("Ctrl+Alt+L", loaded.System.ToggleHotkey);
+        Assert.Equal("Yu Gothic", loaded.Appearance.FontFamily);
+        Assert.Equal(2, loaded.Layout.MaxVisibleLines);
+        Assert.Equal(string.Empty, loaded.System.ToggleHotkey);
     }
 
     [Fact]
