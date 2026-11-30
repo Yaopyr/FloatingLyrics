@@ -8,17 +8,20 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Settings.Pages;
+using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
+using MessageBox = System.Windows.MessageBox;
 
 namespace FloatingLyrics.App.Settings;
 
 /// <summary>
 /// Settings window hosted by the WPF dispatcher. The window is destroyed when
 /// the user closes it: preview stops, the idle glyph cache is cleared and the
-/// playback tab unsubscribes before the app drops its reference, so the next
-/// request builds a fresh instance. The shell is a custom borderless acrylic
-/// window with fluent-style navigation; the pages live in named content hosts
-/// and are shown by toggling visibility. Tabs write through
+/// pages unsubscribe before the app drops its reference, so the next request
+/// builds a fresh instance. The shell is a custom borderless acrylic
+/// window with fluent-style navigation; each page lives in a named content
+/// host and is created the first time it is navigated to. Pages write through
 /// <see cref="ConfigService"/>; the app host debounces
 /// <see cref="OverlayManager.RefreshStyle"/> so slider drags do not thrash the
 /// overlay.
@@ -40,7 +43,11 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly LyricEngine _engine;
     private readonly HotkeyManager _hotkeys;
     private readonly FullscreenService _fullscreen;
-    private readonly PlaybackTab _playbackTab;
+    private PlaybackPage? _playbackPage;
+    private AppearancePage? _appearancePage;
+    private AnimationPage? _animationPage;
+    private LayoutPage? _layoutPage;
+    private SystemPage? _systemPage;
     private bool _disposed;
     private bool _closed;
     private bool _cleanedUp;
@@ -66,13 +73,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
         SidebarConfigPathText.Text = AppPaths.ConfigFile;
         SidebarConfigPathText.ToolTip = AppPaths.ConfigFile;
         SidebarVersionText.Text = $"版本 {GetVersion()}";
-
-        _playbackTab = new PlaybackTab(_config, _engine, ShowSavedStatus);
-        PlaybackContentHost.Children.Add(_playbackTab);
-        AppearanceContentHost.Children.Add(new AppearanceTab(_config, ShowSavedStatus));
-        AnimationContentHost.Children.Add(new AnimationTab(_config, ShowSavedStatus));
-        LayoutContentHost.Children.Add(new LayoutTab(_config, _monitors, ShowSavedStatus));
-        SystemContentHost.Children.Add(new SystemTab(_config, _hotkeys, _overlay, _fullscreen, ShowSavedStatus));
 
         NavList.SelectedIndex = 0;
         ShowContent(0);
@@ -196,7 +196,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
         StopPreview();
         _overlay.ClearIdleGlyphCache();
 
-        // Detach the hosted tabs before the window goes away. Their Unloaded
+        // Detach the hosted pages before the window goes away. Their Unloaded
         // handlers unsubscribe from the long-lived config/monitor services, so
         // WPF can collect the whole page tree instead of keeping it alive.
         PlaybackContentHost.Children.Clear();
@@ -205,7 +205,12 @@ public sealed partial class SettingsWindow : Window, IDisposable
         LayoutContentHost.Children.Clear();
         SystemContentHost.Children.Clear();
 
-        _playbackTab.Dispose();
+        _playbackPage?.Dispose();
+        _playbackPage = null;
+        _appearancePage = null;
+        _animationPage = null;
+        _layoutPage = null;
+        _systemPage = null;
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -246,6 +251,8 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
     private void ShowContent(int index)
     {
+        EnsurePage(index);
+
         PlaybackContentHost.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         AppearanceContentHost.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
         AnimationContentHost.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -258,8 +265,104 @@ public sealed partial class SettingsWindow : Window, IDisposable
             PageDescriptionText.Text = Pages[index].Description;
         }
 
+        RestorePageButton.IsEnabled = index >= 0 && index < Pages.Length;
+
         // The hosts share one scroll viewer, so reset the offset per page.
         ContentScrollViewer.ScrollToTop();
+    }
+
+    /// <summary>
+    /// Creates the page the first time it is navigated to and keeps it alive so
+    /// switching pages does not rebuild controls or re-read fonts.
+    /// </summary>
+    private void EnsurePage(int index)
+    {
+        switch (index)
+        {
+            case 0 when _playbackPage is null:
+                _playbackPage = new PlaybackPage(_config, _engine, ShowSavedStatus);
+                PlaybackContentHost.Children.Add(_playbackPage);
+                break;
+            case 1 when _appearancePage is null:
+                _appearancePage = new AppearancePage(_config, ShowSavedStatus);
+                AppearanceContentHost.Children.Add(_appearancePage);
+                break;
+            case 2 when _animationPage is null:
+                _animationPage = new AnimationPage(_config, ShowSavedStatus);
+                AnimationContentHost.Children.Add(_animationPage);
+                break;
+            case 3 when _layoutPage is null:
+                _layoutPage = new LayoutPage(_config, _monitors, ShowSavedStatus);
+                LayoutContentHost.Children.Add(_layoutPage);
+                break;
+            case 4 when _systemPage is null:
+                _systemPage = new SystemPage(_config, _hotkeys, _overlay, _fullscreen, ShowSavedStatus);
+                SystemContentHost.Children.Add(_systemPage);
+                break;
+        }
+    }
+
+    private void OnRestorePageClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var index = NavList.SelectedIndex;
+        var section = index switch
+        {
+            0 => "歌词同步",
+            1 => "外观",
+            2 => "动效",
+            3 => "布局",
+            4 => "系统",
+            _ => null,
+        };
+        if (section is null)
+        {
+            return;
+        }
+
+        var confirmed = MessageBox.Show(
+            this,
+            $"将只恢复「{section}」设置为默认值，确定继续吗？",
+            "恢复本页默认",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (!confirmed)
+        {
+            return;
+        }
+
+        switch (index)
+        {
+            case 0:
+                _config.Update(config => config.Lyrics = new LyricConfig());
+                break;
+            case 1:
+                _config.Update(config => config.Appearance = new AppearanceConfig());
+                break;
+            case 2:
+                _config.Update(config => config.Animation = new AnimationConfig());
+                break;
+            case 3:
+                _config.Update(config => config.Layout = new LayoutConfig());
+                break;
+            case 4:
+                // Defaults have autostart off; clear the Run entry before the
+                // page reloads so it does not briefly show the stale state.
+                if (AutoStart.IsEnabled())
+                {
+                    AutoStart.SetEnabled(false);
+                }
+
+                _config.Update(config => config.System = new SystemConfig());
+                break;
+        }
+
+        StatusText.Text = $"已恢复「{section}」默认设置 · {DateTime.Now:HH:mm:ss}";
     }
 
     private void OnTitleBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -180,7 +180,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- Fixed page header: title, one-line description and the
-                         per-page reset placeholder wired up in a later task. -->
+                         per-page reset button. -->
                     <Border Grid.Row="0" Style="{StaticResource PageHeader}">
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -206,8 +206,8 @@
                                     Padding="14,0"
                                     Margin="16,0,0,0"
                                     VerticalAlignment="Center"
-                                    IsEnabled="False"
-                                    ToolTip="本页恢复默认将在后续版本提供" />
+                                    ToolTip="只将本页设置恢复为默认值"
+                                    Click="OnRestorePageClick" />
                         </Grid>
                     </Border>
 

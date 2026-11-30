@@ -1,0 +1,106 @@
+<UserControl x:Class="FloatingLyrics.App.Settings.Pages.SystemPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:FloatingLyrics.App.Settings.Controls"
+             Background="Transparent">
+    <StackPanel>
+
+        <controls:SettingCard Header="窗口与启动" Margin="0,0,0,12">
+            <StackPanel>
+                <controls:SettingRow Label="全屏应用时自动隐藏歌词"
+                                     Hint="观看视频或进入全屏游戏时自动隐藏，退出全屏后恢复。"
+                                     Margin="0,0,0,12">
+                    <controls:ToggleSwitch x:Name="HideOnFullscreenSwitch"
+                                           AccessibleName="全屏应用时自动隐藏歌词"
+                                           IsOnChanged="OnHideOnFullscreenChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="开机自动启动"
+                                     Hint="写入当前用户的启动项（HKCU Run）。仅在切换该选项时修改注册表。">
+                    <controls:ToggleSwitch x:Name="AutoStartSwitch"
+                                           AccessibleName="开机自动启动"
+                                           IsOnChanged="OnAutoStartChanged" />
+                </controls:SettingRow>
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="全局热键" Margin="0,0,0,12">
+            <StackPanel>
+                <controls:SettingRow Label="显示/隐藏歌词" Margin="0,0,0,10">
+                    <controls:HotkeyBox x:Name="ToggleHotkeyBox"
+                                        AccessibleName="显示/隐藏歌词" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="暂停/恢复歌词" Margin="0,0,0,10">
+                    <controls:HotkeyBox x:Name="PauseHotkeyBox"
+                                        AccessibleName="暂停/恢复歌词" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="打开设置" Margin="0,0,0,12">
+                    <controls:HotkeyBox x:Name="SettingsHotkeyBox"
+                                        AccessibleName="打开设置" />
+                </controls:SettingRow>
+
+                <DockPanel>
+                    <Button x:Name="SaveHotkeysButton"
+                            DockPanel.Dock="Left"
+                            Content="保存热键"
+                            Style="{DynamicResource PrimaryButton}"
+                            MinWidth="110"
+                            Click="OnSaveHotkeysClick" />
+                    <TextBlock x:Name="HotkeyStatusText"
+                               VerticalAlignment="Center"
+                               Margin="12,0,0,0"
+                               TextWrapping="Wrap"
+                               Style="{DynamicResource SettingHint}" />
+                </DockPanel>
+
+                <TextBlock Text="格式示例：Ctrl+Alt+L（修饰键 Ctrl/Alt/Shift/Win + 一个按键）。留空表示不启用该热键；与其它程序冲突时会保留原热键。"
+                           Style="{DynamicResource SettingHint}"
+                           Margin="0,10,0,0" />
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="维护" Margin="0,0,0,12">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="OpenConfigButton"
+                            Content="打开配置目录"
+                            Style="{DynamicResource GhostButton}"
+                            MinWidth="130"
+                            Click="OnOpenConfigClick" />
+                    <Button x:Name="ResetDefaultsButton"
+                            Content="恢复默认设置"
+                            Style="{DynamicResource GhostButton}"
+                            MinWidth="130"
+                            Margin="10,0,0,0"
+                            Click="OnResetDefaultsClick" />
+                </StackPanel>
+                <TextBlock Text="恢复默认会重置所有设置，操作前会再次确认。"
+                           Style="{DynamicResource SettingHint}"
+                           Margin="0,10,0,0" />
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="关于">
+            <StackPanel>
+                <TextBlock Text="FloatingLyrics 浮动歌词"
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BrushText}" />
+                <TextBlock x:Name="AboutVersionText"
+                           Foreground="{DynamicResource BrushMuted}"
+                           FontSize="12"
+                           Margin="0,4,0,0" />
+                <TextBlock Text=".NET 10 · WPF · SMTC"
+                           Foreground="{DynamicResource BrushText}"
+                           FontSize="12"
+                           Margin="0,12,0,0" />
+                <TextBlock Text="本应用仅访问 music.163.com 获取正在播放的歌曲与歌词信息，无需登录，不包含任何遥测、统计或数据上传。配置仅保存在本机（%APPDATA%\FloatingLyrics）。"
+                           Style="{DynamicResource SettingHint}"
+                           Margin="0,8,0,0" />
+            </StackPanel>
+        </controls:SettingCard>
+
+    </StackPanel>
+</UserControl>

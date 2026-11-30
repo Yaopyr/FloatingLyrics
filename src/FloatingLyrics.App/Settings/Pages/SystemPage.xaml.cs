@@ -12,17 +12,16 @@ using Color = System.Windows.Media.Color;
 using MessageBox = System.Windows.MessageBox;
 using UserControl = System.Windows.Controls.UserControl;
 
-namespace FloatingLyrics.App.Settings;
+namespace FloatingLyrics.App.Settings.Pages;
 
 /// <summary>
-/// System settings: fullscreen auto-hide, per-user autostart, the taskbar
-/// widget switch, the three global hotkeys, config directory access, a
-/// confirmed reset to defaults and an about card. Hotkey edits are validated
-/// by <see cref="HotkeyManager.TryRegister"/> before they are written to the
-/// configuration; a rejected combination restores both the manager and the
-/// text boxes.
+/// System settings: fullscreen auto-hide, per-user autostart, the three global
+/// hotkeys, config directory access, a confirmed reset to defaults and an about
+/// card. Hotkey edits are validated by <see cref="HotkeyManager.TryRegister"/>
+/// before they are written to the configuration; a rejected combination
+/// restores both the manager and the hotkey boxes.
 /// </summary>
-public partial class SystemTab : UserControl
+public partial class SystemPage : UserControl
 {
     private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(0x7B, 0xD8, 0x8F));
     private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x94));
@@ -35,7 +34,7 @@ public partial class SystemTab : UserControl
     private bool _loading = true;
     private bool _applying;
 
-    public SystemTab(
+    public SystemPage(
         ConfigService config,
         HotkeyManager hotkeys,
         OverlayManager overlay,
@@ -57,7 +56,7 @@ public partial class SystemTab : UserControl
 
     private static string GetVersion()
     {
-        var assembly = typeof(SystemTab).Assembly;
+        var assembly = typeof(SystemPage).Assembly;
         var informational = assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion;
@@ -97,11 +96,14 @@ public partial class SystemTab : UserControl
         _loading = true;
         try
         {
-            HideOnFullscreenCheck.IsChecked = system.HideOnFullscreen;
-            AutoStartCheck.IsChecked = AutoStart.IsEnabled();
-            ToggleHotkeyBox.Text = system.ToggleHotkey;
-            PauseHotkeyBox.Text = system.PauseHotkey;
-            SettingsHotkeyBox.Text = system.SettingsHotkey;
+            HideOnFullscreenSwitch.IsOn = system.HideOnFullscreen;
+            AutoStartSwitch.IsOn = AutoStart.IsEnabled();
+            ToggleHotkeyBox.Combination = system.ToggleHotkey;
+            PauseHotkeyBox.Combination = system.PauseHotkey;
+            SettingsHotkeyBox.Combination = system.SettingsHotkey;
+            ToggleHotkeyBox.HasError = false;
+            PauseHotkeyBox.HasError = false;
+            SettingsHotkeyBox.HasError = false;
         }
         finally
         {
@@ -109,14 +111,14 @@ public partial class SystemTab : UserControl
         }
     }
 
-    private void OnHideOnFullscreenChanged(object sender, RoutedEventArgs e)
+    private void OnHideOnFullscreenChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
     {
         if (_loading || _applying)
         {
             return;
         }
 
-        var hideOnFullscreen = HideOnFullscreenCheck.IsChecked == true;
+        var hideOnFullscreen = HideOnFullscreenSwitch.IsOn;
         _applying = true;
         try
         {
@@ -142,14 +144,14 @@ public partial class SystemTab : UserControl
         _onSaved();
     }
 
-    private void OnAutoStartChanged(object sender, RoutedEventArgs e)
+    private void OnAutoStartChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
     {
         if (_loading || _applying)
         {
             return;
         }
 
-        var requested = AutoStartCheck.IsChecked == true;
+        var requested = AutoStartSwitch.IsOn;
         AutoStart.SetEnabled(requested);
         var actual = AutoStart.IsEnabled();
 
@@ -168,18 +170,18 @@ public partial class SystemTab : UserControl
             _loading = true;
             try
             {
-                AutoStartCheck.IsChecked = actual;
+                AutoStartSwitch.IsOn = actual;
             }
             finally
             {
                 _loading = false;
             }
 
-            SetHotkeyStatus("开机自启设置失败，请检查系统权限", ErrorBrush);
+            SetStatus("开机自启设置失败，请检查系统权限", ErrorBrush);
             return;
         }
 
-        SetHotkeyStatus(actual ? "已开启开机自启" : "已关闭开机自启", SuccessBrush);
+        SetStatus(actual ? "已开启开机自启" : "已关闭开机自启", SuccessBrush);
         _onSaved();
     }
 
@@ -190,9 +192,9 @@ public partial class SystemTab : UserControl
             return;
         }
 
-        var toggle = ToggleHotkeyBox.Text.Trim();
-        var pause = PauseHotkeyBox.Text.Trim();
-        var settings = SettingsHotkeyBox.Text.Trim();
+        var toggle = ToggleHotkeyBox.Combination.Trim();
+        var pause = PauseHotkeyBox.Combination.Trim();
+        var settings = SettingsHotkeyBox.Combination.Trim();
 
         var result = _hotkeys.TryRegister(toggle, pause, settings);
         if (!result.AllSucceeded)
@@ -206,7 +208,8 @@ public partial class SystemTab : UserControl
             var details = string.Join(
                 "；",
                 result.Failures.Select(failure => $"{failure.Action}“{failure.Combination}”：{failure.Message}"));
-            SetHotkeyStatus($"热键未保存，已回滚：{details}", ErrorBrush);
+            MarkHotkeyErrors(result.Failures);
+            SetStatus($"热键未保存，已回滚：{details}", ErrorBrush);
             return;
         }
 
@@ -226,8 +229,27 @@ public partial class SystemTab : UserControl
         }
 
         LoadFromConfig();
-        SetHotkeyStatus("热键已保存并生效", SuccessBrush);
+        SetStatus("热键已保存并生效", SuccessBrush);
         _onSaved();
+    }
+
+    private void MarkHotkeyErrors(IReadOnlyList<HotkeyFailure> failures)
+    {
+        foreach (var failure in failures)
+        {
+            switch (failure.Action)
+            {
+                case "显示/隐藏歌词":
+                    ToggleHotkeyBox.HasError = true;
+                    break;
+                case "暂停/恢复歌词":
+                    PauseHotkeyBox.HasError = true;
+                    break;
+                case "打开设置":
+                    SettingsHotkeyBox.HasError = true;
+                    break;
+            }
+        }
     }
 
     private void OnOpenConfigClick(object sender, RoutedEventArgs e)
@@ -239,14 +261,14 @@ public partial class SystemTab : UserControl
             {
                 UseShellExecute = true,
             });
-            SetHotkeyStatus("已打开配置目录", SuccessBrush);
+            SetStatus("已打开配置目录", SuccessBrush);
         }
         catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
             or InvalidOperationException
             or System.ComponentModel.Win32Exception)
         {
-            SetHotkeyStatus($"无法打开配置目录：{ex.Message}", ErrorBrush);
+            SetStatus($"无法打开配置目录：{ex.Message}", ErrorBrush);
         }
     }
 
@@ -294,11 +316,11 @@ public partial class SystemTab : UserControl
         }
 
         LoadFromConfig();
-        SetHotkeyStatus("已恢复默认设置", SuccessBrush);
+        SetStatus("已恢复默认设置", SuccessBrush);
         _onSaved();
     }
 
-    private void SetHotkeyStatus(string text, Brush brush)
+    private void SetStatus(string text, Brush brush)
     {
         HotkeyStatusText.Text = text;
         HotkeyStatusText.Foreground = brush;

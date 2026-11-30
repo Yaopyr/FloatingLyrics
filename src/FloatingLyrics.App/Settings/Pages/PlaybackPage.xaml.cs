@@ -5,15 +5,15 @@ using FloatingLyrics.App.Engine;
 using FloatingLyrics.Core.Config;
 using UserControl = System.Windows.Controls.UserControl;
 
-namespace FloatingLyrics.App.Settings;
+namespace FloatingLyrics.App.Settings.Pages;
 
 /// <summary>
 /// Playback settings: current song diagnostics, rematch, sync offset and the
 /// experimental any-player follow switch. The current-song refresh timer only
-/// runs while the tab is loaded and visible; all state lives on the dispatcher
+/// runs while the page is loaded and visible; all state lives on the dispatcher
 /// thread.
 /// </summary>
-public partial class PlaybackTab : UserControl, IDisposable
+public partial class PlaybackPage : UserControl, IDisposable
 {
     private static readonly TimeSpan SongRefreshInterval = TimeSpan.FromSeconds(1);
 
@@ -25,8 +25,9 @@ public partial class PlaybackTab : UserControl, IDisposable
     private bool _loading = true;
     private bool _applying;
     private bool _disposed;
+    private bool _lastNoSample;
 
-    public PlaybackTab(ConfigService config, LyricEngine engine, Action onSaved)
+    public PlaybackPage(ConfigService config, LyricEngine engine, Action onSaved)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
@@ -108,15 +109,13 @@ public partial class PlaybackTab : UserControl, IDisposable
         _loading = true;
         try
         {
-            SyncOffsetSlider.Value = _config.Current.Lyrics.SyncOffsetSeconds;
-            FollowAnyPlayerCheck.IsChecked = _config.Current.System.FollowAnyPlayer;
+            SyncOffsetRow.Value = _config.Current.Lyrics.SyncOffsetSeconds;
+            FollowAnyPlayerSwitch.IsOn = _config.Current.System.FollowAnyPlayer;
         }
         finally
         {
             _loading = false;
         }
-
-        UpdateSyncOffsetLabel();
     }
 
     private void OnRematchClick(object sender, RoutedEventArgs e)
@@ -136,15 +135,14 @@ public partial class PlaybackTab : UserControl, IDisposable
         SongStatusText.Text = "正在重新匹配…";
     }
 
-    private void OnSyncOffsetChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void OnSyncOffsetChanged(object sender, double e)
     {
-        UpdateSyncOffsetLabel();
         if (_loading || _applying)
         {
             return;
         }
 
-        var offset = Math.Round(SyncOffsetSlider.Value, 1);
+        var offset = Math.Round(SyncOffsetRow.Value, 1);
         _applying = true;
         try
         {
@@ -158,14 +156,14 @@ public partial class PlaybackTab : UserControl, IDisposable
         _onSaved();
     }
 
-    private void OnFollowAnyPlayerChanged(object sender, RoutedEventArgs e)
+    private void OnFollowAnyPlayerChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
     {
         if (_loading || _applying)
         {
             return;
         }
 
-        var followAnyPlayer = FollowAnyPlayerCheck.IsChecked == true;
+        var followAnyPlayer = FollowAnyPlayerSwitch.IsOn;
         _applying = true;
         try
         {
@@ -197,7 +195,15 @@ public partial class PlaybackTab : UserControl, IDisposable
         }
 
         var sample = _engine.CurrentSample;
-        SmtcHintCard.Visibility = sample is null ? Visibility.Visible : Visibility.Collapsed;
+        var noSample = sample is null;
+        if (noSample != _lastNoSample)
+        {
+            // Only react to transitions so the user can dismiss the guidance
+            // bar while no song is playing without it reopening every second.
+            _lastNoSample = noSample;
+            SmtcInfoBar.IsOpen = noSample;
+        }
+
         if (sample is null)
         {
             TitleText.Text = "未检测到正在播放的歌曲";
@@ -223,9 +229,6 @@ public partial class PlaybackTab : UserControl, IDisposable
     }
 
     private void StopSongTimer() => _songTimer.Stop();
-
-    private void UpdateSyncOffsetLabel() =>
-        SyncOffsetValue.Text = $"{SyncOffsetSlider.Value:+0.0;-0.0;0.0} 秒";
 
     private void Dispatch(Action action)
     {

@@ -1,26 +1,30 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
-using CheckBox = System.Windows.Controls.CheckBox;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
 using UserControl = System.Windows.Controls.UserControl;
 
-namespace FloatingLyrics.App.Settings;
+namespace FloatingLyrics.App.Settings.Pages;
 
 /// <summary>
 /// Layout settings. The monitor list is rebuilt from
 /// <see cref="MonitorService"/>; an empty selection means "all monitors".
 /// </summary>
-public partial class LayoutTab : UserControl
+public partial class LayoutPage : UserControl
 {
     private readonly ConfigService _config;
     private readonly MonitorService _monitors;
     private readonly Action _onSaved;
+    private readonly List<ToggleSwitch> _monitorSwitches = [];
     private bool _loading = true;
     private bool _applying;
 
-    public LayoutTab(ConfigService config, MonitorService monitors, Action onSaved)
+    public LayoutPage(ConfigService config, MonitorService monitors, Action onSaved)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
@@ -80,33 +84,32 @@ public partial class LayoutTab : UserControl
         _loading = true;
         try
         {
-            MaxLinesSlider.Value = layout.MaxVisibleLines;
-            MarginSlider.Value = layout.Margin;
-            GapSlider.Value = layout.Gap;
-            WidthRatioSlider.Value = layout.MaxWidthRatio;
-            AvoidOverlapCheck.IsChecked = layout.AvoidOverlap;
-            ShowTaskbarWidgetCheck.IsChecked = _config.Current.System.ShowTaskbarWidget;
+            MaxLinesRow.Value = layout.MaxVisibleLines;
+            MarginRow.Value = layout.Margin;
+            GapRow.Value = layout.Gap;
+            WidthRatioRow.Value = layout.MaxWidthRatio * 100.0;
+            AvoidOverlapSwitch.IsOn = layout.AvoidOverlap;
+            ShowTaskbarWidgetSwitch.IsOn = _config.Current.System.ShowTaskbarWidget;
             RebuildMonitors();
         }
         finally
         {
             _loading = false;
         }
-
-        UpdateValueLabels();
     }
 
     private void RebuildMonitors()
     {
         MonitorPanel.Children.Clear();
+        _monitorSwitches.Clear();
+
         var monitors = _monitors.GetMonitors();
         if (monitors.Count == 0)
         {
             MonitorPanel.Children.Add(new TextBlock
             {
                 Text = "未检测到显示器",
-                Foreground = TryFindResource("BrushMuted") as System.Windows.Media.Brush
-                    ?? System.Windows.Media.Brushes.Gray,
+                Foreground = TryFindResource("BrushMuted") as Brush ?? Brushes.Gray,
                 FontSize = 12,
             });
             return;
@@ -121,17 +124,34 @@ public partial class LayoutTab : UserControl
                 label += "（主显示器）";
             }
 
-            var checkBox = new CheckBox
+            var toggle = new ToggleSwitch
             {
-                Content = label,
                 Tag = monitor.Id,
-                Margin = new Thickness(0, 0, 0, 6),
-                Style = TryFindResource("DarkCheckBox") as Style,
-                IsChecked = selected.Contains(monitor.Id, StringComparer.OrdinalIgnoreCase),
+                AccessibleName = label,
+                IsOn = selected.Contains(monitor.Id, StringComparer.OrdinalIgnoreCase),
+                VerticalAlignment = VerticalAlignment.Center,
             };
-            checkBox.Checked += OnMonitorChanged;
-            checkBox.Unchecked += OnMonitorChanged;
-            MonitorPanel.Children.Add(checkBox);
+            toggle.IsOnChanged += OnMonitorChanged;
+            _monitorSwitches.Add(toggle);
+
+            // The monitor label can be long ("\\\\.\\DISPLAY1 · 2560×1440");
+            // a SettingRow would clip it inside its fixed label column.
+            var row = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                Margin = new Thickness(0, 0, 0, 8),
+            };
+            row.Children.Add(toggle);
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = TryFindResource("BrushText") as Brush ?? Brushes.White,
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            MonitorPanel.Children.Add(row);
         }
     }
 
@@ -142,10 +162,9 @@ public partial class LayoutTab : UserControl
             return;
         }
 
-        var selectedMonitors = MonitorPanel.Children
-            .OfType<CheckBox>()
-            .Where(checkBox => checkBox.IsChecked == true && checkBox.Tag is string)
-            .Select(checkBox => (string)checkBox.Tag)
+        var selectedMonitors = _monitorSwitches
+            .Where(toggle => toggle.IsOn && toggle.Tag is string)
+            .Select(toggle => (string)toggle.Tag)
             .ToList();
 
         _applying = true;
@@ -154,13 +173,13 @@ public partial class LayoutTab : UserControl
             _config.Update(config =>
             {
                 var layout = config.Layout;
-                layout.MaxVisibleLines = (int)Math.Round(MaxLinesSlider.Value);
-                layout.Margin = MarginSlider.Value;
-                layout.Gap = GapSlider.Value;
-                layout.MaxWidthRatio = WidthRatioSlider.Value;
-                layout.AvoidOverlap = AvoidOverlapCheck.IsChecked == true;
+                layout.MaxVisibleLines = (int)Math.Round(MaxLinesRow.Value);
+                layout.Margin = MarginRow.Value;
+                layout.Gap = GapRow.Value;
+                layout.MaxWidthRatio = WidthRatioRow.Value / 100.0;
+                layout.AvoidOverlap = AvoidOverlapSwitch.IsOn;
                 layout.Monitors = selectedMonitors;
-                config.System.ShowTaskbarWidget = ShowTaskbarWidgetCheck.IsChecked == true;
+                config.System.ShowTaskbarWidget = ShowTaskbarWidgetSwitch.IsOn;
             });
         }
         finally
@@ -168,11 +187,10 @@ public partial class LayoutTab : UserControl
             _applying = false;
         }
 
-        UpdateValueLabels();
         _onSaved();
     }
 
-    private void OnSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void OnSliderChanged(object sender, double e)
     {
         if (_loading)
         {
@@ -182,7 +200,7 @@ public partial class LayoutTab : UserControl
         ApplyFromControls();
     }
 
-    private void OnControlChanged(object sender, RoutedEventArgs e)
+    private void OnToggleChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
     {
         if (_loading)
         {
@@ -192,7 +210,7 @@ public partial class LayoutTab : UserControl
         ApplyFromControls();
     }
 
-    private void OnMonitorChanged(object sender, RoutedEventArgs e)
+    private void OnMonitorChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
     {
         if (_loading)
         {
@@ -200,13 +218,5 @@ public partial class LayoutTab : UserControl
         }
 
         ApplyFromControls();
-    }
-
-    private void UpdateValueLabels()
-    {
-        MaxLinesValue.Text = $"{MaxLinesSlider.Value:0} 句";
-        MarginValue.Text = $"{MarginSlider.Value:0} px";
-        GapValue.Text = $"{GapSlider.Value:0} px";
-        WidthRatioValue.Text = $"{WidthRatioSlider.Value:P0}";
     }
 }

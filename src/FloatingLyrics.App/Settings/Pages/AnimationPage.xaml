@@ -1,0 +1,274 @@
+<UserControl x:Class="FloatingLyrics.App.Settings.Pages.AnimationPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:FloatingLyrics.App.Settings.Controls"
+             Background="Transparent">
+    <StackPanel>
+
+        <controls:SettingCard Header="入场效果" Margin="0,0,0,12">
+            <StackPanel>
+                <controls:SettingRow Label="弹性缩放"
+                                     Hint="逐字出现时回弹"
+                                     Margin="0,0,0,10">
+                    <controls:ToggleSwitch x:Name="ElasticSwitch"
+                                           AccessibleName="弹性缩放"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="旋转"
+                                     Hint="逐字出现时轻微摆动"
+                                     Margin="0,0,0,10">
+                    <controls:ToggleSwitch x:Name="RotateSwitch"
+                                           AccessibleName="旋转"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="飞入"
+                                     Hint="逐字从下方进入"
+                                     Margin="0,0,0,10">
+                    <controls:ToggleSwitch x:Name="FlyInSwitch"
+                                           AccessibleName="飞入"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="彩色光晕"
+                                     Hint="随机彩色模式下发光">
+                    <controls:ToggleSwitch x:Name="ColorGlowSwitch"
+                                           AccessibleName="彩色光晕"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="退场效果" Margin="0,0,0,12">
+            <StackPanel>
+                <WrapPanel Margin="0,0,0,4">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitFadeSwitch"
+                                               AccessibleName="淡出"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="淡出"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitScatterSwitch"
+                                               AccessibleName="散开"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="散开"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitFloatUpSwitch"
+                                               AccessibleName="上浮"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="上浮"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitShrinkSwitch"
+                                               AccessibleName="缩小"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="缩小"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitReverseSwitch"
+                                               AccessibleName="逐字反向"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="逐字反向"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitDustSwitch"
+                                               AccessibleName="尘埃"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="尘埃"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）；“淡出”的时长由“旧句淡出时长”控制。"
+                           Style="{DynamicResource SettingHint}" />
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="节奏" Margin="0,0,0,12">
+            <StackPanel>
+                <controls:SettingRow Label="动画速度倍率" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="SpeedRow"
+                                        Minimum="0.3"
+                                        Maximum="2"
+                                        Unit="×"
+                                        ValueFormat="0.00"
+                                        AccessibleName="动画速度倍率"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="位置抖动" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="JitterPixelsRow"
+                                        Minimum="0"
+                                        Maximum="8"
+                                        Unit="px"
+                                        ValueFormat="0.0"
+                                        AccessibleName="位置抖动"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="旋转抖动" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="JitterDegreesRow"
+                                        Minimum="0"
+                                        Maximum="10"
+                                        Unit="°"
+                                        ValueFormat="0.0"
+                                        AccessibleName="旋转抖动"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="旧句淡出时长">
+                    <controls:SliderRow x:Name="FadeOutRow"
+                                        Minimum="0"
+                                        Maximum="1000"
+                                        Unit="ms"
+                                        ValueFormat="0"
+                                        AccessibleName="旧句淡出时长"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:Expander Header="3D 透视" Margin="0,0,0,12">
+            <StackPanel>
+                <controls:SettingRow Label="3D 透视"
+                                     Hint="每句随机角度"
+                                     Margin="0,0,0,10">
+                    <controls:ToggleSwitch x:Name="Perspective3DSwitch"
+                                           AccessibleName="3D 透视"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="偏航角上限" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="PerspectiveYawRow"
+                                        Minimum="0"
+                                        Maximum="60"
+                                        Unit="°"
+                                        ValueFormat="0"
+                                        AccessibleName="偏航角上限"
+                                        IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="俯仰角上限" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="PerspectivePitchRow"
+                                        Minimum="0"
+                                        Maximum="40"
+                                        Unit="°"
+                                        ValueFormat="0"
+                                        AccessibleName="俯仰角上限"
+                                        IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="滚转角上限" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="PerspectiveRollRow"
+                                        Minimum="0"
+                                        Maximum="20"
+                                        Unit="°"
+                                        ValueFormat="0.#"
+                                        AccessibleName="滚转角上限"
+                                        IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="透视强度" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="PerspectiveStrengthRow"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        Unit="%"
+                                        ValueFormat="0"
+                                        AccessibleName="透视强度"
+                                        IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="透视方向" Margin="0,0,0,10">
+                    <controls:ComboBoxRow x:Name="PerspectiveDirectionRow"
+                                          AccessibleName="透视方向"
+                                          IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
+                                          SelectionChanged="OnSelectionChanged" />
+                </controls:SettingRow>
+
+                <TextBlock Text="每句在设定上限的 35%–100% 之间随机倾斜；默认值以可读性优先。拉高上限会增强透视，过高时远侧文字可能拥挤；关闭后完全平铺。"
+                           Style="{DynamicResource SettingHint}" />
+            </StackPanel>
+        </controls:Expander>
+
+        <controls:Expander Header="漂浮与抖动">
+            <StackPanel>
+                <controls:SettingRow Label="漂浮晃动"
+                                     Hint="整句：整行一起漂浮晃动；单字：每个字独立漂浮、独立抖动。"
+                                     Margin="0,0,0,10">
+                    <controls:ComboBoxRow x:Name="MotionModeRow"
+                                          AccessibleName="漂浮晃动"
+                                          SelectionChanged="OnSelectionChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="漂浮幅度" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="FloatAmplitudeRow"
+                                        Minimum="0"
+                                        Maximum="16"
+                                        Unit="px"
+                                        ValueFormat="0.0"
+                                        AccessibleName="漂浮幅度"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="漂浮速度"
+                                     Hint="歌词在纵向缓慢起伏，幅度控制距离，速度控制节奏。"
+                                     Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="FloatSpeedRow"
+                                        Minimum="0.2"
+                                        Maximum="2.5"
+                                        Unit="×"
+                                        ValueFormat="0.00"
+                                        AccessibleName="漂浮速度"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="抖动幅度"
+                                     Hint="叠加随机的微小位移，营造 2.5D 空间中的浮动感。">
+                    <controls:SliderRow x:Name="ShakeAmplitudeRow"
+                                        Minimum="0"
+                                        Maximum="8"
+                                        Unit="px"
+                                        ValueFormat="0.0"
+                                        AccessibleName="抖动幅度"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+            </StackPanel>
+        </controls:Expander>
+
+    </StackPanel>
+</UserControl>

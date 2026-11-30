@@ -1,0 +1,86 @@
+<UserControl x:Class="FloatingLyrics.App.Settings.Pages.PlaybackPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:FloatingLyrics.App.Settings.Controls"
+             Background="Transparent">
+    <StackPanel>
+
+        <controls:SettingCard Header="当前歌曲" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="TitleText"
+                           Text="未检测到正在播放的歌曲"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BrushText}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ArtistText"
+                           Foreground="{DynamicResource BrushMuted}"
+                           FontSize="12"
+                           Margin="0,4,0,0"
+                           TextTrimming="CharacterEllipsis" />
+                <Button x:Name="RematchButton"
+                        Content="重新匹配当前歌曲"
+                        Style="{DynamicResource PrimaryButton}"
+                        HorizontalAlignment="Left"
+                        MinWidth="150"
+                        Margin="0,14,0,0"
+                        Click="OnRematchClick" />
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="歌词匹配" Margin="0,0,0,12">
+            <StackPanel>
+                <controls:SettingRow Label="匹配状态">
+                    <TextBlock x:Name="SongStatusText"
+                               Text="等待网易云音乐播放"
+                               FontSize="12"
+                               Foreground="{DynamicResource BrushText}"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                </controls:SettingRow>
+
+                <controls:InfoBar x:Name="SmtcInfoBar"
+                                  Margin="0,12,0,0"
+                                  Severity="Warning"
+                                  IsOpen="False"
+                                  Title="没有检测到网易云？"
+                                  Message="FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取网易云播放状态。若网易云正在播放但这里一直等待：请使用网易云桌面版，打开网易云「设置 → 系统 → 开启 SMTC」，然后完全退出并重启网易云；Windows 11 按 Win+A、Windows 10 查看音量浮层，确认能看到网易云播放卡片。系统需 Windows 10 19041 或更高。" />
+            </StackPanel>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="播放器来源" Margin="0,0,0,12">
+            <controls:SettingRow Label="来源 ID">
+                <TextBlock x:Name="SourceIdText"
+                           Text="—"
+                           FontSize="12"
+                           Foreground="{DynamicResource BrushText}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+            </controls:SettingRow>
+        </controls:SettingCard>
+
+        <controls:SettingCard Header="同步偏移">
+            <StackPanel>
+                <controls:SettingRow Label="同步偏移"
+                                     Hint="偏移为正值时歌词提前显示，负值时延后显示。">
+                    <controls:SliderRow x:Name="SyncOffsetRow"
+                                        Minimum="-5"
+                                        Maximum="5"
+                                        Unit="秒"
+                                        ValueFormat="+0.0;-0.0;0.0"
+                                        AccessibleName="同步偏移"
+                                        ValueChanged="OnSyncOffsetChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="跟随任意播放器"
+                                     Hint="开启后会尝试匹配任何正在播放的媒体，可能误匹配非网易云音乐的内容。"
+                                     Margin="0,12,0,0">
+                    <controls:ToggleSwitch x:Name="FollowAnyPlayerSwitch"
+                                           AccessibleName="跟随任意播放器"
+                                           IsOnChanged="OnFollowAnyPlayerChanged" />
+                </controls:SettingRow>
+            </StackPanel>
+        </controls:SettingCard>
+
+    </StackPanel>
+</UserControl>
