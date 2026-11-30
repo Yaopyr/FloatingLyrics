@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.Core.Config;
 using ComboBox = System.Windows.Controls.ComboBox;
+using CheckBox = System.Windows.Controls.CheckBox;
 using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings;
@@ -25,16 +26,6 @@ public partial class AnimationTab : UserControl
     [
         ("整句", MotionMode.WholeLine),
         ("单字", MotionMode.PerCharacter),
-    ];
-
-    private static readonly (string Label, ExitEffect Value)[] ExitEffectOptions =
-    [
-        ("淡出", ExitEffect.Fade),
-        ("散开", ExitEffect.Scatter),
-        ("上浮", ExitEffect.FloatUp),
-        ("缩小", ExitEffect.Shrink),
-        ("逐字反向", ExitEffect.ReversePerCharacter),
-        ("尘埃", ExitEffect.Dust),
     ];
 
     private readonly ConfigService _config;
@@ -100,7 +91,7 @@ public partial class AnimationTab : UserControl
             ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
             SelectByTag(PerspectiveDirectionCombo, animation.PerspectiveDirection);
             SelectByTag(MotionModeCombo, animation.MotionMode);
-            SelectByTag(ExitEffectCombo, animation.ExitEffect);
+            LoadExitEffects(animation);
         }
         finally
         {
@@ -114,6 +105,17 @@ public partial class AnimationTab : UserControl
     {
         if (_loading || _applying)
         {
+            return;
+        }
+
+        var exitEffects = ExitOptionChecks()
+            .Where(option => option.Check.IsChecked == true)
+            .Select(option => option.Effect)
+            .ToList();
+        if (exitEffects.Count == 0)
+        {
+            // Keep at least one exit effect selected.
+            LoadExitEffects(_config.Current.Animation);
             return;
         }
 
@@ -141,7 +143,8 @@ public partial class AnimationTab : UserControl
                 animation.ShakeAmplitude = ShakeAmplitudeSlider.Value;
                 animation.PerspectiveDirection = SelectedDirection();
                 animation.MotionMode = SelectedMotionMode();
-                animation.ExitEffect = SelectedExitEffect();
+                animation.ExitEffects = [.. exitEffects];
+                animation.ExitEffect = exitEffects[0];
             });
         }
         finally
@@ -194,11 +197,6 @@ public partial class AnimationTab : UserControl
         {
             MotionModeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
         }
-
-        foreach (var (label, value) in ExitEffectOptions)
-        {
-            ExitEffectCombo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
-        }
     }
 
     private static void SelectByTag(ComboBox combo, object value)
@@ -223,9 +221,35 @@ public partial class AnimationTab : UserControl
         (MotionMode)((MotionModeCombo.SelectedItem as ComboBoxItem)?.Tag
             ?? MotionMode.WholeLine);
 
-    private ExitEffect SelectedExitEffect() =>
-        (ExitEffect)((ExitEffectCombo.SelectedItem as ComboBoxItem)?.Tag
-            ?? ExitEffect.Scatter);
+    private IEnumerable<(CheckBox Check, ExitEffect Effect)> ExitOptionChecks()
+    {
+        yield return (ExitFadeCheck, ExitEffect.Fade);
+        yield return (ExitScatterCheck, ExitEffect.Scatter);
+        yield return (ExitFloatUpCheck, ExitEffect.FloatUp);
+        yield return (ExitShrinkCheck, ExitEffect.Shrink);
+        yield return (ExitReverseCheck, ExitEffect.ReversePerCharacter);
+        yield return (ExitDustCheck, ExitEffect.Dust);
+    }
+
+    private void LoadExitEffects(AnimationConfig animation)
+    {
+        var effects = animation.ExitEffects is { Count: > 0 }
+            ? animation.ExitEffects
+            : [animation.ExitEffect];
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            foreach (var (check, effect) in ExitOptionChecks())
+            {
+                check.IsChecked = effects.Contains(effect);
+            }
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+    }
 
     private void UpdateValueLabels()
     {

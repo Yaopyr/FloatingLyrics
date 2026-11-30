@@ -74,6 +74,32 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void Normalize_SeedsExitEffectsFromLegacySingleEffect()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.ExitEffects = [];
+        c.Animation.ExitEffect = ExitEffect.Dust;
+
+        c.Normalize();
+
+        Assert.Equal(new[] { ExitEffect.Dust }, c.Animation.ExitEffects);
+        Assert.Equal(ExitEffect.Dust, c.Animation.ExitEffect);
+    }
+
+    [Fact]
+    public void Normalize_DeduplicatesExitEffectsAndKeepsTheFirstAsLegacyValue()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.ExitEffects = [ExitEffect.Fade, ExitEffect.Dust, ExitEffect.Fade];
+        c.Animation.ExitEffect = ExitEffect.Scatter;
+
+        c.Normalize();
+
+        Assert.Equal(new[] { ExitEffect.Fade, ExitEffect.Dust }, c.Animation.ExitEffects);
+        Assert.Equal(ExitEffect.Fade, c.Animation.ExitEffect);
+    }
+
+    [Fact]
     public void Normalize_ClampsLowerBoundsAndUnboundedRanges()
     {
         var c = AppConfig.CreateDefault();

@@ -799,7 +799,11 @@ public sealed class OverlayManager : IDisposable
     /// </summary>
     private void PrepareDust(LyricLineVisual visual)
     {
-        if (_config.Current.Animation.ExitEffect == ExitEffect.Dust)
+        var animation = _config.Current.Animation;
+        var dustSelected = animation.ExitEffects is { Count: > 0 }
+            ? animation.ExitEffects.Contains(ExitEffect.Dust)
+            : animation.ExitEffect == ExitEffect.Dust;
+        if (dustSelected)
         {
             visual.PrepareDustExit();
         }
@@ -821,10 +825,20 @@ public sealed class OverlayManager : IDisposable
         window.Visibility = Visibility.Visible;
     }
 
+    /// <summary>Picks one of the selected exit effects at random per line.</summary>
+    private ExitEffect NextExitEffect()
+    {
+        var animation = _config.Current.Animation;
+        var effects = animation.ExitEffects;
+        return effects is { Count: > 0 }
+            ? effects[_random.Next(effects.Count)]
+            : animation.ExitEffect;
+    }
+
     private void BeginFade(
         LyricLineWindow window, PixelRect anchor, LyricLineVisual? visual, bool animate)
     {
-        var effect = _config.Current.Animation.ExitEffect;
+        var effect = NextExitEffect();
         var fadeMs = _config.Current.Animation.FadeOutMs;
         if (!animate || fadeMs <= 0)
         {

@@ -119,6 +119,9 @@ public sealed class AnimationConfig
     public MotionMode MotionMode { get; set; } = MotionMode.PerCharacter;
 
     public ExitEffect ExitEffect { get; set; } = ExitEffect.Scatter;
+
+    /// <summary>Exit effects chosen in settings; one is picked at random per line.</summary>
+    public List<ExitEffect> ExitEffects { get; set; } = [];
 }
 
 public sealed class LayoutConfig
@@ -219,6 +222,7 @@ public sealed class AppConfig
             ShakeAmplitude = Animation.ShakeAmplitude,
             MotionMode = Animation.MotionMode,
             ExitEffect = Animation.ExitEffect,
+            ExitEffects = [.. Animation.ExitEffects],
         },
         Layout = new LayoutConfig
         {
@@ -300,10 +304,22 @@ public sealed class AppConfig
             animation.MotionMode = MotionMode.WholeLine;
         }
 
-        if (!Enum.IsDefined(animation.ExitEffect))
+        // Older configs only store a single exit effect; seed the multi-select
+        // list from it and keep the legacy field pointing at the first choice.
+        animation.ExitEffects ??= [];
+        var exitEffects = animation.ExitEffects
+            .Where(effect => Enum.IsDefined(effect))
+            .Distinct()
+            .ToList();
+        if (exitEffects.Count == 0)
         {
-            animation.ExitEffect = ExitEffect.Scatter;
+            exitEffects.Add(Enum.IsDefined(animation.ExitEffect)
+                ? animation.ExitEffect
+                : ExitEffect.Scatter);
         }
+
+        animation.ExitEffects = exitEffects;
+        animation.ExitEffect = exitEffects[0];
 
         var layout = Layout;
         layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);
