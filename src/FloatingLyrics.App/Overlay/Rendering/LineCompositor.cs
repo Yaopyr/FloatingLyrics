@@ -1,0 +1,532 @@
+using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using Point = System.Windows.Point;
+using Size = System.Windows.Size;
+
+namespace FloatingLyrics.App.Overlay.Rendering;
+
+/// <summary>
+/// Software compositor for one lyric line: turns a <see cref="LineSample"/> and
+/// its <see cref="LineLayoutPlan"/> into a top-down premultiplied BGRA32 buffer
+/// that a layered window can upload directly. The algorithm is a port of the
+/// measured RenderProbe compositor: project every bitmap quad through the same
+/// plane matrix, inverse-map each destination pixel with bilinear sampling and
+/// blend premultiplied source-over. Bitmaps must be Pbgra32, which is what
+/// <see cref="GlyphBitmapCache"/> bakes.
+/// </summary>
+public sealed class LineCompositor
+{
+    // Two subdivisions of the same line-space quad are considered parallel when
+    // their endpoints land this close; device pixels are far coarser.
+    private const double ParallelTolerance = 1e-6;
+
+    // A line surface normally owns one compositor, so this cache only covers
+    // the line's glyphs and its translation. The cap guards a compositor that
+    // is reused across many lines without letting stale pixel copies pile up.
+    private const int BitmapCacheCapacity = 512;
+
+    private readonly int _width;
+    private readonly int _height;
+    private readonly int _stride;
+    private readonly byte[] _pixels;
+
+    // Frozen bitmaps never change, so their pixel copy is fetched once and
+    // reused every frame; reference equality keeps distinct bitmaps separate.
+    private readonly Dictionary<BitmapSource, CachedBitmap> _bitmaps =
+        new(ReferenceEqualityComparer.Instance);
+
+    public LineCompositor(int pixelWidth, int pixelHeight)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixelWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixelHeight, 1);
+
+        _width = pixelWidth;
+        _height = pixelHeight;
+        _stride = pixelWidth * 4;
+        _pixels = new byte[_stride * pixelHeight];
+    }
+
+    /// <summary>
+    /// Top-down premultiplied BGRA32 pixels, length <c>pixelWidth * pixelHeight * 4</c>.
+    /// </summary>
+    public byte[] Pixels => _pixels;
+
+    /// <summary>
+    /// Resets the whole buffer to transparent black. <see cref="Render"/> already
+    /// clears the buffer before painting, so the surface only needs this to drop
+    /// the previous frame without rendering a new one.
+    /// </summary>
+    public void Clear() => _pixels.AsSpan().Clear();
+
+    /// <summary>
+    /// Multiplies the finished premultiplied buffer by one uniform opacity, so
+    /// the style and exit fades behave like the old window-level opacity instead
+    /// of compounding where glyph boxes overlap.
+    /// </summary>
+    private void ApplyLayerOpacity(double opacity)
+    {
+        var pixels = _pixels;
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = ToByte(pixels[i] * opacity);
+        }
+    }
+
+    /// <summary>
+    /// Composites one frame. Every call repaints the whole buffer, so nothing
+    /// from the previous frame can leak through when a line shrinks or a glyph
+    /// disappears.
+    /// </summary>
+    /// <param name="plan">Immutable layout of the line.</param>
+    /// <param name="sample">Per-frame glyph and line transforms.</param>
+    /// <param name="dpiScale">Window DIP to device pixel scale.</param>
+    /// <param name="surfaceOpacity">
+    /// Configured style opacity; applied once over the finished buffer together
+    /// with <see cref="LineSample.Opacity"/>, like the old window opacity.
+    /// </param>
+    public unsafe void Render(
+        LineLayoutPlan plan,
+        LineSample sample,
+        double dpiScale,
+        double surfaceOpacity)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(sample);
+
+        Clear();
+
+        // The style opacity and the line exit fade belong to the whole layer,
+        // exactly like the old window-level opacity: they are applied once over
+        // the finished buffer so overlapping glyphs never compound the fade.
+        var layerOpacity = Math.Clamp(surfaceOpacity * sample.Opacity, 0, 1);
+        if (!(dpiScale > 0) || !(layerOpacity > 0))
+        {
+            return;
+        }
+
+        var planeSize = new Size(plan.PlaneWidth, plan.PlaneHeight);
+        fixed (byte* target = _pixels)
+        {
+            var count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
+            for (var i = 0; i < count; i++)
+            {
+                var frame = sample.Glyphs[i];
+                if (!frame.Visible || !(frame.Opacity > 0))
+                {
+                    continue;
+                }
+
+                var glyph = plan.Glyphs[i];
+                var bounds = new Rect(
+                    glyph.Left,
+                    glyph.Top,
+                    glyph.Bitmap.Width,
+                    glyph.Bitmap.Height);
+                RenderBitmap(
+                    target,
+                    glyph.Bitmap,
+                    bounds,
+                    frame,
+                    planeSize,
+                    plan.PlaneToWindow,
+                    sample,
+                    dpiScale);
+            }
+
+            // The translation shares the line transform but has its own fade, so
+            // it is drawn as one extra quad with a synthetic frame.
+            if (plan.Translation is { } translation && sample.TranslationOpacity > 0)
+            {
+                var bounds = new Rect(
+                    plan.TranslationLeft,
+                    plan.TranslationTop,
+                    translation.Width,
+                    translation.Height);
+                var frame = new GlyphFrame(1, 0, 0, 0, sample.TranslationOpacity, true);
+                RenderBitmap(
+                    target,
+                    translation,
+                    bounds,
+                    frame,
+                    planeSize,
+                    plan.PlaneToWindow,
+                    sample,
+                    dpiScale);
+            }
+        }
+
+        if (layerOpacity < 1)
+        {
+            ApplyLayerOpacity(layerOpacity);
+        }
+    }
+
+    private unsafe void RenderBitmap(
+        byte* target,
+        BitmapSource bitmap,
+        Rect bounds,
+        GlyphFrame frame,
+        Size planeSize,
+        Matrix3D planeToWindow,
+        LineSample line,
+        double dpiScale)
+    {
+        var quad = GlyphQuad.Project(planeToWindow, bounds, frame, planeSize, line, dpiScale);
+        var opacity = Math.Clamp(quad.Opacity, 0, 1);
+        if (!(opacity > 0))
+        {
+            return;
+        }
+
+        Draw(target, GetBitmap(bitmap), quad.Corners, opacity);
+    }
+
+    private unsafe void Draw(byte* target, CachedBitmap source, Point[] corners, double opacity)
+    {
+        var minX = Math.Min(Math.Min(corners[0].X, corners[1].X), Math.Min(corners[2].X, corners[3].X));
+        var maxX = Math.Max(Math.Max(corners[0].X, corners[1].X), Math.Max(corners[2].X, corners[3].X));
+        var minY = Math.Min(Math.Min(corners[0].Y, corners[1].Y), Math.Min(corners[2].Y, corners[3].Y));
+        var maxY = Math.Max(Math.Max(corners[0].Y, corners[1].Y), Math.Max(corners[2].Y, corners[3].Y));
+
+        if (!(maxX > 0) || !(maxY > 0) || !(minX < _width) || !(minY < _height))
+        {
+            return;
+        }
+
+        var x0 = (int)Math.Floor(Math.Max(0.0, minX));
+        var y0 = (int)Math.Floor(Math.Max(0.0, minY));
+        var x1 = (int)Math.Ceiling(Math.Min(_width - 1.0, maxX));
+        var y1 = (int)Math.Ceiling(Math.Min(_height - 1.0, maxY));
+        if (x1 < x0 || y1 < y0)
+        {
+            return;
+        }
+
+        // Only a quad that lands exactly on device pixels at 1:1 needs no
+        // resampling. Any other scale (1.25x/1.5x DPI included) goes through the
+        // bilinear path, matching the old WPF sampling instead of replicating
+        // texels and hardening glyph edges.
+        if (TryGetPixelAligned(corners, source, out var left, out var top))
+        {
+            Blit(target, source, left, top, opacity);
+            return;
+        }
+
+        Sample(target, source, corners, x0, x1, y0, y1, opacity);
+    }
+
+    private unsafe void Blit(
+        byte* target,
+        CachedBitmap source,
+        int left,
+        int top,
+        double opacity)
+    {
+        var x0 = Math.Max(0, left);
+        var y0 = Math.Max(0, top);
+        var x1 = Math.Min(_width, left + source.Width);
+        var y1 = Math.Min(_height, top + source.Height);
+        if (x1 <= x0 || y1 <= y0)
+        {
+            return;
+        }
+
+        fixed (byte* pixels = source.Pixels)
+        {
+            for (var y = y0; y < y1; y++)
+            {
+                var sourceRow = (y - top) * source.Width * 4;
+                var destinationRow = y * _stride;
+                for (var x = x0; x < x1; x++)
+                {
+                    var index = sourceRow + (x - left) * 4;
+                    Blend(
+                        target + destinationRow + x * 4,
+                        pixels[index],
+                        pixels[index + 1],
+                        pixels[index + 2],
+                        pixels[index + 3],
+                        opacity);
+                }
+            }
+        }
+    }
+
+    private unsafe void Sample(
+        byte* target,
+        CachedBitmap source,
+        Point[] corners,
+        int x0,
+        int x1,
+        int y0,
+        int y1,
+        double opacity)
+    {
+        if (!TryCreateInverse(corners, out var inverse))
+        {
+            return;
+        }
+
+        var sourceWidth = source.Width;
+        var sourceHeight = source.Height;
+        fixed (byte* pixels = source.Pixels)
+        {
+            for (var y = y0; y <= y1; y++)
+            {
+                var fy = y + 0.5;
+                var row = y * _stride;
+                for (var x = x0; x <= x1; x++)
+                {
+                    var fx = x + 0.5;
+                    var denominator = inverse.G * fx + inverse.H * fy + inverse.K;
+                    if (Math.Abs(denominator) < 1e-12)
+                    {
+                        continue;
+                    }
+
+                    var inverseDenominator = 1.0 / denominator;
+                    var s = (inverse.A * fx + inverse.B * fy + inverse.C) * inverseDenominator;
+                    var t = (inverse.D * fx + inverse.E * fy + inverse.F) * inverseDenominator;
+                    if (s < 0 || s > 1 || t < 0 || t > 1)
+                    {
+                        continue;
+                    }
+
+                    var u = s * sourceWidth;
+                    var v = t * sourceHeight;
+
+                    // Bilinear sample in premultiplied space. Texel centres sit
+                    // at half-pixel offsets, so shift back before splitting.
+                    var sampleX = u - 0.5;
+                    var sampleY = v - 0.5;
+                    var ix = (int)Math.Floor(sampleX);
+                    var iy = (int)Math.Floor(sampleY);
+                    var tx = sampleX - ix;
+                    var ty = sampleY - iy;
+                    var ix0 = ix < 0 ? 0 : (ix >= sourceWidth ? sourceWidth - 1 : ix);
+                    var ix1 = ix + 1 < 0 ? 0 : (ix + 1 >= sourceWidth ? sourceWidth - 1 : ix + 1);
+                    var iy0 = iy < 0 ? 0 : (iy >= sourceHeight ? sourceHeight - 1 : iy);
+                    var iy1 = iy + 1 < 0 ? 0 : (iy + 1 >= sourceHeight ? sourceHeight - 1 : iy + 1);
+
+                    var i00 = (iy0 * sourceWidth + ix0) * 4;
+                    var i10 = (iy0 * sourceWidth + ix1) * 4;
+                    var i01 = (iy1 * sourceWidth + ix0) * 4;
+                    var i11 = (iy1 * sourceWidth + ix1) * 4;
+                    var w00 = (1 - tx) * (1 - ty);
+                    var w10 = tx * (1 - ty);
+                    var w01 = (1 - tx) * ty;
+                    var w11 = tx * ty;
+
+                    var alpha = pixels[i00 + 3] * w00 + pixels[i10 + 3] * w10
+                        + pixels[i01 + 3] * w01 + pixels[i11 + 3] * w11;
+                    if (alpha <= 0.5)
+                    {
+                        continue;
+                    }
+
+                    var blue = pixels[i00] * w00 + pixels[i10] * w10
+                        + pixels[i01] * w01 + pixels[i11] * w11;
+                    var green = pixels[i00 + 1] * w00 + pixels[i10 + 1] * w10
+                        + pixels[i01 + 1] * w01 + pixels[i11 + 1] * w11;
+                    var red = pixels[i00 + 2] * w00 + pixels[i10 + 2] * w10
+                        + pixels[i01 + 2] * w01 + pixels[i11 + 2] * w11;
+
+                    Blend(target + row + x * 4, blue, green, red, alpha, opacity);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Premultiplied source-over: the source colours and alpha are scaled by the
+    /// frame opacity, then the destination is attenuated by the remaining alpha.
+    /// </summary>
+    private static unsafe void Blend(
+        byte* destination,
+        double blue,
+        double green,
+        double red,
+        double alpha,
+        double opacity)
+    {
+        var scaledAlpha = alpha * opacity;
+        if (scaledAlpha < 0.5)
+        {
+            return;
+        }
+
+        var alphaByte = (int)(scaledAlpha + 0.5);
+        if (alphaByte > 255)
+        {
+            alphaByte = 255;
+        }
+
+        var inverse = 255 - alphaByte;
+        destination[0] = ToByte(blue * opacity + destination[0] * inverse / 255.0);
+        destination[1] = ToByte(green * opacity + destination[1] * inverse / 255.0);
+        destination[2] = ToByte(red * opacity + destination[2] * inverse / 255.0);
+        destination[3] = ToByte(scaledAlpha + destination[3] * inverse / 255.0);
+    }
+
+    private static byte ToByte(double value) => (byte)Math.Min(255.0, value + 0.5);
+
+    private static bool TryGetPixelAligned(
+        Point[] corners,
+        CachedBitmap source,
+        out int left,
+        out int top)
+    {
+        left = 0;
+        top = 0;
+
+        if (Math.Abs(corners[0].Y - corners[1].Y) > ParallelTolerance
+            || Math.Abs(corners[3].Y - corners[2].Y) > ParallelTolerance
+            || Math.Abs(corners[0].X - corners[3].X) > ParallelTolerance
+            || Math.Abs(corners[1].X - corners[2].X) > ParallelTolerance)
+        {
+            return false;
+        }
+
+        var width = corners[1].X - corners[0].X;
+        var height = corners[2].Y - corners[0].Y;
+        if (!(width > 0) || !(height > 0))
+        {
+            return false;
+        }
+
+        if (Math.Abs(width / source.Width - 1) > ParallelTolerance
+            || Math.Abs(height / source.Height - 1) > ParallelTolerance)
+        {
+            return false;
+        }
+
+        var roundedLeft = Math.Round(corners[0].X);
+        var roundedTop = Math.Round(corners[0].Y);
+        if (Math.Abs(corners[0].X - roundedLeft) > ParallelTolerance
+            || Math.Abs(corners[0].Y - roundedTop) > ParallelTolerance)
+        {
+            return false;
+        }
+
+        left = (int)roundedLeft;
+        top = (int)roundedTop;
+        return true;
+    }
+
+    /// <summary>
+    /// Builds the inverse of the homography that maps the unit square to the
+    /// destination quad, so a destination pixel can look up its source position.
+    /// </summary>
+    private static bool TryCreateInverse(Point[] corners, out Homography inverse)
+    {
+        var p0 = corners[0];
+        var p1 = corners[1];
+        var p2 = corners[2];
+        var p3 = corners[3];
+
+        var dx1 = p1.X - p2.X;
+        var dx2 = p3.X - p2.X;
+        var dy1 = p1.Y - p2.Y;
+        var dy2 = p3.Y - p2.Y;
+        var skewX = p0.X - p1.X + p2.X - p3.X;
+        var skewY = p0.Y - p1.Y + p2.Y - p3.Y;
+
+        double a;
+        double b;
+        double c;
+        double d;
+        double e;
+        double f;
+        double g;
+        double h;
+
+        if (Math.Abs(skewX) < 1e-12 && Math.Abs(skewY) < 1e-12)
+        {
+            // Affine quad: the third row stays (0, 0, 1).
+            a = p1.X - p0.X;
+            b = p3.X - p0.X;
+            c = p0.X;
+            d = p1.Y - p0.Y;
+            e = p3.Y - p0.Y;
+            f = p0.Y;
+            g = 0;
+            h = 0;
+        }
+        else
+        {
+            var skewDet = dx1 * dy2 - dx2 * dy1;
+            if (Math.Abs(skewDet) < 1e-12)
+            {
+                inverse = default;
+                return false;
+            }
+
+            g = (skewX * dy2 - dx2 * skewY) / skewDet;
+            h = (dx1 * skewY - skewX * dy1) / skewDet;
+            a = p1.X - p0.X + g * p1.X;
+            b = p3.X - p0.X + h * p3.X;
+            c = p0.X;
+            d = p1.Y - p0.Y + g * p1.Y;
+            e = p3.Y - p0.Y + h * p3.Y;
+            f = p0.Y;
+        }
+
+        // Inverse of the 3x3 matrix [[a, b, c], [d, e, f], [g, h, 1]].
+        var determinant = a * (e - f * h) - b * (d - f * g) + c * (d * h - e * g);
+        if (Math.Abs(determinant) < 1e-12)
+        {
+            inverse = default;
+            return false;
+        }
+
+        var inv = 1.0 / determinant;
+        inverse = new Homography(
+            (e - f * h) * inv,
+            (c * h - b) * inv,
+            (b * f - c * e) * inv,
+            (f * g - d) * inv,
+            (a - c * g) * inv,
+            (c * d - a * f) * inv,
+            (d * h - e * g) * inv,
+            (b * g - a * h) * inv,
+            (a * e - b * d) * inv);
+        return true;
+    }
+
+    private CachedBitmap GetBitmap(BitmapSource bitmap)
+    {
+        if (_bitmaps.TryGetValue(bitmap, out var cached))
+        {
+            return cached;
+        }
+
+        var width = bitmap.PixelWidth;
+        var height = bitmap.PixelHeight;
+        var stride = width * 4;
+        var pixels = new byte[stride * height];
+        bitmap.CopyPixels(pixels, stride, 0);
+
+        if (_bitmaps.Count >= BitmapCacheCapacity)
+        {
+            _bitmaps.Clear();
+        }
+
+        cached = new CachedBitmap(pixels, width, height);
+        _bitmaps[bitmap] = cached;
+        return cached;
+    }
+
+    private readonly record struct Homography(
+        double A,
+        double B,
+        double C,
+        double D,
+        double E,
+        double F,
+        double G,
+        double H,
+        double K);
+
+    private sealed record CachedBitmap(byte[] Pixels, int Width, int Height);
+}
