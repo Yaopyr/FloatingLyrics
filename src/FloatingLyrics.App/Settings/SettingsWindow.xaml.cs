@@ -9,7 +9,6 @@ using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Pages;
-using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using MessageBox = System.Windows.MessageBox;
 
@@ -339,16 +338,16 @@ public sealed partial class SettingsWindow : Window, IDisposable
         switch (index)
         {
             case 0:
-                _config.Update(config => config.Lyrics = new LyricConfig());
+                _config.Update(SettingsResetScopes.ResetPlayback);
                 break;
             case 1:
-                _config.Update(config => config.Appearance = new AppearanceConfig());
+                _config.Update(SettingsResetScopes.ResetAppearance);
                 break;
             case 2:
-                _config.Update(config => config.Animation = new AnimationConfig());
+                _config.Update(SettingsResetScopes.ResetAnimation);
                 break;
             case 3:
-                _config.Update(config => config.Layout = new LayoutConfig());
+                _config.Update(SettingsResetScopes.ResetLayout);
                 break;
             case 4:
                 // Defaults have autostart off; clear the Run entry before the
@@ -358,7 +357,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
                     AutoStart.SetEnabled(false);
                 }
 
-                _config.Update(config => config.System = new SystemConfig());
+                _config.Update(SettingsResetScopes.ResetSystem);
                 break;
         }
 
