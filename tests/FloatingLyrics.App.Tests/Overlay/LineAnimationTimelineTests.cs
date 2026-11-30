@@ -188,6 +188,25 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
+    public void FadeExit_FreezesAmbientMotion()
+    {
+        var animation = CreateAnimation(floatAmplitude: 10);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 42);
+
+        var before = timeline.Sample(Zero, 0.03);
+        timeline.BeginExit(ExitEffect.Fade, 200, Zero);
+        var first = timeline.Sample(TimeSpan.FromMilliseconds(100), 0.03);
+        var later = timeline.Sample(TimeSpan.FromMilliseconds(200), 0.03);
+
+        Assert.Equal(before.LineOffsetX, first.LineOffsetX, 12);
+        Assert.Equal(before.LineOffsetY, first.LineOffsetY, 12);
+        Assert.Equal(before.LineRotation, first.LineRotation, 12);
+        Assert.Equal(first.LineOffsetX, later.LineOffsetX, 12);
+        Assert.Equal(first.LineOffsetY, later.LineOffsetY, 12);
+        Assert.Equal(first.LineRotation, later.LineRotation, 12);
+    }
+
+    [StaFact]
     public void FloatUpExit_MovesTheLineUpByTheScaledDistance()
     {
         var plan = CreatePlan(2, textureScale: 2);
@@ -246,6 +265,51 @@ public class LineAnimationTimelineTests
 
         // Stagger can delay the last glyph by at most 80 ms plus the 40 ms tail.
         Assert.True(timeline.ExitCompleted(TimeSpan.FromMilliseconds(durationMs + 120)));
+    }
+
+    [StaFact]
+    public void ReverseExit_FadesGlyphsInReverseOrder()
+    {
+        var plan = CreatePlan(3, textureScale: 2);
+        var timeline = CreateTimeline(plan);
+
+        timeline.BeginExit(ExitEffect.ReversePerCharacter, 300, Zero);
+        var end = timeline.Sample(TimeSpan.FromSeconds(1), 0);
+
+        Assert.True(timeline.ExitCompleted(TimeSpan.FromSeconds(1)));
+        for (var i = 0; i < plan.Glyphs.Count; i++)
+        {
+            var glyph = end.Glyphs[i];
+            Assert.Equal(0, glyph.Opacity, 9);
+            Assert.Equal(0.7, glyph.Scale, 9);
+            Assert.Equal(-8 * plan.TextureScale, glyph.OffsetY, 9);
+            Assert.Equal(plan.Glyphs[i].RestingRotation, glyph.Rotation, 9);
+        }
+    }
+
+    [StaFact]
+    public void DustExit_HidesTheLineImmediatelyAndCompletesAtTheCap()
+    {
+        var timeline = CreateTimeline(CreatePlan(2));
+
+        timeline.BeginExit(ExitEffect.Dust, 600, Zero);
+
+        Assert.Equal(0, timeline.Sample(Zero, 0).Opacity, 9);
+        Assert.False(timeline.ExitCompleted(TimeSpan.FromSeconds(2.0)));
+        Assert.True(timeline.ExitCompleted(TimeSpan.FromSeconds(2.1)));
+    }
+
+    [StaFact]
+    public void DustExit_KeepsAmbientMotionRunning()
+    {
+        var animation = CreateAnimation(floatAmplitude: 10);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 42);
+
+        timeline.BeginExit(ExitEffect.Dust, 600, Zero);
+        var first = timeline.Sample(Zero, 0.03);
+        var second = timeline.Sample(TimeSpan.FromMilliseconds(16), 0.03);
+
+        Assert.NotEqual(first.LineOffsetX, second.LineOffsetX, 12);
     }
 
     [StaFact]

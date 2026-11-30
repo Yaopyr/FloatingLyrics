@@ -21,7 +21,13 @@ public class DustExitTests
 
         var target = new byte[dust.PixelWidth * dust.PixelHeight * 4];
         dust.Render(0, target, dust.PixelWidth, dust.PixelHeight);
-        Assert.Equal(8 * 8, dust.PixelWidth * dust.PixelHeight);
+
+        // The 4x4 snapshot sits at the margin offset, so its content occupies
+        // pixels 2..5 and everything outside stays transparent.
+        Assert.Equal(255, target[(2 * 8 + 2) * 4 + 3]);
+        Assert.Equal(255, target[(5 * 8 + 5) * 4 + 3]);
+        Assert.Equal(0, target[(1 * 8 + 1) * 4 + 3]);
+        Assert.Equal(0, target[(6 * 8 + 6) * 4 + 3]);
     }
 
     [Fact]
@@ -73,6 +79,50 @@ public class DustExitTests
             Assert.InRange(rect.Y, 0, 4 - 1);
             Assert.InRange(rect.Width, 1, 4 - rect.X);
             Assert.InRange(rect.Height, 1, 4 - rect.Y);
+        }
+    }
+
+    [Fact]
+    public void PerCharacterGlyphShift_MovesOnlyTheAssignedParticles()
+    {
+        var dust = DustExit.Create(
+            CreateOpaqueRed(8, 4),
+            8,
+            4,
+            dpr: 1,
+            marginPixels: 2,
+            seed: 17,
+            glyphWidths: [1.0, 1.0]);
+
+        Assert.Contains(
+            Enumerable.Range(0, dust.ParticleCount),
+            index => dust.GetParticleGlyphIndex(index) > 0);
+
+        var baseline = new byte[dust.PixelWidth * dust.PixelHeight * 4];
+        var shifted = new byte[baseline.Length];
+        dust.Render(0, baseline, dust.PixelWidth, dust.PixelHeight);
+        dust.Render(
+            0,
+            shifted,
+            dust.PixelWidth,
+            dust.PixelHeight,
+            glyphShiftX: [0, 0],
+            glyphShiftY: [0, 2]);
+
+        // The right-most source block (source x=6) belongs to glyph 1 and moves
+        // two pixels down: its old location clears, the shifted area appears.
+        Assert.True(baseline[(3 * 12 + 8) * 4 + 3] > 0);
+        Assert.Equal(0, shifted[(3 * 12 + 8) * 4 + 3]);
+        Assert.True(shifted[(5 * 12 + 8) * 4 + 3] > 0);
+
+        // Glyph 0 particles keep their pixels untouched.
+        for (var y = 2; y < 4; y++)
+        {
+            for (var x = 2; x < 4; x++)
+            {
+                var offset = (y * 12 + x) * 4;
+                Assert.Equal(baseline[offset + 3], shifted[offset + 3]);
+            }
         }
     }
 

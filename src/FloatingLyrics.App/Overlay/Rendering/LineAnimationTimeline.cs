@@ -205,7 +205,9 @@ public sealed class LineAnimationTimeline
     /// </summary>
     public void BeginExit(ExitEffect effect, int durationMs, TimeSpan now)
     {
-        if (effect != ExitEffect.Fade && effect != ExitEffect.Dust)
+        // Every exit freezes the ambient float/shake except dust, which keeps
+        // drifting while the particles crumble (matching the old behavior).
+        if (effect != ExitEffect.Dust)
         {
             SetMotionEnabled(false);
         }

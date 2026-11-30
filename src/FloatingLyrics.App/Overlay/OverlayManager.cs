@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -47,7 +48,6 @@ public sealed class OverlayManager : IDisposable
     private readonly DispatcherTimer _monitorRefreshTimer;
     private readonly DispatcherTimer _idleTrimTimer;
     private VisibleLine? _previewLine;
-    private byte[]? _dustFrameBuffer;
     private string _glyphFontFamily;
     private string _glyphWeight;
     private string _displayDpiSignature;
@@ -642,7 +642,8 @@ public sealed class OverlayManager : IDisposable
             anchor,
             paddingPixels,
             paddingPixels,
-            Math.Clamp(style.Opacity, 0, 1));
+            Math.Clamp(style.Opacity, 0, 1),
+            animation.Mode);
     }
 
     private PixelRect FitAnchor(
@@ -976,6 +977,15 @@ public sealed class OverlayManager : IDisposable
         }
 
         var fading = new FadingLine(line, line.Anchor);
+
+        // The old dust exit collapsed the line's children immediately when
+        // system animations were off and never showed the particle window.
+        if (effect == ExitEffect.Dust && !SystemParameters.ClientAreaAnimation)
+        {
+            line.Surface.Close();
+            return;
+        }
+
         _fading[line] = fading;
 
         if (effect == ExitEffect.Dust && TryStartDust(fading, fadeMs))
@@ -1006,11 +1016,6 @@ public sealed class OverlayManager : IDisposable
     /// </summary>
     private bool TryStartDust(FadingLine fading, int fadeMs)
     {
-        if (!SystemParameters.ClientAreaAnimation)
-        {
-            return false;
-        }
-
         var line = fading.Line;
         var dpr = Math.Clamp(line.DpiScale, 1, 2);
         var marginPixels = (int)Math.Ceiling(DustMarginDip * dpr);
@@ -1026,7 +1031,7 @@ public sealed class OverlayManager : IDisposable
             return false;
         }
 
-        var glyphWidths = _config.Current.Animation.MotionMode == MotionMode.PerCharacter
+        var glyphWidths = line.MotionMode == MotionMode.PerCharacter
             ? line.Plan.Glyphs.Select(glyph => glyph.Bitmap.Width).ToList()
             : null;
         var dust = DustExit.Create(
@@ -1060,7 +1065,7 @@ public sealed class OverlayManager : IDisposable
             return false;
         }
 
-        var frame = EnsureDustFrame(dust.PixelWidth * dust.PixelHeight * 4);
+        var frame = ArrayPool<byte>.Shared.Rent(dust.PixelWidth * dust.PixelHeight * 4);
         dustSurface.PlaceAt(new PixelRect(
             line.Anchor.X - marginPixels,
             line.Anchor.Y - marginPixels,
@@ -1103,7 +1108,7 @@ public sealed class OverlayManager : IDisposable
             dust.Dispose();
             fading.Dust = null;
             fading.DustSurface = null;
-            fading.DustFrame = null;
+            ReleaseDustFrame(fading);
             return false;
         }
 
@@ -1284,21 +1289,20 @@ public sealed class OverlayManager : IDisposable
         fading.Dust?.Dispose();
         fading.DustSurface = null;
         fading.Dust = null;
-        fading.DustFrame = null;
+        ReleaseDustFrame(fading);
     }
 
     /// <summary>
-    /// Keeps one dust target buffer at the largest size seen. Only one dissolve
-    /// plays at a time, so the buffer never aliases two live exits.
+    /// Returns the pooled dust target as soon as the dissolve ends or fails, so
+    /// the process does not keep a line-sized buffer alive between exits.
     /// </summary>
-    private byte[] EnsureDustFrame(int length)
+    private static void ReleaseDustFrame(FadingLine fading)
     {
-        if (_dustFrameBuffer is null || _dustFrameBuffer.Length < length)
+        if (fading.DustFrame is { } frame)
         {
-            _dustFrameBuffer = new byte[length];
+            fading.DustFrame = null;
+            ArrayPool<byte>.Shared.Return(frame);
         }
-
-        return _dustFrameBuffer;
     }
 
     private void UpdateClockState()
@@ -1492,6 +1496,7 @@ public sealed class OverlayManager : IDisposable
             OffsetX = prepared.OffsetX;
             OffsetY = prepared.OffsetY;
             StyleOpacity = prepared.StyleOpacity;
+            MotionMode = prepared.MotionMode;
             DpiScale = dpiScale;
         }
 
@@ -1515,6 +1520,9 @@ public sealed class OverlayManager : IDisposable
 
         public double StyleOpacity { get; }
 
+        /// <summary>Motion mode captured when the line was laid out.</summary>
+        public MotionMode MotionMode { get; }
+
         public double DpiScale { get; }
 
         public int ShownUnitCount { get; set; }
@@ -1528,5 +1536,6 @@ public sealed class OverlayManager : IDisposable
         PixelRect Anchor,
         int OffsetX,
         int OffsetY,
-        double StyleOpacity);
+        double StyleOpacity,
+        MotionMode MotionMode);
 }

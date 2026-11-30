@@ -55,6 +55,9 @@ public sealed class DustExit : IDisposable
     /// <summary>Source blocks inside the snapshot; exposed so tests can verify bounds.</summary>
     public IReadOnlyList<DustSourceRect> SourceRects => _sourceRects;
 
+    /// <summary>Glyph a particle follows in per-character mode; 0 otherwise.</summary>
+    public int GetParticleGlyphIndex(int index) => _particles[index].GlyphIndex;
+
     /// <summary>Total seconds after which the dissolve is over.</summary>
     public double LifetimeSeconds => _lifetimeSeconds;
 
