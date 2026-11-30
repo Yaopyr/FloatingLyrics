@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -54,6 +53,7 @@ public sealed class OverlayManager : IDisposable
     private readonly DispatcherTimer _monitorRefreshTimer;
     private readonly DispatcherTimer _idleTrimTimer;
     private VisibleLine? _previewLine;
+    private byte[]? _dustSnapshot;
     private string _glyphFontFamily;
     private string _glyphWeight;
     private string _displayDpiSignature;
@@ -333,6 +333,10 @@ public sealed class OverlayManager : IDisposable
         }
 
         GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
+
+        // The dust snapshot is only needed while a dissolve runs; releasing it
+        // here lets an idle process return the buffer instead of holding it.
+        _dustSnapshot = null;
 
         var before = Environment.WorkingSet;
         NativeMethods.TrimWorkingSet();
@@ -618,7 +622,12 @@ public sealed class OverlayManager : IDisposable
         LineRenderSurface surface;
         try
         {
-            surface = new LineRenderSurface(surfaceDip, dpiScale, new Win32LayerPresenter());
+            var lineSurfaceWidth = Math.Max(1, (int)Math.Ceiling(surfaceDip.Width * dpiScale));
+            var lineSurfaceHeight = Math.Max(1, (int)Math.Ceiling(surfaceDip.Height * dpiScale));
+            surface = new LineRenderSurface(
+                lineSurfaceWidth,
+                lineSurfaceHeight,
+                new Win32LayerPresenter(lineSurfaceWidth, lineSurfaceHeight));
         }
         catch (Win32Exception ex)
         {
@@ -1017,10 +1026,10 @@ public sealed class OverlayManager : IDisposable
     }
 
     /// <summary>
-    /// Snapshots the last full-opacity compositor frame, starts the particle
-    /// dissolve on a second layered surface cropped to the ink plus the old
-    /// travel padding and closes the line surface immediately. Returns false
-    /// when the exit must fall back to a plain fade.
+    /// Snapshots the last full-opacity DIB frame into one reusable buffer,
+    /// starts the particle dissolve on a second layered surface cropped to the
+    /// ink plus the old travel padding and closes the line surface immediately.
+    /// Returns false when the exit must fall back to a plain fade.
     /// </summary>
     private bool TryStartDust(FadingLine fading, int fadeMs)
     {
@@ -1028,16 +1037,26 @@ public sealed class OverlayManager : IDisposable
         var dpr = Math.Clamp(line.DpiScale, 1, 2);
         var paddingPixels = (int)Math.Ceiling(DustCropPaddingDip * dpr);
 
-        // The compositor's last frame is the full-opacity snapshot; the line
-        // surface is closed right after the dust starts and never renders
-        // again, so the buffer can be shared instead of copied.
-        var snapshot = line.Compositor.Pixels;
+        // The line surface draws straight into its DIB, so the snapshot is one
+        // copy into a buffer reused by every dust exit; the line surface can
+        // still close immediately and no per-line managed frame stays alive.
         var snapshotWidth = line.Surface.PixelWidth;
         var snapshotHeight = line.Surface.PixelHeight;
-        if (snapshotWidth < 2 || snapshotHeight < 2)
+        var snapshotLength = snapshotWidth * snapshotHeight * 4;
+        var linePixels = line.Surface.FrameBuffer;
+        if (snapshotWidth < 2 || snapshotHeight < 2 || linePixels.Length < snapshotLength)
         {
             return false;
         }
+
+        var snapshot = _dustSnapshot;
+        if (snapshot is null || snapshot.Length < snapshotLength)
+        {
+            snapshot = new byte[snapshotLength];
+            _dustSnapshot = snapshot;
+        }
+
+        linePixels[..snapshotLength].CopyTo(snapshot);
 
         var glyphWidths = line.MotionMode == MotionMode.PerCharacter
             ? line.Plan.Glyphs.Select(glyph => glyph.Bitmap.Width).ToList()
@@ -1062,7 +1081,7 @@ public sealed class OverlayManager : IDisposable
             dustSurface = new LineRenderSurface(
                 dust.PixelWidth,
                 dust.PixelHeight,
-                new Win32LayerPresenter());
+                new Win32LayerPresenter(dust.PixelWidth, dust.PixelHeight));
         }
         catch (Win32Exception ex)
         {
@@ -1073,7 +1092,6 @@ public sealed class OverlayManager : IDisposable
             return false;
         }
 
-        var frame = ArrayPool<byte>.Shared.Rent(dust.PixelWidth * dust.PixelHeight * 4);
         dustSurface.PlaceAt(new PixelRect(
             line.Anchor.X + dust.OffsetX,
             line.Anchor.Y + dust.OffsetY,
@@ -1086,7 +1104,6 @@ public sealed class OverlayManager : IDisposable
 
         fading.Dust = dust;
         fading.DustSurface = dustSurface;
-        fading.DustFrame = frame;
         fading.DustStart = now;
         fading.DustDpr = dpr;
         fading.DustPerCharacter = glyphWidths is not null;
@@ -1100,8 +1117,8 @@ public sealed class OverlayManager : IDisposable
 
         try
         {
-            dust.Render(0, frame, dust.PixelWidth, dust.PixelHeight);
-            dustSurface.Submit(frame, line.StyleOpacity);
+            dust.Render(0, dustSurface.FrameBuffer, dust.PixelWidth, dust.PixelHeight);
+            dustSurface.Present(line.StyleOpacity);
             dustSurface.Show();
         }
         catch (Exception ex)
@@ -1116,7 +1133,6 @@ public sealed class OverlayManager : IDisposable
             dust.Dispose();
             fading.Dust = null;
             fading.DustSurface = null;
-            ReleaseDustFrame(fading);
             return false;
         }
 
@@ -1147,8 +1163,16 @@ public sealed class OverlayManager : IDisposable
         // compositor must receive a neutral layer opacity, otherwise the fade
         // would be applied a second time and become (1 - t²)².
         var contentSample = sample.Opacity == 1 ? sample : sample with { Opacity = 1 };
-        line.Compositor.Render(line.Plan, contentSample, line.DpiScale, 1, line.OffsetX, line.OffsetY);
-        line.Surface.Submit(line.Compositor.Pixels, line.StyleOpacity * sample.Opacity);
+        line.Compositor.Render(
+            line.Surface.FrameBuffer,
+            line.Surface.PixelWidth * 4,
+            line.Plan,
+            contentSample,
+            line.DpiScale,
+            1,
+            line.OffsetX,
+            line.OffsetY);
+        line.Surface.Present(line.StyleOpacity * sample.Opacity);
     }
 
     private bool TryRenderLine(VisibleLine line, TimeSpan now, double deltaSeconds)
@@ -1245,8 +1269,7 @@ public sealed class OverlayManager : IDisposable
     {
         var dust = fading.Dust;
         var surface = fading.DustSurface;
-        var frame = fading.DustFrame;
-        if (dust is null || surface is null || frame is null)
+        if (dust is null || surface is null)
         {
             return false;
         }
@@ -1263,12 +1286,12 @@ public sealed class OverlayManager : IDisposable
         {
             dust.Render(
                 elapsed,
-                frame,
+                surface.FrameBuffer,
                 dust.PixelWidth,
                 dust.PixelHeight,
                 fading.GlyphShiftX,
                 fading.GlyphShiftY);
-            surface.Submit(frame, fading.Line.StyleOpacity);
+            surface.Present(fading.Line.StyleOpacity);
         }
         catch (Exception ex)
         {
@@ -1315,20 +1338,6 @@ public sealed class OverlayManager : IDisposable
         fading.Dust?.Dispose();
         fading.DustSurface = null;
         fading.Dust = null;
-        ReleaseDustFrame(fading);
-    }
-
-    /// <summary>
-    /// Returns the pooled dust target as soon as the dissolve ends or fails, so
-    /// the process does not keep a line-sized buffer alive between exits.
-    /// </summary>
-    private static void ReleaseDustFrame(FadingLine fading)
-    {
-        if (fading.DustFrame is { } frame)
-        {
-            fading.DustFrame = null;
-            ArrayPool<byte>.Shared.Return(frame);
-        }
     }
 
     private void UpdateClockState()
@@ -1480,8 +1489,6 @@ public sealed class OverlayManager : IDisposable
         public LineRenderSurface? DustSurface { get; set; }
 
         public DustExit? Dust { get; set; }
-
-        public byte[]? DustFrame { get; set; }
 
         public TimeSpan DustStart { get; set; }
 

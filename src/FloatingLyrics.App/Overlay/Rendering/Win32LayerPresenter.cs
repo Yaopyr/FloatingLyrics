@@ -7,9 +7,11 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// <summary>
 /// Hosts a <see cref="LineRenderSurface"/> in a real Win32 layered window and
 /// presents every frame with <c>UpdateLayeredWindow</c> from a top-down 32bpp
-/// DIB section. This is the measured low-memory replacement for a transparent
-/// WPF window: no render target, no visual tree and no redirection bitmap.
-/// All methods must be called on the UI thread.
+/// DIB section. The DIB is created at construction and exposed as
+/// <see cref="FrameBuffer"/>, so the compositor draws straight into the pixels
+/// the window shows. This is the measured low-memory replacement for a
+/// transparent WPF window: no render target, no visual tree and no managed
+/// frame copy. All methods must be called on the UI thread.
 /// </summary>
 public sealed unsafe class Win32LayerPresenter : ILayerPresenter
 {
@@ -40,12 +42,17 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
     private IntPtr _dib;
     private IntPtr _oldBitmap;
     private IntPtr _bits;
-    private int _dibWidth;
-    private int _dibHeight;
+    private readonly int _width;
+    private readonly int _height;
     private bool _disposed;
 
-    public Win32LayerPresenter()
+    public Win32LayerPresenter(int pixelWidth, int pixelHeight)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixelWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixelHeight, 1);
+
+        _width = pixelWidth;
+        _height = pixelHeight;
         EnsureClassRegistered();
 
         _hwnd = CreateWindowExW(
@@ -75,31 +82,38 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
             ReleaseNativeResources();
             throw new Win32Exception(error, "Could not create the layered window DCs");
         }
+
+        try
+        {
+            EnsureDib();
+        }
+        catch
+        {
+            ReleaseNativeResources();
+            throw;
+        }
     }
 
-    public void Present(byte[] pixels, int width, int height, PixelRect bounds, double opacity)
+    /// <summary>
+    /// Top-down 32bpp premultiplied BGRA pixels of the DIB the window shows.
+    /// The compositor draws directly into this span.
+    /// </summary>
+    public Span<byte> FrameBuffer =>
+        _bits == IntPtr.Zero ? Span<byte>.Empty : new Span<byte>((void*)_bits, _width * _height * 4);
+
+    public void Present(PixelRect bounds, double opacity)
     {
-        ArgumentNullException.ThrowIfNull(pixels);
-        if (_disposed)
+        if (_disposed || _bits == IntPtr.Zero)
         {
             return;
         }
-
-        var length = width * height * 4;
-        if (pixels.Length < length)
-        {
-            throw new ArgumentException("The frame is smaller than its pixel size.", nameof(pixels));
-        }
-
-        EnsureDib(width, height);
-        Marshal.Copy(pixels, 0, _bits, length);
 
         var destination = new NativePoint
         {
             X = (int)Math.Round(bounds.X),
             Y = (int)Math.Round(bounds.Y),
         };
-        var size = new NativeSize { Cx = width, Cy = height };
+        var size = new NativeSize { Cx = _width, Cy = _height };
         var source = new NativePoint { X = 0, Y = 0 };
         var blend = new BlendFunction
         {
@@ -151,23 +165,18 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
         ReleaseNativeResources();
     }
 
-    private void EnsureDib(int width, int height)
+    private void EnsureDib()
     {
-        if (_dib != IntPtr.Zero && width == _dibWidth && height == _dibHeight)
-        {
-            return;
-        }
-
         ReleaseDib();
         var info = new BitmapInfo
         {
             Header = new BitmapInfoHeader
             {
                 Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(),
-                Width = width,
+                Width = _width,
 
                 // Negative height means a top-down DIB, matching the compositor.
-                Height = -height,
+                Height = -_height,
                 Planes = 1,
                 BitCount = 32,
                 Compression = BiRgb,
@@ -180,8 +189,6 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
         }
 
         _oldBitmap = SelectObject(_memDc, _dib);
-        _dibWidth = width;
-        _dibHeight = height;
     }
 
     private void ReleaseDib()
@@ -199,8 +206,6 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
         }
 
         _bits = IntPtr.Zero;
-        _dibWidth = 0;
-        _dibHeight = 0;
     }
 
     private void ReleaseNativeResources()

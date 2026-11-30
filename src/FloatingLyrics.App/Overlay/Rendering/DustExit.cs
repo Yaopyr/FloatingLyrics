@@ -227,7 +227,7 @@ public sealed class DustExit : IDisposable
     /// <paramref name="target"/>. The buffer is fully cleared first, so an
     /// elapsed time past every particle's life leaves it transparent.
     /// </summary>
-    public void Render(double elapsedSeconds, byte[] target, int targetWidth, int targetHeight)
+    public void Render(double elapsedSeconds, Span<byte> target, int targetWidth, int targetHeight)
     {
         Render(elapsedSeconds, target, targetWidth, targetHeight, null, null);
     }
@@ -235,17 +235,17 @@ public sealed class DustExit : IDisposable
     /// <summary>
     /// Renders the dissolve and adds an optional per-glyph live-motion shift
     /// (already in device pixels). Particles without a glyph mapping use
-    /// index 0, which lets a whole-line shift use a single entry.
+    /// index 0, which lets a whole-line shift use a single entry. The target is
+    /// normally the dust layered window's DIB span.
     /// </summary>
     public void Render(
         double elapsedSeconds,
-        byte[] target,
+        Span<byte> target,
         int targetWidth,
         int targetHeight,
         IReadOnlyList<double>? glyphShiftX,
         IReadOnlyList<double>? glyphShiftY)
     {
-        ArgumentNullException.ThrowIfNull(target);
         ArgumentOutOfRangeException.ThrowIfLessThan(targetWidth, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(targetHeight, 1);
         var length = targetWidth * targetHeight * 4;
@@ -259,7 +259,7 @@ public sealed class DustExit : IDisposable
             return;
         }
 
-        Array.Clear(target, 0, length);
+        target[..length].Clear();
         var shiftX = glyphShiftX is { Count: > 0 } ? glyphShiftX : null;
         var shiftY = glyphShiftY is { Count: > 0 } ? glyphShiftY : null;
 

@@ -18,12 +18,13 @@ public class LineCompositorTests
     {
         var bitmap = CreateBitmap(4, 4, white: true);
         var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
 
-        compositor.Render(CreateGlyphPlan(bitmap), CreateGlyphSample(), dpiScale: 1, surfaceOpacity: 1);
+        compositor.Render(pixels, 16 * 4, CreateGlyphPlan(bitmap), CreateGlyphSample(), dpiScale: 1, surfaceOpacity: 1);
 
-        AssertPixel(compositor.Pixels, 16, 0, 0, 255, 255, 255, 255);
-        AssertPixel(compositor.Pixels, 16, 3, 3, 255, 255, 255, 255);
-        AssertPixel(compositor.Pixels, 16, 4, 4, 0, 0, 0, 0);
+        AssertPixel(pixels, 16, 0, 0, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 3, 3, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 4, 4, 0, 0, 0, 0);
     }
 
     [StaFact]
@@ -31,13 +32,14 @@ public class LineCompositorTests
     {
         var bitmap = CreateBitmap(4, 4, white: true);
         var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
 
-        compositor.Render(CreateGlyphPlan(bitmap), CreateGlyphSample(), dpiScale: 2, surfaceOpacity: 1);
+        compositor.Render(pixels, 16 * 4, CreateGlyphPlan(bitmap), CreateGlyphSample(), dpiScale: 2, surfaceOpacity: 1);
 
-        AssertPixel(compositor.Pixels, 16, 0, 0, 255, 255, 255, 255);
-        AssertPixel(compositor.Pixels, 16, 7, 7, 255, 255, 255, 255);
-        AssertPixel(compositor.Pixels, 16, 3, 3, 255, 255, 255, 255);
-        AssertPixel(compositor.Pixels, 16, 8, 8, 0, 0, 0, 0);
+        AssertPixel(pixels, 16, 0, 0, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 7, 7, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 3, 3, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 8, 8, 0, 0, 0, 0);
     }
 
     [StaFact]
@@ -45,8 +47,11 @@ public class LineCompositorTests
     {
         var bitmap = CreateBitmap(4, 4, white: true);
         var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
 
         compositor.Render(
+            pixels,
+            16 * 4,
             CreateGlyphPlan(bitmap),
             CreateGlyphSample(glyphOpacity: 0.5),
             dpiScale: 1,
@@ -55,7 +60,7 @@ public class LineCompositorTests
         var index = (1 * 16 + 1) * 4;
         for (var channel = 0; channel < 4; channel++)
         {
-            Assert.InRange(compositor.Pixels[index + channel], (byte)127, (byte)128);
+            Assert.InRange(pixels[index + channel], (byte)127, (byte)128);
         }
     }
 
@@ -64,14 +69,17 @@ public class LineCompositorTests
     {
         var bitmap = CreateBitmap(4, 4, white: true);
         var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
 
         compositor.Render(
+            pixels,
+            16 * 4,
             CreateGlyphPlan(bitmap, left: -100, top: -100),
             CreateGlyphSample(),
             dpiScale: 1,
             surfaceOpacity: 1);
 
-        Assert.All(compositor.Pixels, value => Assert.Equal(0, value));
+        Assert.All(pixels, value => Assert.Equal(0, value));
     }
 
     [StaFact]
@@ -159,15 +167,16 @@ public class LineCompositorTests
             1,
             0);
         var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
 
-        compositor.Render(plan, sample, dpiScale: 1, surfaceOpacity: 0.5);
+        compositor.Render(pixels, 16 * 4, plan, sample, dpiScale: 1, surfaceOpacity: 0.5);
 
         // The overlap is opaque before the layer fade, so it must land on the
         // same single 50% fade as the non-overlapping pixel, not on 75%.
         for (var channel = 0; channel < 4; channel++)
         {
-            Assert.InRange(compositor.Pixels[(0 * 16 + 2) * 4 + channel], (byte)127, (byte)128);
-            Assert.InRange(compositor.Pixels[(0 * 16 + 0) * 4 + channel], (byte)127, (byte)128);
+            Assert.InRange(pixels[(0 * 16 + 2) * 4 + channel], (byte)127, (byte)128);
+            Assert.InRange(pixels[(0 * 16 + 0) * 4 + channel], (byte)127, (byte)128);
         }
     }
 
@@ -196,10 +205,11 @@ public class LineCompositorTests
     {
         var bitmap = CreateBitmap(4, 4, white: false);
         var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
 
-        compositor.Render(CreateGlyphPlan(bitmap), CreateGlyphSample(), dpiScale: 1, surfaceOpacity: 1);
+        compositor.Render(pixels, 16 * 4, CreateGlyphPlan(bitmap), CreateGlyphSample(), dpiScale: 1, surfaceOpacity: 1);
 
-        Assert.All(compositor.Pixels, value => Assert.Equal(0, value));
+        Assert.All(pixels, value => Assert.Equal(0, value));
     }
 
     [StaFact]
@@ -223,12 +233,13 @@ public class LineCompositorTests
             new Size(20, 32));
         var sample = new LineSample([], 0, 0, 0, 1, 1, TranslationOpacity: 1);
         var compositor = new LineCompositor(32, 32);
+        var pixels = new byte[32 * 32 * 4];
 
-        compositor.Render(plan, sample, dpiScale: 1, surfaceOpacity: 1);
+        compositor.Render(pixels, 32 * 4, plan, sample, dpiScale: 1, surfaceOpacity: 1);
 
-        AssertPixel(compositor.Pixels, 32, 10, 20, 255, 255, 255, 255);
-        AssertPixel(compositor.Pixels, 32, 13, 23, 255, 255, 255, 255);
-        AssertPixel(compositor.Pixels, 32, 9, 20, 0, 0, 0, 0);
+        AssertPixel(pixels, 32, 10, 20, 255, 255, 255, 255);
+        AssertPixel(pixels, 32, 13, 23, 255, 255, 255, 255);
+        AssertPixel(pixels, 32, 9, 20, 0, 0, 0, 0);
     }
 
     private static BitmapSource CreateBitmap(int width, int height, bool white)

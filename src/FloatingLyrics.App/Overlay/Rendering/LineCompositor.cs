@@ -8,8 +8,9 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 
 /// <summary>
 /// Software compositor for one lyric line: turns a <see cref="LineSample"/> and
-/// its <see cref="LineLayoutPlan"/> into a top-down premultiplied BGRA32 buffer
-/// that a layered window can upload directly. The algorithm is a port of the
+/// its <see cref="LineLayoutPlan"/> into a top-down premultiplied BGRA32 frame
+/// inside a caller-provided buffer (the layered window's DIB), so rendering
+/// never allocates a line-sized managed array. The algorithm is a port of the
 /// measured RenderProbe compositor: project every bitmap quad through the same
 /// plane matrix, inverse-map each destination pixel with bilinear sampling and
 /// blend premultiplied source-over. Bitmaps must be Pbgra32, which is what
@@ -28,8 +29,6 @@ public sealed class LineCompositor
 
     private readonly int _width;
     private readonly int _height;
-    private readonly int _stride;
-    private readonly byte[] _pixels;
 
     // Frozen bitmaps never change, so their pixel copy is fetched once and
     // reused every frame; reference equality keeps distinct bitmaps separate.
@@ -43,41 +42,18 @@ public sealed class LineCompositor
 
         _width = pixelWidth;
         _height = pixelHeight;
-        _stride = pixelWidth * 4;
-        _pixels = new byte[_stride * pixelHeight];
     }
 
     /// <summary>
-    /// Top-down premultiplied BGRA32 pixels, length <c>pixelWidth * pixelHeight * 4</c>.
+    /// Composites one frame into <paramref name="target"/>. Every call repaints
+    /// the whole buffer, so nothing from the previous frame can leak through
+    /// when a line shrinks or a glyph disappears.
     /// </summary>
-    public byte[] Pixels => _pixels;
-
-    /// <summary>
-    /// Resets the whole buffer to transparent black. <see cref="Render"/> already
-    /// clears the buffer before painting, so the surface only needs this to drop
-    /// the previous frame without rendering a new one.
-    /// </summary>
-    public void Clear() => _pixels.AsSpan().Clear();
-
-    /// <summary>
-    /// Multiplies the finished premultiplied buffer by one uniform opacity, so
-    /// the style and exit fades behave like the old window-level opacity instead
-    /// of compounding where glyph boxes overlap.
-    /// </summary>
-    private void ApplyLayerOpacity(double opacity)
-    {
-        var pixels = _pixels;
-        for (var i = 0; i < pixels.Length; i++)
-        {
-            pixels[i] = ToByte(pixels[i] * opacity);
-        }
-    }
-
-    /// <summary>
-    /// Composites one frame. Every call repaints the whole buffer, so nothing
-    /// from the previous frame can leak through when a line shrinks or a glyph
-    /// disappears.
-    /// </summary>
+    /// <param name="target">
+    /// Top-down premultiplied BGRA32 destination, normally the layered window's
+    /// DIB span; at least <paramref name="stride"/> * height bytes.
+    /// </param>
+    /// <param name="stride">Bytes per destination row; at least width * 4.</param>
     /// <param name="plan">Immutable layout of the line.</param>
     /// <param name="sample">Per-frame glyph and line transforms.</param>
     /// <param name="dpiScale">Window DIP to device pixel scale.</param>
@@ -88,6 +64,8 @@ public sealed class LineCompositor
     /// <param name="offsetX">Device-pixel offset of the content inside the surface.</param>
     /// <param name="offsetY">Device-pixel offset of the content inside the surface.</param>
     public unsafe void Render(
+        Span<byte> target,
+        int stride,
         LineLayoutPlan plan,
         LineSample sample,
         double dpiScale,
@@ -97,8 +75,14 @@ public sealed class LineCompositor
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sample);
+        ArgumentOutOfRangeException.ThrowIfLessThan(stride, _width * 4);
+        var length = stride * _height;
+        if (target.Length < length)
+        {
+            throw new ArgumentException("The target is smaller than its pixel size.", nameof(target));
+        }
 
-        Clear();
+        target[..length].Clear();
 
         // The style opacity and the line exit fade belong to the whole layer,
         // exactly like the old window-level opacity: they are applied once over
@@ -110,7 +94,7 @@ public sealed class LineCompositor
         }
 
         var planeSize = new Size(plan.PlaneWidth, plan.PlaneHeight);
-        fixed (byte* target = _pixels)
+        fixed (byte* targetPointer = target)
         {
             var count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
             for (var i = 0; i < count; i++)
@@ -128,7 +112,8 @@ public sealed class LineCompositor
                     glyph.Bitmap.Width,
                     glyph.Bitmap.Height);
                 RenderBitmap(
-                    target,
+                    targetPointer,
+                    stride,
                     glyph.Bitmap,
                     bounds,
                     frame,
@@ -151,7 +136,8 @@ public sealed class LineCompositor
                     translation.Height);
                 var frame = new GlyphFrame(1, 0, 0, 0, sample.TranslationOpacity, true);
                 RenderBitmap(
-                    target,
+                    targetPointer,
+                    stride,
                     translation,
                     bounds,
                     frame,
@@ -166,12 +152,31 @@ public sealed class LineCompositor
 
         if (layerOpacity < 1)
         {
-            ApplyLayerOpacity(layerOpacity);
+            ApplyLayerOpacity(target, stride, layerOpacity);
+        }
+    }
+
+    /// <summary>
+    /// Multiplies the finished premultiplied buffer by one uniform opacity, so
+    /// the style and exit fades behave like the old window-level opacity instead
+    /// of compounding where glyph boxes overlap.
+    /// </summary>
+    private void ApplyLayerOpacity(Span<byte> target, int stride, double opacity)
+    {
+        var rowBytes = _width * 4;
+        for (var y = 0; y < _height; y++)
+        {
+            var row = target.Slice(y * stride, rowBytes);
+            for (var i = 0; i < row.Length; i++)
+            {
+                row[i] = ToByte(row[i] * opacity);
+            }
         }
     }
 
     private unsafe void RenderBitmap(
         byte* target,
+        int stride,
         BitmapSource bitmap,
         Rect bounds,
         GlyphFrame frame,
@@ -200,10 +205,15 @@ public sealed class LineCompositor
             }
         }
 
-        Draw(target, GetBitmap(bitmap), corners, opacity);
+        Draw(target, stride, GetBitmap(bitmap), corners, opacity);
     }
 
-    private unsafe void Draw(byte* target, CachedBitmap source, Point[] corners, double opacity)
+    private unsafe void Draw(
+        byte* target,
+        int stride,
+        CachedBitmap source,
+        Point[] corners,
+        double opacity)
     {
         var minX = Math.Min(Math.Min(corners[0].X, corners[1].X), Math.Min(corners[2].X, corners[3].X));
         var maxX = Math.Max(Math.Max(corners[0].X, corners[1].X), Math.Max(corners[2].X, corners[3].X));
@@ -230,15 +240,16 @@ public sealed class LineCompositor
         // texels and hardening glyph edges.
         if (TryGetPixelAligned(corners, source, out var left, out var top))
         {
-            Blit(target, source, left, top, opacity);
+            Blit(target, stride, source, left, top, opacity);
             return;
         }
 
-        Sample(target, source, corners, x0, x1, y0, y1, opacity);
+        Sample(target, stride, source, corners, x0, x1, y0, y1, opacity);
     }
 
     private unsafe void Blit(
         byte* target,
+        int stride,
         CachedBitmap source,
         int left,
         int top,
@@ -258,7 +269,7 @@ public sealed class LineCompositor
             for (var y = y0; y < y1; y++)
             {
                 var sourceRow = (y - top) * source.Width * 4;
-                var destinationRow = y * _stride;
+                var destinationRow = y * stride;
                 for (var x = x0; x < x1; x++)
                 {
                     var index = sourceRow + (x - left) * 4;
@@ -276,6 +287,7 @@ public sealed class LineCompositor
 
     private unsafe void Sample(
         byte* target,
+        int stride,
         CachedBitmap source,
         Point[] corners,
         int x0,
@@ -296,7 +308,7 @@ public sealed class LineCompositor
             for (var y = y0; y <= y1; y++)
             {
                 var fy = y + 0.5;
-                var row = y * _stride;
+                var row = y * stride;
                 for (var x = x0; x <= x1; x++)
                 {
                     var fx = x + 0.5;

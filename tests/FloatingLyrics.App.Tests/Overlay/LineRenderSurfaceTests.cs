@@ -8,36 +8,33 @@ using FloatingLyrics.Core.Placement;
 namespace FloatingLyrics.App.Tests.Overlay;
 
 /// <summary>
-/// Covers the window-free render surface: DIP-to-pixel sizing, forwarding of a
-/// finished frame to the presenter and idempotent disposal.
+/// Covers the window-free render surface: DIP-to-pixel sizing, the presenter's
+/// frame buffer, forwarding to the presenter and idempotent disposal.
 /// </summary>
 public class LineRenderSurfaceTests
 {
     [Fact]
     public void Constructor_ScalesContentDipToPixels()
     {
-        var presenter = new FakeLayerPresenter();
+        var presenter = new FakeLayerPresenter(400 * 200 * 4);
         using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
 
         Assert.Equal(400, surface.PixelWidth);
         Assert.Equal(200, surface.PixelHeight);
+        Assert.Equal(400 * 200 * 4, surface.FrameBuffer.Length);
     }
 
     [Fact]
-    public void Submit_ForwardsPixelsSizeBoundsAndOpacity()
+    public void Present_ForwardsBoundsAndOpacity()
     {
-        var presenter = new FakeLayerPresenter();
-        var pixels = new byte[400 * 200 * 4];
+        var presenter = new FakeLayerPresenter(400 * 200 * 4);
         var bounds = new PixelRect(12, 34, 400, 200);
         using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
         surface.PlaceAt(bounds);
 
-        surface.Submit(pixels, 0.5);
+        surface.Present(0.5);
 
         var call = Assert.Single(presenter.Presents);
-        Assert.Same(pixels, call.Pixels);
-        Assert.Equal(400, call.Width);
-        Assert.Equal(200, call.Height);
         Assert.Equal(bounds, call.Bounds);
         Assert.Equal(0.5, call.Opacity);
     }
@@ -61,13 +58,22 @@ public class LineRenderSurfaceTests
         var plan = CreatePlan(bitmap);
         var sample = new LineSample([new GlyphFrame(1, 0, 0, 0, 1, true)], 0, 0, 0, 1, 1, 0);
         var compositor = new LineCompositor(32, 32);
+        var pixels = new byte[32 * 32 * 4];
 
-        compositor.Render(plan, sample, dpiScale: 1, surfaceOpacity: 1, offsetX: 10, offsetY: 20);
+        compositor.Render(
+            pixels,
+            32 * 4,
+            plan,
+            sample,
+            dpiScale: 1,
+            surfaceOpacity: 1,
+            offsetX: 10,
+            offsetY: 20);
 
-        Assert.Equal(255, compositor.Pixels[(20 * 32 + 10) * 4 + 3]);
-        Assert.Equal(255, compositor.Pixels[(23 * 32 + 13) * 4 + 3]);
-        Assert.Equal(0, compositor.Pixels[(20 * 32 + 9) * 4 + 3]);
-        Assert.Equal(0, compositor.Pixels[(19 * 32 + 10) * 4 + 3]);
+        Assert.Equal(255, pixels[(20 * 32 + 10) * 4 + 3]);
+        Assert.Equal(255, pixels[(23 * 32 + 13) * 4 + 3]);
+        Assert.Equal(0, pixels[(20 * 32 + 9) * 4 + 3]);
+        Assert.Equal(0, pixels[(19 * 32 + 10) * 4 + 3]);
     }
 
     [Fact]
@@ -80,13 +86,19 @@ public class LineRenderSurfaceTests
         var plan = CreatePlan(bitmap);
         var sample = new LineSample([new GlyphFrame(1, 0, 0, 0, 1, true)], 0, 0, 0, 1, 0.5, 0);
         var compositor = new LineCompositor(8, 8);
-        var presenter = new FakeLayerPresenter();
-        using var surface = new LineRenderSurface(new Size(8, 8), dpi: 1, presenter);
+        var presenter = new FakeLayerPresenter(8 * 8 * 4);
+        using var surface = new LineRenderSurface(8, 8, presenter);
 
-        compositor.Render(plan, sample with { Opacity = 1 }, dpiScale: 1, surfaceOpacity: 1);
-        surface.Submit(compositor.Pixels, sample.Opacity);
+        compositor.Render(
+            surface.FrameBuffer,
+            8 * 4,
+            plan,
+            sample with { Opacity = 1 },
+            dpiScale: 1,
+            surfaceOpacity: 1);
+        surface.Present(sample.Opacity);
 
-        Assert.Equal(255, compositor.Pixels[3]);
+        Assert.Equal(255, surface.FrameBuffer[3]);
         Assert.Equal(0.5, Assert.Single(presenter.Presents).Opacity);
     }
 
@@ -135,13 +147,20 @@ public class LineRenderSurfaceTests
 
     private sealed class FakeLayerPresenter : ILayerPresenter
     {
-        public List<(byte[] Pixels, int Width, int Height, PixelRect Bounds, double Opacity)> Presents { get; } =
-            [];
+        private readonly byte[] _buffer;
+
+        public FakeLayerPresenter(int byteCount = 32 * 32 * 4)
+        {
+            _buffer = new byte[byteCount];
+        }
+
+        public List<(PixelRect Bounds, double Opacity)> Presents { get; } = [];
+
+        public Span<byte> FrameBuffer => _buffer;
 
         public int DisposeCount { get; private set; }
 
-        public void Present(byte[] pixels, int width, int height, PixelRect bounds, double opacity) =>
-            Presents.Add((pixels, width, height, bounds, opacity));
+        public void Present(PixelRect bounds, double opacity) => Presents.Add((bounds, opacity));
 
         public void Show()
         {
