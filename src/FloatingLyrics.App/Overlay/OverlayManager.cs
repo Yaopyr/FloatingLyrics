@@ -1,21 +1,25 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
+using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Placement;
+using Size = System.Windows.Size;
 
 namespace FloatingLyrics.App.Overlay;
 
 /// <summary>
-/// Owns one transparent <see cref="LyricLineWindow"/> per visible lyric line,
-/// turns scheduler events into per-unit pop animations, and keeps every window
-/// inside a configured monitor work area. It also applies the combined
-/// user/fullscreen visibility state and adapts to display topology changes.
+/// Owns one window-free render surface per visible lyric line, turns scheduler
+/// events into per-unit pop animations, and keeps every surface inside a
+/// configured monitor work area. A shared <see cref="OverlayFrameClock"/> samples
+/// the pure timelines and submits the composited frames; it also applies the
+/// combined user/fullscreen visibility state and adapts to display topology
+/// changes.
 /// </summary>
 public sealed class OverlayManager : IDisposable
 {
@@ -24,14 +28,17 @@ public sealed class OverlayManager : IDisposable
     private const double TranslationScale = 0.55;
     private const double TranslationOpacity = 0.85;
     private const int PreviewUnitIntervalMs = 120;
+    private const string SeedVariable = "FL_DETERMINISTIC_SEED";
 
     private readonly MonitorService _monitors;
     private readonly GlyphBitmapCache _cache;
     private readonly ConfigService _config;
     private readonly LineStyleFactory _styleFactory = new();
-    private readonly Random _random = new();
+    private readonly TextMeasurer _measurer = new();
+    private readonly OverlayFrameClock _clock = new();
+    private readonly Random _random;
     private readonly Dictionary<int, VisibleLine> _lines = new();
-    private readonly Dictionary<LyricLineWindow, PixelRect> _fading = new();
+    private readonly Dictionary<VisibleLine, PixelRect> _fading = new();
     private readonly List<DispatcherTimer> _previewTimers = new();
     private readonly DispatcherTimer _monitorRefreshTimer;
     private readonly DispatcherTimer _idleTrimTimer;
@@ -48,6 +55,8 @@ public sealed class OverlayManager : IDisposable
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _config = config ?? throw new ArgumentNullException(nameof(config));
+
+        _random = CreateRandom();
 
         // Baselines so the first style refresh or display notification does not
         // discard a cache that already matches the active environment.
@@ -68,6 +77,8 @@ public sealed class OverlayManager : IDisposable
             Interval = TimeSpan.FromMilliseconds(1200),
         };
         _idleTrimTimer.Tick += OnIdleTrimTick;
+
+        _clock.Tick += OnFrameTick;
     }
 
     public void Handle(LyricEvent evt, LyricDocument document)
@@ -107,35 +118,28 @@ public sealed class OverlayManager : IDisposable
         {
             var preview = _previewLine;
             _previewLine = null;
-            preview.Visual.SetMotionEnabled(false);
-            if (animate)
-            {
-                BeginFade(preview.Window, preview.Anchor, preview.Visual, animate: true);
-            }
-            else
-            {
-                CloseWindow(preview.Window);
-            }
+            preview.Timeline.SetMotionEnabled(false);
+            BeginFade(preview, animate);
         }
 
         if (!animate)
         {
-            foreach (var window in _fading.Keys.ToList())
+            foreach (var line in _fading.Keys.ToList())
             {
-                CloseWindow(window);
+                line.Surface.Close();
             }
 
             _fading.Clear();
         }
 
-        // The exit animation decides whether the ambient drift keeps running
-        // (dust) or freezes first (the other effects).
-        var fading = _lines.Values.Select(line => (line.Window, line.Anchor, line.Visual)).ToList();
+        var fading = _lines.Values.ToList();
         _lines.Clear();
-        foreach (var (window, anchor, visual) in fading)
+        foreach (var line in fading)
         {
-            BeginFade(window, anchor, visual, animate);
+            BeginFade(line, animate);
         }
+
+        UpdateClockState();
     }
 
     public bool IsUserVisible => _userVisible;
@@ -207,34 +211,46 @@ public sealed class OverlayManager : IDisposable
         var previousAnchor = _previewLine?.Anchor;
         if (_previewLine is not null)
         {
-            BeginFade(_previewLine.Window, _previewLine.Anchor, _previewLine.Visual, animate: true);
+            BeginFade(_previewLine, animate: true);
             _previewLine = null;
         }
 
         var monitor = PickMonitor();
         if (monitor is null)
         {
+            UpdateClockState();
             return;
         }
 
         var line = CreatePreviewLine(text.Trim(), translation);
         var prepared = Prepare(line, 0, monitor, anchorOverride: null, reservedAnchor: previousAnchor);
-        var visible = new VisibleLine(0, line, prepared.Window, prepared.Visual, prepared.Anchor, monitor.DpiScale);
+        if (prepared is null)
+        {
+            UpdateClockState();
+            return;
+        }
+
+        var visible = new VisibleLine(0, line, prepared, monitor.DpiScale);
         _previewLine = visible;
 
-        prepared.Window.Show();
-        prepared.Window.PlaceAt(prepared.Anchor);
-        ApplyVisibility(prepared.Window);
+        ShowSurface(visible);
         ApplyMotion(visible);
-        PrepareDust(prepared.Visual);
+        visible.Timeline.ShowTranslation(_clock.Now);
 
         // The first unit is due at once; the rest follow one every 120 ms.
         var unitIndex = 0;
         if (line.Units.Count > 0)
         {
-            prepared.Visual.Pop(0, animate: true);
+            visible.Timeline.Pop(0, animate: true, _clock.Now);
             visible.ShownUnitCount = 1;
             unitIndex = 1;
+        }
+
+        if (!TryRenderLine(visible, _clock.Now, 0))
+        {
+            _previewLine = null;
+            UpdateClockState();
+            return;
         }
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PreviewUnitIntervalMs) };
@@ -244,20 +260,21 @@ public sealed class OverlayManager : IDisposable
             {
                 timer.Stop();
                 _previewTimers.Remove(timer);
+                UpdateClockState();
                 return;
             }
 
-            prepared.Visual.Pop(unitIndex, animate: true);
+            visible.Timeline.Pop(unitIndex, animate: true, _clock.Now);
             visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
             unitIndex++;
         };
         _previewTimers.Add(timer);
         timer.Start();
 
-        prepared.Visual.ShowTranslation();
+        UpdateClockState();
     }
 
-    /// <summary>Closes or fades only the preview window; real lyrics are untouched.</summary>
+    /// <summary>Closes or fades only the preview line; real lyrics are untouched.</summary>
     public void StopPreview()
     {
         if (_disposed || _previewLine is null)
@@ -268,8 +285,9 @@ public sealed class OverlayManager : IDisposable
         StopPreviewTimers();
         var preview = _previewLine;
         _previewLine = null;
-        BeginFade(preview.Window, preview.Anchor, preview.Visual, animate: true);
+        BeginFade(preview, animate: true);
         ClearIdleGlyphCache();
+        UpdateClockState();
     }
 
     /// <summary>
@@ -287,7 +305,7 @@ public sealed class OverlayManager : IDisposable
         _cache.Clear();
         AppLog.Info("Glyph cache cleared while the overlay is idle.");
 
-        // Fade-out windows still reference their bitmaps; collect once they are
+        // Fading surfaces still reference their bitmaps; collect once they are
         // gone so the idle process actually returns the memory.
         _idleTrimTimer.Stop();
         _idleTrimTimer.Start();
@@ -324,22 +342,25 @@ public sealed class OverlayManager : IDisposable
         _idleTrimTimer.Tick -= OnIdleTrimTick;
         StopPreviewTimers();
 
+        _clock.Tick -= OnFrameTick;
+        _clock.Dispose();
+
         if (_previewLine is not null)
         {
-            CloseWindow(_previewLine.Window);
+            _previewLine.Surface.Close();
             _previewLine = null;
         }
 
         foreach (var line in _lines.Values)
         {
-            CloseWindow(line.Window);
+            line.Surface.Close();
         }
 
         _lines.Clear();
 
-        foreach (var window in _fading.Keys)
+        foreach (var line in _fading.Keys)
         {
-            CloseWindow(window);
+            line.Surface.Close();
         }
 
         _fading.Clear();
@@ -356,31 +377,29 @@ public sealed class OverlayManager : IDisposable
 
         if (_lines.Remove(lineIndex, out var existing))
         {
-            CloseWindow(existing.Window);
+            existing.Surface.Close();
         }
 
         var monitor = PickMonitor();
         if (monitor is null)
         {
+            UpdateClockState();
             return;
         }
 
         var line = document.Lines[lineIndex];
         var prepared = Prepare(line, lineIndex, monitor, anchorOverride: null);
-        var visible = new VisibleLine(
-            lineIndex,
-            line,
-            prepared.Window,
-            prepared.Visual,
-            prepared.Anchor,
-            monitor.DpiScale);
+        if (prepared is null)
+        {
+            UpdateClockState();
+            return;
+        }
+
+        var visible = new VisibleLine(lineIndex, line, prepared, monitor.DpiScale);
 
         _lines[lineIndex] = visible;
-        prepared.Window.Show();
-        prepared.Window.PlaceAt(prepared.Anchor);
-        ApplyVisibility(prepared.Window);
+        ShowSurface(visible);
         ApplyMotion(visible);
-        PrepareDust(prepared.Visual);
 
         if (!animate)
         {
@@ -388,7 +407,15 @@ public sealed class OverlayManager : IDisposable
             ShowUnitsStatically(visible, due);
         }
 
-        prepared.Visual.ShowTranslation();
+        visible.Timeline.ShowTranslation(_clock.Now);
+        if (!TryRenderLine(visible, _clock.Now, 0))
+        {
+            DropSurface(visible);
+            UpdateClockState();
+            return;
+        }
+
+        UpdateClockState();
     }
 
     private void ShowUnit(int lineIndex, int unitIndex, bool animate)
@@ -407,7 +434,7 @@ public sealed class OverlayManager : IDisposable
                 return;
             }
 
-            visible.Visual.Pop(unitIndex, animate);
+            visible.Timeline.Pop(unitIndex, animate, _clock.Now);
             visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
         }
     }
@@ -419,7 +446,8 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        BeginFade(visible.Window, visible.Anchor, visible.Visual, animate: true);
+        BeginFade(visible, animate: true);
+        UpdateClockState();
     }
 
     private void Rebuild(VisibleLine visible, MonitorInfo? monitor, bool preserveAnchor)
@@ -428,7 +456,8 @@ public sealed class OverlayManager : IDisposable
         if (target is null)
         {
             _lines.Remove(visible.LineIndex);
-            CloseWindow(visible.Window);
+            visible.Surface.Close();
+            UpdateClockState();
             return;
         }
 
@@ -438,27 +467,37 @@ public sealed class OverlayManager : IDisposable
             visible.LineIndex,
             target,
             preserveAnchor ? visible.Anchor : null);
-        CloseWindow(visible.Window);
+        if (prepared is null)
+        {
+            visible.Surface.Close();
+            UpdateClockState();
+            return;
+        }
+
+        visible.Surface.Close();
 
         var replacement = new VisibleLine(
             visible.LineIndex,
             visible.Line,
-            prepared.Window,
-            prepared.Visual,
-            prepared.Anchor,
+            prepared,
             target.DpiScale)
         {
             ShownUnitCount = visible.ShownUnitCount,
         };
 
         _lines[replacement.LineIndex] = replacement;
-        prepared.Window.Show();
-        prepared.Window.PlaceAt(prepared.Anchor);
-        ApplyVisibility(prepared.Window);
+        ShowSurface(replacement);
         ApplyMotion(replacement);
-        PrepareDust(prepared.Visual);
         ShowUnitsStatically(replacement, replacement.ShownUnitCount);
-        prepared.Visual.ShowTranslation();
+        replacement.Timeline.ShowTranslation(_clock.Now);
+        if (!TryRenderLine(replacement, _clock.Now, 0))
+        {
+            DropSurface(replacement);
+            UpdateClockState();
+            return;
+        }
+
+        UpdateClockState();
     }
 
     private void RebuildPreview(VisibleLine preview, IReadOnlyList<MonitorInfo> eligible)
@@ -468,7 +507,8 @@ public sealed class OverlayManager : IDisposable
         if (target is null)
         {
             _previewLine = null;
-            CloseWindow(preview.Window);
+            preview.Surface.Close();
+            UpdateClockState();
             return;
         }
 
@@ -478,30 +518,41 @@ public sealed class OverlayManager : IDisposable
             0,
             target,
             containing is not null ? preview.Anchor : null);
-        CloseWindow(preview.Window);
+        if (prepared is null)
+        {
+            _previewLine = null;
+            preview.Surface.Close();
+            UpdateClockState();
+            return;
+        }
+
+        preview.Surface.Close();
 
         var replacement = new VisibleLine(
             0,
             preview.Line,
-            prepared.Window,
-            prepared.Visual,
-            prepared.Anchor,
+            prepared,
             target.DpiScale)
         {
             ShownUnitCount = preview.ShownUnitCount,
         };
 
         _previewLine = replacement;
-        prepared.Window.Show();
-        prepared.Window.PlaceAt(prepared.Anchor);
-        ApplyVisibility(prepared.Window);
+        ShowSurface(replacement);
         ApplyMotion(replacement);
-        PrepareDust(prepared.Visual);
         ShowUnitsStatically(replacement, replacement.ShownUnitCount);
-        prepared.Visual.ShowTranslation();
+        replacement.Timeline.ShowTranslation(_clock.Now);
+        if (!TryRenderLine(replacement, _clock.Now, 0))
+        {
+            DropSurface(replacement);
+            UpdateClockState();
+            return;
+        }
+
+        UpdateClockState();
     }
 
-    private PreparedLine Prepare(
+    private PreparedLine? Prepare(
         LyricLine line,
         int lineIndex,
         MonitorInfo monitor,
@@ -510,81 +561,113 @@ public sealed class OverlayManager : IDisposable
     {
         var config = _config.Current;
         var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
-        var animation = new AnimationSettings(
-            config.Animation.Elastic,
-            config.Animation.Rotate,
-            config.Animation.FlyIn,
-            config.Animation.ColorGlow,
-            config.Animation.SpeedMultiplier,
-            config.Animation.JitterPixels,
-            config.Animation.JitterDegrees,
-            config.Animation.FadeOutMs,
-            config.Animation.Perspective3D,
-            config.Animation.PerspectiveYawMax,
-            config.Animation.PerspectivePitchMax,
-            config.Animation.PerspectiveRollMax,
-            config.Animation.PerspectiveStrength,
-            config.Animation.FloatAmplitude,
-            config.Animation.FloatSpeed,
-            config.Animation.ShakeAmplitude,
-            config.Animation.PerspectiveDirection,
-            config.Animation.MotionMode,
-            config.Animation.ExitEffect);
+        var animation = CreateAnimationSettings(config);
         var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
             ? new TranslationStyle(TranslationScale, TranslationOpacity)
             : null;
 
         var style = _styleFactory.Create(config, lineIndex, dpiScale, _random);
-        var visual = new LyricLineVisual(line, style, _cache, animation, translation);
+        var plan = LineLayoutBuilder.Build(
+            line,
+            style,
+            _cache,
+            animation,
+            translation,
+            _measurer,
+            _random,
+            SystemParameters.ClientAreaAnimation);
 
         var maxWidth = monitor.WorkArea.Width * config.Layout.MaxWidthRatio;
-        var windowWidth = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
-        if (maxWidth > 0 && windowWidth > maxWidth)
+        var surfaceWidth = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
+        if (maxWidth > 0 && surfaceWidth > maxWidth)
         {
-            var ratio = Math.Clamp(maxWidth / windowWidth, MinFontScale, 1.0);
+            var ratio = Math.Clamp(maxWidth / surfaceWidth, MinFontScale, 1.0);
             if (ratio < 1.0)
             {
                 style = style with { FontSize = style.FontSize * ratio };
-                visual = new LyricLineVisual(line, style, _cache, animation, translation);
+                plan = LineLayoutBuilder.Build(
+                    line,
+                    style,
+                    _cache,
+                    animation,
+                    translation,
+                    _measurer,
+                    _random,
+                    SystemParameters.ClientAreaAnimation);
             }
         }
 
-        var window = new LyricLineWindow(visual, WindowPadding);
-        var anchor = anchorOverride is { } preferred
-            ? FitAnchor(preferred, visual, monitor, dpiScale, config, reservedAnchor)
-            : PlaceWindow(visual, monitor, dpiScale, config, reservedAnchor);
+        // The old window added a transparent border around the content; the
+        // surface keeps it so exit motion and the perspective edge stay inside.
+        var surfaceDip = new Size(
+            plan.ContentSize.Width + WindowPadding * 2,
+            plan.ContentSize.Height + WindowPadding * 2);
+        LineRenderSurface surface;
+        try
+        {
+            surface = new LineRenderSurface(surfaceDip, dpiScale, new Win32LayerPresenter());
+        }
+        catch (Win32Exception ex)
+        {
+            // A transient desktop failure (topology change, session switch) must
+            // drop this line instead of taking the process down.
+            AppLog.Error(
+                $"Layer surface creation failed for line {lineIndex} (Win32 error {ex.NativeErrorCode}); skipping the line.",
+                ex);
+            return null;
+        }
 
-        return new PreparedLine(window, visual, anchor);
+        var compositor = new LineCompositor(surface.PixelWidth, surface.PixelHeight);
+        var timeline = new LineAnimationTimeline(
+            plan,
+            animation,
+            SystemParameters.ClientAreaAnimation,
+            _random.Next());
+        var paddingPixels = (int)Math.Round(WindowPadding * dpiScale);
+
+        var anchor = anchorOverride is { } preferred
+            ? FitAnchor(preferred, plan, monitor, dpiScale, config, reservedAnchor)
+            : PlaceWindow(plan, monitor, dpiScale, config, reservedAnchor);
+
+        return new PreparedLine(
+            surface,
+            plan,
+            timeline,
+            compositor,
+            anchor,
+            paddingPixels,
+            paddingPixels,
+            Math.Clamp(style.Opacity, 0, 1));
     }
 
     private PixelRect FitAnchor(
         PixelRect preferred,
-        LyricLineVisual visual,
+        LineLayoutPlan plan,
         MonitorInfo monitor,
         double dpiScale,
         AppConfig config,
         PixelRect? reservedAnchor)
     {
-        var width = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
-        var height = (visual.ContentSize.Height + WindowPadding * 2) * dpiScale;
+        var width = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
+        var height = (plan.ContentSize.Height + WindowPadding * 2) * dpiScale;
         var clamped = ClampInto(new PixelRect(preferred.X, preferred.Y, width, height), monitor.WorkArea);
 
-        // When the rebuilt window no longer fits at the old anchor, fall back to
-        // a fresh random placement inside the monitor instead of clipping it.
+        // When the rebuilt surface no longer fits at the old anchor, fall back
+        // to a fresh random placement inside the monitor instead of clipping it.
         return clamped.Width + 0.5 >= width && clamped.Height + 0.5 >= height
             ? clamped
-            : PlaceWindow(visual, monitor, dpiScale, config, reservedAnchor);
+            : PlaceWindow(plan, monitor, dpiScale, config, reservedAnchor);
     }
 
     private PixelRect PlaceWindow(
-        LyricLineVisual visual,
+        LineLayoutPlan plan,
         MonitorInfo monitor,
         double dpiScale,
         AppConfig config,
         PixelRect? reservedAnchor = null)
     {
-        var width = (visual.ContentSize.Width + WindowPadding * 2) * dpiScale;
-        var height = (visual.ContentSize.Height + WindowPadding * 2) * dpiScale;
+        var width = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
+        var height = (plan.ContentSize.Height + WindowPadding * 2) * dpiScale;
         var margin = Math.Max(0, config.Layout.Margin) * dpiScale;
         var gap = Math.Max(0, config.Layout.Gap) * dpiScale;
         IReadOnlyList<PixelRect> occupied = config.Layout.AvoidOverlap
@@ -635,14 +718,15 @@ public sealed class OverlayManager : IDisposable
         if (eligible.Count == 0)
         {
             // A topology change can transiently enumerate no monitors. Keep the
-            // existing lyric windows and retry on the next notification instead
+            // existing lyric surfaces and retry on the next notification instead
             // of destroying them, but drop the synthetic preview.
             if (_previewLine is not null)
             {
                 StopPreviewTimers();
                 var preview = _previewLine;
                 _previewLine = null;
-                CloseWindow(preview.Window);
+                preview.Surface.Close();
+                UpdateClockState();
             }
 
             return;
@@ -771,138 +855,219 @@ public sealed class OverlayManager : IDisposable
 
     private void ApplyVisibilityToAll()
     {
-        foreach (var line in _lines.Values)
+        foreach (var line in _lines.Values.ToList())
         {
-            ApplyVisibility(line.Window);
+            ApplyVisibility(line);
             ApplyMotion(line);
         }
 
-        foreach (var window in _fading.Keys)
+        foreach (var line in _fading.Keys.ToList())
         {
-            ApplyVisibility(window);
+            ApplyVisibility(line);
         }
 
         if (_previewLine is not null)
         {
-            ApplyVisibility(_previewLine.Window);
+            ApplyVisibility(_previewLine);
             ApplyMotion(_previewLine);
         }
+
+        UpdateClockState();
     }
 
     private bool MotionAllowed => !_disposed && _userVisible && !_fullscreenHidden;
 
-    private void ApplyMotion(VisibleLine line) => line.Visual.SetMotionEnabled(MotionAllowed);
+    private void ApplyMotion(VisibleLine line) =>
+        line.Timeline.SetMotionEnabled(MotionAllowed && SystemParameters.ClientAreaAnimation);
 
-    /// <summary>
-    /// Rasterizes the line for the dust exit while its window is still
-    /// transparent; other exit effects snapshot on demand.
-    /// </summary>
-    private void PrepareDust(LyricLineVisual visual)
-    {
-        var animation = _config.Current.Animation;
-        var dustSelected = animation.ExitEffects is { Count: > 0 }
-            ? animation.ExitEffects.Contains(ExitEffect.Dust)
-            : animation.ExitEffect == ExitEffect.Dust;
-        if (dustSelected)
-        {
-            visual.PrepareDustExit();
-        }
-    }
-
-    private void ApplyVisibility(LyricLineWindow window)
+    private void ApplyVisibility(VisibleLine line)
     {
         if (!_userVisible || _fullscreenHidden)
         {
-            window.Visibility = Visibility.Hidden;
+            line.Surface.Hide();
             return;
         }
 
-        if (!window.IsVisible)
+        line.Surface.PlaceAt(line.Anchor);
+        line.Surface.Show();
+
+        // The clock was stopped while hidden, so redraw once to catch up with
+        // the wall clock before the surface becomes visible again.
+        if (!TryRenderLine(line, _clock.Now, 0))
         {
-            window.Show();
+            DropSurface(line);
         }
-
-        window.Visibility = Visibility.Visible;
     }
 
-    /// <summary>Picks one of the selected exit effects at random per line.</summary>
-    private ExitEffect NextExitEffect()
+    private void DropSurface(VisibleLine line)
     {
-        var animation = _config.Current.Animation;
-        var effects = animation.ExitEffects;
-        return effects is { Count: > 0 }
-            ? effects[_random.Next(effects.Count)]
-            : animation.ExitEffect;
+        line.Surface.Close();
+        _fading.Remove(line);
+        if (ReferenceEquals(_previewLine, line))
+        {
+            _previewLine = null;
+        }
+        else if (_lines.TryGetValue(line.LineIndex, out var current) && ReferenceEquals(current, line))
+        {
+            _lines.Remove(line.LineIndex);
+        }
     }
 
-    private void BeginFade(
-        LyricLineWindow window, PixelRect anchor, LyricLineVisual? visual, bool animate)
+    private void ShowSurface(VisibleLine line)
     {
-        var effect = NextExitEffect();
+        line.Surface.PlaceAt(line.Anchor);
+        if (_userVisible && !_fullscreenHidden)
+        {
+            line.Surface.Show();
+        }
+        else
+        {
+            line.Surface.Hide();
+        }
+    }
+
+    /// <summary>
+    /// Starts one line exit. Every configured effect maps to the plain fade
+    /// until Task 7 wires the remaining animations.
+    /// </summary>
+    private void BeginFade(VisibleLine line, bool animate)
+    {
         var fadeMs = _config.Current.Animation.FadeOutMs;
-        if (!animate || fadeMs <= 0)
+        if (_disposed || !animate || fadeMs <= 0)
         {
-            CloseWindow(window);
+            line.Surface.Close();
             return;
         }
 
-        if (_fading.ContainsKey(window))
+        if (_fading.ContainsKey(line))
         {
             return;
         }
 
-        // Keep the fading window's anchor reserved so a newly placed line does
+        // Keep the fading surface's anchor reserved so a newly placed line does
         // not land on top of it while it is still visible.
-        _fading[window] = anchor;
-
-        if (effect != ExitEffect.Fade && visual is not null)
-        {
-            var totalMs = visual.PlayExitAnimation(effect, fadeMs);
-            if (totalMs > 0)
-            {
-                var timer = new DispatcherTimer
-                {
-                    Interval = TimeSpan.FromMilliseconds(totalMs + 20),
-                };
-                timer.Tick += (_, _) =>
-                {
-                    timer.Stop();
-                    _fading.Remove(window);
-                    CloseWindow(window);
-                };
-                timer.Start();
-                return;
-            }
-        }
-
-        var animation = new DoubleAnimation(0, TimeSpan.FromMilliseconds(fadeMs))
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn },
-        };
-        animation.Completed += (_, _) =>
-        {
-            _fading.Remove(window);
-            CloseWindow(window);
-        };
-        window.BeginAnimation(UIElement.OpacityProperty, animation);
+        _fading[line] = line.Anchor;
+        line.Timeline.BeginExit(ExitEffect.Fade, fadeMs, _clock.Now);
     }
 
-    private static void ShowUnitsStatically(VisibleLine visible, int count)
+    private void ShowUnitsStatically(VisibleLine visible, int count)
     {
+        var now = _clock.Now;
         var limit = Math.Min(count, visible.Line.Units.Count);
         for (var index = 0; index < limit; index++)
         {
-            visible.Visual.Pop(index, animate: false);
+            visible.Timeline.Pop(index, animate: false, now);
         }
 
         visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, limit);
     }
 
-    private static void CloseWindow(LyricLineWindow window)
+    private static void RenderLine(VisibleLine line, TimeSpan now, double deltaSeconds)
     {
-        window.BeginAnimation(UIElement.OpacityProperty, null);
-        window.Opacity = 1;
-        window.Close();
+        var sample = line.Timeline.Sample(now, deltaSeconds);
+
+        // The style opacity and the exit fade belong to the whole layer and are
+        // applied exactly once by the presenter through SourceConstantAlpha. The
+        // compositor must receive a neutral layer opacity, otherwise the fade
+        // would be applied a second time and become (1 - t²)².
+        var contentSample = sample.Opacity == 1 ? sample : sample with { Opacity = 1 };
+        line.Compositor.Render(line.Plan, contentSample, line.DpiScale, 1, line.OffsetX, line.OffsetY);
+        line.Surface.Submit(line.Compositor.Pixels, line.StyleOpacity * sample.Opacity);
+    }
+
+    private bool TryRenderLine(VisibleLine line, TimeSpan now, double deltaSeconds)
+    {
+        try
+        {
+            RenderLine(line, now, deltaSeconds);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // A transient Win32 failure (topology change, session switch) must
+            // only drop this line, never escape the DispatcherTimer callback.
+            var win32 = ex as Win32Exception;
+            AppLog.Error(
+                $"Line rendering failed (Win32 error {win32?.NativeErrorCode.ToString(CultureInfo.InvariantCulture) ?? "none"}); closing the surface.",
+                ex);
+            line.Surface.Close();
+            return false;
+        }
+    }
+
+    private void OnFrameTick(TimeSpan now, double deltaSeconds)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        foreach (var line in _lines.Values.ToList())
+        {
+            if (!TryRenderLine(line, now, deltaSeconds))
+            {
+                _lines.Remove(line.LineIndex);
+            }
+        }
+
+        if (_previewLine is not null && !TryRenderLine(_previewLine, now, deltaSeconds))
+        {
+            _previewLine = null;
+        }
+
+        if (_fading.Count > 0)
+        {
+            foreach (var pair in _fading.ToList())
+            {
+                var line = pair.Key;
+                if (!TryRenderLine(line, now, deltaSeconds) || line.Timeline.ExitCompleted(now))
+                {
+                    _fading.Remove(line);
+                    line.Surface.Close();
+                }
+            }
+        }
+
+        UpdateClockState();
+    }
+
+    private void UpdateClockState()
+    {
+        if (_disposed || !_userVisible || _fullscreenHidden)
+        {
+            ReleaseFadingSurfaces();
+            _clock.Stop();
+            return;
+        }
+
+        var anySurface = _lines.Count > 0 || _fading.Count > 0 || _previewLine is not null;
+        if (anySurface)
+        {
+            _clock.Start();
+        }
+        else
+        {
+            _clock.Stop();
+        }
+    }
+
+    private void ReleaseFadingSurfaces()
+    {
+        if (_fading.Count == 0)
+        {
+            return;
+        }
+
+        // A hidden overlay does not tick, so a fade would freeze with its HWND,
+        // DIB and glyph references alive. The old hidden window completed and
+        // closed, so release the fading surfaces now instead of on resume.
+        foreach (var line in _fading.Keys)
+        {
+            line.Timeline.SetMotionEnabled(false);
+            line.Surface.Close();
+        }
+
+        _fading.Clear();
     }
 
     private void StopPreviewTimers()
@@ -913,6 +1078,39 @@ public sealed class OverlayManager : IDisposable
         }
 
         _previewTimers.Clear();
+    }
+
+    private static AnimationSettings CreateAnimationSettings(AppConfig config)
+    {
+        var animation = config.Animation;
+        return new AnimationSettings(
+            animation.Elastic,
+            animation.Rotate,
+            animation.FlyIn,
+            animation.ColorGlow,
+            animation.SpeedMultiplier,
+            animation.JitterPixels,
+            animation.JitterDegrees,
+            animation.FadeOutMs,
+            animation.Perspective3D,
+            animation.PerspectiveYawMax,
+            animation.PerspectivePitchMax,
+            animation.PerspectiveRollMax,
+            animation.PerspectiveStrength,
+            animation.FloatAmplitude,
+            animation.FloatSpeed,
+            animation.ShakeAmplitude,
+            animation.PerspectiveDirection,
+            animation.MotionMode,
+            animation.ExitEffect);
+    }
+
+    private static Random CreateRandom()
+    {
+        var value = Environment.GetEnvironmentVariable(SeedVariable);
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed)
+            ? new Random(seed)
+            : new Random();
     }
 
     private static class NativeMethods
@@ -928,7 +1126,7 @@ public sealed class OverlayManager : IDisposable
 
         /// <summary>
         /// Pages out an idle working set without releasing committed memory.
-        /// Called only when no lyric/preview window is on screen.
+        /// Called only when no lyric/preview surface is on screen.
         /// </summary>
         internal static void TrimWorkingSet() =>
             SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
@@ -966,16 +1164,19 @@ public sealed class OverlayManager : IDisposable
         public VisibleLine(
             int lineIndex,
             LyricLine line,
-            LyricLineWindow window,
-            LyricLineVisual visual,
-            PixelRect anchor,
+            PreparedLine prepared,
             double dpiScale)
         {
             LineIndex = lineIndex;
             Line = line;
-            Window = window;
-            Visual = visual;
-            Anchor = anchor;
+            Surface = prepared.Surface;
+            Plan = prepared.Plan;
+            Timeline = prepared.Timeline;
+            Compositor = prepared.Compositor;
+            Anchor = prepared.Anchor;
+            OffsetX = prepared.OffsetX;
+            OffsetY = prepared.OffsetY;
+            StyleOpacity = prepared.StyleOpacity;
             DpiScale = dpiScale;
         }
 
@@ -983,16 +1184,34 @@ public sealed class OverlayManager : IDisposable
 
         public LyricLine Line { get; }
 
-        public LyricLineWindow Window { get; }
+        public LineRenderSurface Surface { get; }
 
-        public LyricLineVisual Visual { get; }
+        public LineLayoutPlan Plan { get; }
+
+        public LineAnimationTimeline Timeline { get; }
+
+        public LineCompositor Compositor { get; }
 
         public PixelRect Anchor { get; }
+
+        public int OffsetX { get; }
+
+        public int OffsetY { get; }
+
+        public double StyleOpacity { get; }
 
         public double DpiScale { get; }
 
         public int ShownUnitCount { get; set; }
     }
 
-    private sealed record PreparedLine(LyricLineWindow Window, LyricLineVisual Visual, PixelRect Anchor);
+    private sealed record PreparedLine(
+        LineRenderSurface Surface,
+        LineLayoutPlan Plan,
+        LineAnimationTimeline Timeline,
+        LineCompositor Compositor,
+        PixelRect Anchor,
+        int OffsetX,
+        int OffsetY,
+        double StyleOpacity);
 }

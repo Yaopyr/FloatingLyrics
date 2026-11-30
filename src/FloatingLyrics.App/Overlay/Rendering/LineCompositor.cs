@@ -85,11 +85,15 @@ public sealed class LineCompositor
     /// Configured style opacity; applied once over the finished buffer together
     /// with <see cref="LineSample.Opacity"/>, like the old window opacity.
     /// </param>
+    /// <param name="offsetX">Device-pixel offset of the content inside the surface.</param>
+    /// <param name="offsetY">Device-pixel offset of the content inside the surface.</param>
     public unsafe void Render(
         LineLayoutPlan plan,
         LineSample sample,
         double dpiScale,
-        double surfaceOpacity)
+        double surfaceOpacity,
+        int offsetX = 0,
+        int offsetY = 0)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sample);
@@ -131,7 +135,9 @@ public sealed class LineCompositor
                     planeSize,
                     plan.PlaneToWindow,
                     sample,
-                    dpiScale);
+                    dpiScale,
+                    offsetX,
+                    offsetY);
             }
 
             // The translation shares the line transform but has its own fade, so
@@ -152,7 +158,9 @@ public sealed class LineCompositor
                     planeSize,
                     plan.PlaneToWindow,
                     sample,
-                    dpiScale);
+                    dpiScale,
+                    offsetX,
+                    offsetY);
             }
         }
 
@@ -170,7 +178,9 @@ public sealed class LineCompositor
         Size planeSize,
         Matrix3D planeToWindow,
         LineSample line,
-        double dpiScale)
+        double dpiScale,
+        int offsetX,
+        int offsetY)
     {
         var quad = GlyphQuad.Project(planeToWindow, bounds, frame, planeSize, line, dpiScale);
         var opacity = Math.Clamp(quad.Opacity, 0, 1);
@@ -179,7 +189,18 @@ public sealed class LineCompositor
             return;
         }
 
-        Draw(target, GetBitmap(bitmap), quad.Corners, opacity);
+        var corners = quad.Corners;
+        if (offsetX != 0 || offsetY != 0)
+        {
+            // The surface adds a transparent border around the content, so the
+            // whole line is shifted into the padded pixel buffer.
+            for (var i = 0; i < corners.Length; i++)
+            {
+                corners[i] = new Point(corners[i].X + offsetX, corners[i].Y + offsetY);
+            }
+        }
+
+        Draw(target, GetBitmap(bitmap), corners, opacity);
     }
 
     private unsafe void Draw(byte* target, CachedBitmap source, Point[] corners, double opacity)
