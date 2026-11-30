@@ -128,11 +128,8 @@ public sealed class OverlayManager : IDisposable
             _fading.Clear();
         }
 
-        foreach (var line in _lines.Values)
-        {
-            line.Visual.SetMotionEnabled(false);
-        }
-
+        // The exit animation decides whether the ambient drift keeps running
+        // (dust) or freezes first (the other effects).
         var fading = _lines.Values.Select(line => (line.Window, line.Anchor, line.Visual)).ToList();
         _lines.Clear();
         foreach (var (window, anchor, visual) in fading)

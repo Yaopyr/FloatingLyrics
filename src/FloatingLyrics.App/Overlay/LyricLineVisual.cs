@@ -34,6 +34,9 @@ public sealed class LyricLineVisual : Canvas
     private const double DustMarginDip = 180;
     private const double DustMaxSeconds = 2.1;
 
+    // The dust loop follows the compositor but is gated to at most 60 FPS.
+    private const double MaxFrameRate = 60.0;
+
     // A fully transparent Canvas can be ignored when the 3D visual host
     // computes its texture bounds. A 1/255 alpha background pins the full
     // plane rectangle so a flying-in glyph cannot rescale the whole texture.
@@ -74,7 +77,8 @@ public sealed class LyricLineVisual : Canvas
     private double _lineShakePhaseY;
     private bool _hasFloat;
     private Window? _dustWindow;
-    private DispatcherTimer? _dustTimer;
+    private EventHandler? _dustRendering;
+    private double _dustNextFrameSeconds;
     private Stopwatch? _dustClock;
     private WriteableBitmap? _dustBitmap;
     private byte[]? _dustFrame;
@@ -86,6 +90,14 @@ public sealed class LyricLineVisual : Canvas
     private double _dustOffsetX;
     private double _dustOffsetY;
     private Window? _dustHostWindow;
+    private bool _dustFollowMotion;
+    private MotionMode _dustMotionMode;
+    private double _dustBaseFloatX;
+    private double _dustBaseFloatY;
+    private double[]? _dustBaseGlyphX;
+    private double[]? _dustBaseGlyphY;
+    private double[]? _dustShiftX;
+    private double[]? _dustShiftY;
     private bool _hasShake;
     private bool _motionControllable;
     private bool _motionEnabled;
@@ -539,7 +551,12 @@ public sealed class LyricLineVisual : Canvas
     /// </summary>
     public int PlayExitAnimation(ExitEffect effect, int durationMs)
     {
-        SetMotionEnabled(false);
+        // Dust keeps the ambient float/shake running so the line drifts while
+        // it crumbles; every other exit freezes the line first.
+        if (effect != ExitEffect.Dust)
+        {
+            SetMotionEnabled(false);
+        }
         if (effect == ExitEffect.Fade)
         {
             return 0;
@@ -731,6 +748,8 @@ public sealed class LyricLineVisual : Canvas
             (int)Math.Ceiling(Math.Sqrt((double)snapshotWidth * snapshotHeight / 12000)));
         var particles = new List<DustParticle>(4096);
         var maxEnd = 0.0;
+        var inkMinX = int.MaxValue;
+        var inkMaxX = int.MinValue;
         for (var y = 0; y < snapshotHeight; y += block)
         {
             var height = Math.Min(block, snapshotHeight - y);
@@ -742,6 +761,8 @@ public sealed class LyricLineVisual : Canvas
                     continue;
                 }
 
+                inkMinX = Math.Min(inkMinX, x);
+                inkMaxX = Math.Max(inkMaxX, x + width);
                 var delay = 0.52 * (x / (double)snapshotWidth) + _random.NextDouble() * 0.18;
                 var life = 1.1 + _random.NextDouble() * 0.3;
                 particles.Add(new DustParticle
@@ -767,6 +788,33 @@ public sealed class LyricLineVisual : Canvas
         if (particles.Count == 0)
         {
             return FadeDustFallback();
+        }
+
+        // The line keeps drifting during the dissolution. Remember where each
+        // glyph was when the snapshot was taken so the particles can follow
+        // the live float/shake instead of freezing with the bitmap.
+        var glyphCount = _unitHosts.Count;
+        _dustFollowMotion = _motionControllable && _motionEnabled && glyphCount > 0;
+        _dustMotionMode = _motionMode;
+        if (_dustFollowMotion)
+        {
+            _dustBaseFloatX = _floatTranslate?.X ?? 0;
+            _dustBaseFloatY = _floatTranslate?.Y ?? 0;
+            _dustBaseGlyphX = new double[glyphCount];
+            _dustBaseGlyphY = new double[glyphCount];
+            _dustShiftX = new double[glyphCount];
+            _dustShiftY = new double[glyphCount];
+            var copy = Math.Min(glyphCount, _shakeTransforms.Count);
+            for (var i = 0; i < copy; i++)
+            {
+                _dustBaseGlyphX[i] = _shakeTransforms[i].X;
+                _dustBaseGlyphY[i] = _shakeTransforms[i].Y;
+            }
+
+            if (_dustMotionMode == MotionMode.PerCharacter && inkMaxX > inkMinX)
+            {
+                AssignParticleGlyphs(particles, inkMinX, inkMaxX, glyphCount);
+            }
         }
 
         var margin = (int)Math.Ceiling(DustMarginDip * dpr);
@@ -834,6 +882,7 @@ public sealed class LyricLineVisual : Canvas
         _dustSnapshotHeight = snapshotHeight;
         _dustDpr = dpr;
         _dustClock = Stopwatch.StartNew();
+        _dustNextFrameSeconds = 0;
 
         AlignDustWindow();
 
@@ -849,16 +898,15 @@ public sealed class LyricLineVisual : Canvas
             child.Visibility = Visibility.Collapsed;
         }
 
-        _dustTimer = new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(33),
-        };
-        _dustTimer.Tick += OnDustTick;
-        _dustTimer.Start();
+        // DispatcherTimer is quantized to the ~15.6 ms system tick, which
+        // halves the effective rate; drive the dust from the compositor and
+        // gate it to 60 FPS instead.
+        _dustRendering = (_, _) => OnDustFrame();
+        CompositionTarget.Rendering += _dustRendering;
         return (int)Math.Min(2100, Math.Ceiling(maxEnd * 1000));
     }
 
-    private void OnDustTick(object? sender, EventArgs e)
+    private void OnDustFrame()
     {
         if (_dustClock is null || _dustBitmap is null || _dustFrame is null)
         {
@@ -873,6 +921,14 @@ public sealed class LyricLineVisual : Canvas
             return;
         }
 
+        if (elapsed < _dustNextFrameSeconds)
+        {
+            return;
+        }
+
+        // A small tolerance keeps a 60 Hz compositor from skipping every
+        // other frame when its interval lands a hair under 1/60 s.
+        _dustNextFrameSeconds = elapsed + 1.0 / MaxFrameRate - 0.0015;
         AlignDustWindow();
         ComposeDustFrame(elapsed);
         _dustBitmap.WritePixels(
@@ -900,6 +956,10 @@ public sealed class LyricLineVisual : Canvas
         var snapshotWidth = _dustSnapshotWidth;
         var dpr = _dustDpr;
         Array.Clear(buffer, 0, buffer.Length);
+        if (_dustFollowMotion)
+        {
+            UpdateDustMotionShift();
+        }
 
         foreach (var particle in particles)
         {
@@ -922,6 +982,16 @@ public sealed class LyricLineVisual : Canvas
                     + Math.Sin(5 * t + particle.Phase) * 7 * t) * dpr;
                 scale = 1 - 0.65 * life;
                 opacity = 1 - Math.Pow(life, 1.6);
+            }
+
+            if (_dustFollowMotion
+                && _dustShiftX is not null
+                && _dustShiftY is not null
+                && particle.GlyphIndex >= 0
+                && particle.GlyphIndex < _dustShiftX.Length)
+            {
+                dx += _dustShiftX[particle.GlyphIndex] * dpr;
+                dy += _dustShiftY[particle.GlyphIndex] * dpr;
             }
 
             var targetWidth = Math.Max(1, (int)Math.Round(particle.SourceWidth * scale));
@@ -979,6 +1049,67 @@ public sealed class LyricLineVisual : Canvas
         }
     }
 
+    /// <summary>
+    /// Distributes particles across the line's glyphs by their horizontal
+    /// position, so per-character float/shake can be applied to each block.
+    /// The mapping is proportional over the snapshot's ink range, which is
+    /// accurate enough for the few-pixel ambient motion.
+    /// </summary>
+    private void AssignParticleGlyphs(
+        List<DustParticle> particles,
+        int inkMinX,
+        int inkMaxX,
+        int glyphCount)
+    {
+        var cuts = new double[glyphCount];
+        var total = 0.0;
+        for (var i = 0; i < glyphCount; i++)
+        {
+            total += Math.Max(0.001, _unitHosts[i].Width);
+            cuts[i] = total;
+        }
+
+        var span = inkMaxX - inkMinX;
+        foreach (var particle in particles)
+        {
+            var fraction = Math.Clamp(
+                (particle.SourceX + particle.SourceWidth / 2.0 - inkMinX) / span,
+                0,
+                1);
+            var index = 0;
+            while (index < glyphCount - 1 && fraction * total > cuts[index])
+            {
+                index++;
+            }
+
+            particle.GlyphIndex = index;
+        }
+    }
+
+    private void UpdateDustMotionShift()
+    {
+        if (_dustShiftX is null || _dustShiftY is null)
+        {
+            return;
+        }
+
+        if (_dustMotionMode == MotionMode.WholeLine)
+        {
+            var dx = (_floatTranslate?.X ?? 0) - _dustBaseFloatX;
+            var dy = (_floatTranslate?.Y ?? 0) - _dustBaseFloatY;
+            Array.Fill(_dustShiftX, dx);
+            Array.Fill(_dustShiftY, dy);
+            return;
+        }
+
+        var count = Math.Min(_dustShiftX.Length, _shakeTransforms.Count);
+        for (var i = 0; i < count; i++)
+        {
+            _dustShiftX[i] = _shakeTransforms[i].X - (_dustBaseGlyphX?[i] ?? 0);
+            _dustShiftY[i] = _shakeTransforms[i].Y - (_dustBaseGlyphY?[i] ?? 0);
+        }
+    }
+
     private int FadeDustFallback()
     {
         AppLog.Info("Dust exit fell back to a 350 ms fade.");
@@ -1009,11 +1140,10 @@ public sealed class LyricLineVisual : Canvas
 
     private void StopDust()
     {
-        if (_dustTimer is not null)
+        if (_dustRendering is not null)
         {
-            _dustTimer.Stop();
-            _dustTimer.Tick -= OnDustTick;
-            _dustTimer = null;
+            CompositionTarget.Rendering -= _dustRendering;
+            _dustRendering = null;
         }
 
         _dustClock = null;
@@ -1024,6 +1154,11 @@ public sealed class LyricLineVisual : Canvas
         _dustOffsetX = 0;
         _dustOffsetY = 0;
         _dustHostWindow = null;
+        _dustFollowMotion = false;
+        _dustBaseGlyphX = null;
+        _dustBaseGlyphY = null;
+        _dustShiftX = null;
+        _dustShiftY = null;
         var window = _dustWindow;
         _dustWindow = null;
         if (window is not null)
@@ -1089,6 +1224,9 @@ public sealed class LyricLineVisual : Canvas
         public double Delay { get; init; }
 
         public double Life { get; init; }
+
+        /// <summary>Glyph whose live float/shake the block follows.</summary>
+        public int GlyphIndex { get; set; }
     }
 
     private static void Animate(
