@@ -1180,9 +1180,170 @@ public sealed class LyricLineVisual : Canvas
     }
 
     /// <summary>
+    /// Copies the plane's live layout into a detached visual tree and renders
+    /// that instead of the hosted visual, which would otherwise invalidate the
+    /// live 3D viewport.
+    /// </summary>
+    private bool TryCreatePlaneSnapshot(
+        double dpr,
+        out byte[] pixels,
+        out int width,
+        out int height)
+    {
+        pixels = null!;
+        width = 0;
+        height = 0;
+        var plane = _plane;
+        if (plane is null)
+        {
+            return false;
+        }
+
+        var planeWidth = plane.ActualWidth > 0 ? plane.ActualWidth : plane.Width;
+        var planeHeight = plane.ActualHeight > 0 ? plane.ActualHeight : plane.Height;
+        if (planeWidth < 1 || planeHeight < 1)
+        {
+            return false;
+        }
+
+        width = (int)Math.Ceiling(planeWidth * dpr);
+        height = (int)Math.Ceiling(planeHeight * dpr);
+        if (width < 2 || height < 2)
+        {
+            return false;
+        }
+
+        try
+        {
+            var snapshotPlane = new Canvas
+            {
+                Width = planeWidth,
+                Height = planeHeight,
+                Background = PlaneBoundsBrush,
+                ClipToBounds = false,
+                IsHitTestVisible = false,
+            };
+
+            var snapshotLayer = new Canvas
+            {
+                Width = _motionLayer.Width,
+                Height = _motionLayer.Height,
+                Opacity = _motionLayer.Opacity,
+                RenderTransformOrigin = _motionLayer.RenderTransformOrigin,
+                RenderTransform = CloneTransform(_motionLayer.RenderTransform),
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(snapshotLayer, Canvas.GetLeft(_motionLayer));
+            Canvas.SetTop(snapshotLayer, Canvas.GetTop(_motionLayer));
+            snapshotPlane.Children.Add(snapshotLayer);
+
+            for (var i = 0; i < _unitHosts.Count && i < _unitImages.Count; i++)
+            {
+                var host = _unitHosts[i];
+                var image = _unitImages[i];
+                var snapshotHost = new Canvas
+                {
+                    Width = host.Width,
+                    Height = host.Height,
+                    Opacity = host.Opacity,
+                    RenderTransform = CloneTransform(host.RenderTransform),
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(snapshotHost, Canvas.GetLeft(host));
+                Canvas.SetTop(snapshotHost, Canvas.GetTop(host));
+
+                var snapshotImage = new Image
+                {
+                    Source = image.Source,
+                    Width = image.Width,
+                    Height = image.Height,
+                    Stretch = image.Stretch,
+                    Opacity = image.Opacity,
+                    RenderTransformOrigin = image.RenderTransformOrigin,
+                    RenderTransform = CloneTransform(image.RenderTransform),
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(snapshotImage, Canvas.GetLeft(image));
+                Canvas.SetTop(snapshotImage, Canvas.GetTop(image));
+                snapshotHost.Children.Add(snapshotImage);
+                snapshotLayer.Children.Add(snapshotHost);
+            }
+
+            if (_translationImage is not null)
+            {
+                var translation = _translationImage;
+                var snapshotTranslation = new Image
+                {
+                    Source = translation.Source,
+                    Width = translation.Width,
+                    Height = translation.Height,
+                    Stretch = translation.Stretch,
+                    Opacity = translation.Opacity,
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(snapshotTranslation, Canvas.GetLeft(translation));
+                Canvas.SetTop(snapshotTranslation, Canvas.GetTop(translation));
+                snapshotLayer.Children.Add(snapshotTranslation);
+            }
+
+            snapshotPlane.Measure(new Size(planeWidth, planeHeight));
+            snapshotPlane.Arrange(new Rect(0, 0, planeWidth, planeHeight));
+            snapshotPlane.UpdateLayout();
+
+            var bitmap = new RenderTargetBitmap(
+                width,
+                height,
+                96 * dpr,
+                96 * dpr,
+                PixelFormats.Pbgra32);
+            bitmap.Render(snapshotPlane);
+            pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static Transform? CloneTransform(Transform? source)
+    {
+        switch (source)
+        {
+            case null:
+                return null;
+            case TransformGroup group:
+                var clone = new TransformGroup();
+                foreach (var child in group.Children)
+                {
+                    var cloned = CloneTransform(child);
+                    if (cloned is not null)
+                    {
+                        clone.Children.Add(cloned);
+                    }
+                }
+
+                return clone;
+            case TranslateTransform translate:
+                return new TranslateTransform(translate.X, translate.Y);
+            case RotateTransform rotate:
+                return new RotateTransform(rotate.Angle, rotate.CenterX, rotate.CenterY);
+            case ScaleTransform scale:
+                return new ScaleTransform(scale.ScaleX, scale.ScaleY, scale.CenterX, scale.CenterY);
+            case MatrixTransform matrix:
+                return new MatrixTransform(matrix.Matrix);
+            case SkewTransform skew:
+                return new SkewTransform(skew.AngleX, skew.AngleY, skew.CenterX, skew.CenterY);
+            default:
+                return (Transform)source.Clone();
+        }
+    }
+
+    /// <summary>
     /// Rebuilds the projected line into a window-sized snapshot from a fast 2D
-    /// rasterization of the plane. The quad matrix maps plane points into the
-    /// viewport, so every destination pixel is inverse-mapped and sampled.
+    /// rasterization of a detached copy of the plane. The live visual is never
+    /// rendered, so the 3D viewport keeps its texture and cannot flash blank.
     /// </summary>
     private bool TryRenderProjectedDust(
         FrameworkElement root,
@@ -1192,33 +1353,7 @@ public sealed class LyricLineVisual : Canvas
         out byte[] snapshot)
     {
         snapshot = null!;
-        var plane = _plane;
-        if (plane is null || plane.ActualWidth < 1 || plane.ActualHeight < 1)
-        {
-            return false;
-        }
-
-        var planeWidth = (int)Math.Ceiling(plane.ActualWidth * dpr);
-        var planeHeight = (int)Math.Ceiling(plane.ActualHeight * dpr);
-        if (planeWidth < 2 || planeHeight < 2)
-        {
-            return false;
-        }
-
-        byte[] planePixels;
-        try
-        {
-            var bitmap = new RenderTargetBitmap(
-                planeWidth,
-                planeHeight,
-                96 * dpr,
-                96 * dpr,
-                PixelFormats.Pbgra32);
-            bitmap.Render(plane);
-            planePixels = new byte[planeWidth * planeHeight * 4];
-            bitmap.CopyPixels(planePixels, planeWidth * 4, 0);
-        }
-        catch
+        if (!TryCreatePlaneSnapshot(dpr, out var planePixels, out var planeWidth, out var planeHeight))
         {
             return false;
         }
