@@ -13,13 +13,32 @@ namespace FloatingLyrics.App.Overlay;
 /// </summary>
 public sealed class GlyphBitmapCache
 {
-    private const int Capacity = 500;
+    public const long DefaultBudgetBytes = 24L * 1024 * 1024;
+
     private const int GlowDirections = 16;
     private static readonly double[] GlowFalloff = [1.0, 0.55];
 
     private readonly TextMeasurer _measurer = new();
     private readonly Dictionary<Key, LinkedListNode<Entry>> _map = new();
     private readonly LinkedList<Entry> _order = new();
+
+    public GlyphBitmapCache(long budgetBytes = DefaultBudgetBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(budgetBytes);
+        BudgetBytes = budgetBytes;
+    }
+
+    /// <summary>
+    /// Soft byte budget for the baked bitmaps; eviction follows LRU order until
+    /// the estimate fits again. An entry larger than the whole budget is not
+    /// retained.
+    /// </summary>
+    public long BudgetBytes { get; }
+
+    /// <summary>
+    /// Sum of <c>PixelWidth * PixelHeight * 4</c> over the retained bitmaps.
+    /// </summary>
+    public long EstimatedBytes { get; private set; }
 
     public BitmapSource Get(string text, GlyphStyle style)
     {
@@ -34,8 +53,10 @@ public sealed class GlyphBitmapCache
         }
 
         var bitmap = Render(key.Text, style);
-        var node = _order.AddFirst(new Entry(key, bitmap));
+        var entry = new Entry(key, bitmap, EntryBytes(bitmap));
+        var node = _order.AddFirst(entry);
         _map[key] = node;
+        EstimatedBytes += entry.Bytes;
         Trim();
         return bitmap;
     }
@@ -44,6 +65,7 @@ public sealed class GlyphBitmapCache
     {
         _map.Clear();
         _order.Clear();
+        EstimatedBytes = 0;
     }
 
     internal static double ComputePadding(GlyphStyle style)
@@ -56,12 +78,16 @@ public sealed class GlyphBitmapCache
 
     private void Trim()
     {
-        while (_order.Count > Capacity && _order.Last is { } last)
+        while (EstimatedBytes > BudgetBytes && _order.Last is { } last)
         {
             _map.Remove(last.Value.Key);
             _order.RemoveLast();
+            EstimatedBytes -= last.Value.Bytes;
         }
     }
+
+    private static long EntryBytes(BitmapSource bitmap) =>
+        (long)bitmap.PixelWidth * bitmap.PixelHeight * 4;
 
     private BitmapSource Render(string text, GlyphStyle style)
     {
@@ -136,5 +162,5 @@ public sealed class GlyphBitmapCache
 
     private readonly record struct Key(string Text, GlyphStyle Style);
 
-    private sealed record Entry(Key Key, BitmapSource Bitmap);
+    private sealed record Entry(Key Key, BitmapSource Bitmap, long Bytes);
 }

@@ -57,12 +57,16 @@ dotnet test tests/FloatingLyrics.Core.Tests/FloatingLyrics.Core.Tests.csproj -c 
 dotnet publish src/FloatingLyrics.App/FloatingLyrics.App.csproj `
   -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
-  -p:EnableCompressionInSingleFile=true `
+  -p:EnableCompressionInSingleFile=false `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -o artifacts/publish
 ```
 
 产物位于 `artifacts/publish/FloatingLyrics.exe`。
+
+单文件压缩关闭后，exe 体积约为 190MB（开启压缩时约 78MB）。这是有意的取舍：压缩需要程序启动时把打包的运行时和程序集解压到临时目录，既增加启动耗时，也让进程的私有内存更难压到 100MB 以内；关闭压缩后运行时直接从可执行文件映射，启动更快、内存更稳定。产物仍然是单个自包含 exe。
+
+可以把发布目录里的 exe 复制到任意位置运行；配置和日志仍写入 `%APPDATA%\FloatingLyrics\`。
 
 ## 配置
 
