@@ -2,6 +2,15 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
 
+    <!-- Control templates for the slot-bearing controls live next to their
+         code-behind; merging them here keeps one entry point for the settings
+         pages. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Controls/SettingCard.xaml" />
+        <ResourceDictionary Source="Controls/SettingRow.xaml" />
+        <ResourceDictionary Source="Controls/Expander.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
     <!-- Dark acrylic palette shared by the settings shell and its pages. -->
     <SolidColorBrush x:Key="BrushBackground" Color="#0F1115" />
     <SolidColorBrush x:Key="BrushGlass" Color="#14FFFFFF" />
@@ -13,8 +22,10 @@
     <SolidColorBrush x:Key="BrushAccent" Color="#FF6B9A" />
     <SolidColorBrush x:Key="BrushAccentSoft" Color="#2EFF6B9A" />
     <SolidColorBrush x:Key="BrushHover" Color="#14FFFFFF" />
+    <SolidColorBrush x:Key="BrushPressed" Color="#24FFFFFF" />
     <SolidColorBrush x:Key="BrushInput" Color="#0FFFFFFF" />
     <SolidColorBrush x:Key="BrushSuccess" Color="#7BD88F" />
+    <SolidColorBrush x:Key="BrushWarning" Color="#FFD166" />
     <SolidColorBrush x:Key="BrushError" Color="#FF8A94" />
     <SolidColorBrush x:Key="BrushDanger" Color="#E81123" />
     <SolidColorBrush x:Key="BrushOnAccent" Color="#1A0C12" />
@@ -177,6 +188,50 @@
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="#24FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Compact square ghost button used by info bars and expanders. -->
+    <Style x:Key="FluentIconButton" TargetType="Button">
+        <Setter Property="Width" Value="26" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="Foreground" Value="{StaticResource BrushMuted}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="Bd"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
+                                Background="Transparent" />
+                        <ContentPresenter HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                        <Border x:Name="Ring"
+                                Margin="1"
+                                CornerRadius="5"
+                                BorderBrush="Transparent"
+                                BorderThickness="2"
+                                IsHitTestVisible="False" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrushHover}" />
+                            <Setter Property="Foreground" Value="{StaticResource BrushText}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource BrushPressed}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource BrushAccent}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
@@ -359,7 +414,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
                     <Border x:Name="Bd"
-                            CornerRadius="8"
+                            CornerRadius="{StaticResource CornerRadiusControl}"
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
@@ -596,7 +651,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Bd"
-                            CornerRadius="8"
+                            CornerRadius="{StaticResource CornerRadiusControl}"
                             Background="{StaticResource BrushInput}"
                             BorderBrush="{StaticResource BrushStroke}"
                             BorderThickness="1">
@@ -649,7 +704,7 @@
                             <Border Background="{StaticResource BrushPopup}"
                                     BorderBrush="{StaticResource BrushStrokeStrong}"
                                     BorderThickness="1"
-                                    CornerRadius="8"
+                                    CornerRadius="{StaticResource CornerRadiusControl}"
                                     Margin="0,4,0,0"
                                     MinWidth="{TemplateBinding ActualWidth}"
                                     MaxHeight="{TemplateBinding MaxDropDownHeight}">
