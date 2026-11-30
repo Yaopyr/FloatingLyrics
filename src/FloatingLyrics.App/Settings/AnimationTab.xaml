@@ -23,6 +23,34 @@
                 </StackPanel>
             </Border>
 
+            <TextBlock Text="消失效果" Style="{DynamicResource SectionTitle}" />
+            <Border Style="{DynamicResource CardBorder}" Margin="0,0,0,16">
+                <StackPanel>
+                    <WrapPanel Margin="0,0,0,4">
+                        <CheckBox x:Name="ExitFadeCheck" Content="淡出"
+                                  Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
+                                  Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                        <CheckBox x:Name="ExitScatterCheck" Content="散开"
+                                  Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
+                                  Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                        <CheckBox x:Name="ExitFloatUpCheck" Content="上浮"
+                                  Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
+                                  Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                        <CheckBox x:Name="ExitShrinkCheck" Content="缩小"
+                                  Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
+                                  Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                        <CheckBox x:Name="ExitReverseCheck" Content="逐字反向"
+                                  Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
+                                  Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                        <CheckBox x:Name="ExitDustCheck" Content="尘埃"
+                                  Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
+                                  Checked="OnControlChanged" Unchecked="OnControlChanged" />
+                    </WrapPanel>
+                    <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）；“淡出”的时长由“旧句淡出时长”控制。"
+                               Style="{DynamicResource SettingHint}" />
+                </StackPanel>
+            </Border>
+
             <TextBlock Text="节奏" Style="{DynamicResource SectionTitle}" />
             <Border Style="{DynamicResource CardBorder}" Margin="0,0,0,16">
                 <StackPanel>
@@ -203,37 +231,6 @@
                                   SelectionChanged="OnSelectionChanged" />
                     </Grid>
                     <TextBlock Text="整句：整行一起漂浮晃动；单字：每个字独立漂浮、独立抖动。"
-                               Style="{DynamicResource SettingHint}"
-                               Margin="0,0,0,14" />
-
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="140" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="消失效果" Style="{DynamicResource SettingLabel}" VerticalAlignment="Top" />
-                        <WrapPanel Grid.Column="1">
-                            <CheckBox x:Name="ExitFadeCheck" Content="淡出"
-                                      Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
-                                      Checked="OnControlChanged" Unchecked="OnControlChanged" />
-                            <CheckBox x:Name="ExitScatterCheck" Content="散开"
-                                      Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
-                                      Checked="OnControlChanged" Unchecked="OnControlChanged" />
-                            <CheckBox x:Name="ExitFloatUpCheck" Content="上浮"
-                                      Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
-                                      Checked="OnControlChanged" Unchecked="OnControlChanged" />
-                            <CheckBox x:Name="ExitShrinkCheck" Content="缩小"
-                                      Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
-                                      Checked="OnControlChanged" Unchecked="OnControlChanged" />
-                            <CheckBox x:Name="ExitReverseCheck" Content="逐字反向"
-                                      Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
-                                      Checked="OnControlChanged" Unchecked="OnControlChanged" />
-                            <CheckBox x:Name="ExitDustCheck" Content="尘埃"
-                                      Style="{DynamicResource DarkCheckBox}" Margin="0,0,16,8"
-                                      Checked="OnControlChanged" Unchecked="OnControlChanged" />
-                        </WrapPanel>
-                    </Grid>
-                    <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）；“淡出”的时长由“旧句淡出时长”控制。"
                                Style="{DynamicResource SettingHint}"
                                Margin="0,0,0,14" />
 
