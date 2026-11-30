@@ -13,7 +13,7 @@ public class DustExitTests
     {
         var frame = CreateOpaqueRed(4, 4);
 
-        using var dust = DustExit.Create(frame, 4, 4, dpr: 1, marginPixels: 2, seed: 1234);
+        using var dust = DustExit.Create(frame, 4, 4, dpr: 1, paddingPixels: 2, seed: 1234);
 
         Assert.True(dust.ParticleCount > 0);
         Assert.Equal(8, dust.PixelWidth);
@@ -33,7 +33,7 @@ public class DustExitTests
     [Fact]
     public void Render_AtZero_StillContainsTheOriginalRed()
     {
-        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, marginPixels: 2, seed: 7);
+        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, paddingPixels: 2, seed: 7);
         var target = new byte[dust.PixelWidth * dust.PixelHeight * 4];
 
         dust.Render(0, target, dust.PixelWidth, dust.PixelHeight);
@@ -44,7 +44,7 @@ public class DustExitTests
     [Fact]
     public void Render_AfterMaxSeconds_IsFullyTransparent()
     {
-        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, marginPixels: 2, seed: 7);
+        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, paddingPixels: 2, seed: 7);
         var target = new byte[dust.PixelWidth * dust.PixelHeight * 4];
 
         dust.Render(3.0, target, dust.PixelWidth, dust.PixelHeight);
@@ -57,7 +57,7 @@ public class DustExitTests
     public void Create_TransparentSnapshot_HasNoParticlesAndRendersTransparent()
     {
         var frame = new byte[4 * 4 * 4];
-        using var dust = DustExit.Create(frame, 4, 4, dpr: 1, marginPixels: 2, seed: 99);
+        using var dust = DustExit.Create(frame, 4, 4, dpr: 1, paddingPixels: 2, seed: 99);
         var target = new byte[dust.PixelWidth * dust.PixelHeight * 4];
 
         dust.Render(0.5, target, dust.PixelWidth, dust.PixelHeight);
@@ -67,9 +67,34 @@ public class DustExitTests
     }
 
     [Fact]
+    public void Create_InkInsidePadding_CropsToInkBoundsWithOffset()
+    {
+        // 16x8 snapshot with a 4x4 opaque block at (6, 2): the crop must drop
+        // the empty window padding and expose its origin relative to the snapshot.
+        var frame = new byte[16 * 8 * 4];
+        FillOpaqueRed(frame, 16, 6, 2, 4, 4);
+
+        using var dust = DustExit.Create(frame, 16, 8, dpr: 1, paddingPixels: 2, seed: 3);
+
+        Assert.Equal(4, dust.OffsetX);
+        Assert.Equal(0, dust.OffsetY);
+        Assert.Equal(8, dust.PixelWidth);
+        Assert.Equal(8, dust.PixelHeight);
+
+        var target = new byte[dust.PixelWidth * dust.PixelHeight * 4];
+        dust.Render(0, target, dust.PixelWidth, dust.PixelHeight);
+
+        var left = 6 - dust.OffsetX;
+        var top = 2 - dust.OffsetY;
+        Assert.Equal(255, target[(top * dust.PixelWidth + left) * 4 + 3]);
+        Assert.Equal(255, target[((top + 3) * dust.PixelWidth + left + 3) * 4 + 3]);
+        Assert.Equal(0, target[0 * 4 + 3]);
+    }
+
+    [Fact]
     public void SourceRects_AlwaysLieInsideTheSnapshot()
     {
-        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, marginPixels: 2, seed: 4242);
+        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, paddingPixels: 2, seed: 4242);
         var random = new Random(11);
 
         for (var i = 0; i < 100; i++)
@@ -90,7 +115,7 @@ public class DustExitTests
             8,
             4,
             dpr: 1,
-            marginPixels: 2,
+            paddingPixels: 2,
             seed: 17,
             glyphWidths: [1.0, 1.0]);
 
@@ -129,7 +154,7 @@ public class DustExitTests
     [Fact]
     public void Completed_TransitionsAtTheDissolveLifetime()
     {
-        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, marginPixels: 2, seed: 5);
+        var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, paddingPixels: 2, seed: 5);
 
         Assert.False(dust.Completed(0));
         Assert.True(dust.Completed(DustExit.MaxSeconds));
@@ -151,15 +176,23 @@ public class DustExitTests
     private static byte[] CreateOpaqueRed(int width, int height)
     {
         var pixels = new byte[width * height * 4];
-        for (var i = 0; i < pixels.Length; i += 4)
-        {
-            // Pbgra32 opaque red: B, G, R, A.
-            pixels[i] = 0;
-            pixels[i + 1] = 0;
-            pixels[i + 2] = 255;
-            pixels[i + 3] = 255;
-        }
-
+        FillOpaqueRed(pixels, width, 0, 0, width, height);
         return pixels;
+    }
+
+    private static void FillOpaqueRed(byte[] pixels, int stride, int x, int y, int width, int height)
+    {
+        for (var row = y; row < y + height; row++)
+        {
+            for (var column = x; column < x + width; column++)
+            {
+                var offset = (row * stride + column) * 4;
+                // Pbgra32 opaque red: B, G, R, A.
+                pixels[offset] = 0;
+                pixels[offset + 1] = 0;
+                pixels[offset + 2] = 255;
+                pixels[offset + 3] = 255;
+            }
+        }
     }
 }

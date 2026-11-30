@@ -30,10 +30,16 @@ public sealed class OverlayManager : IDisposable
     private const double TranslationOpacity = 0.85;
     private const int PreviewUnitIntervalMs = 120;
     private const string SeedVariable = "FL_DETERMINISTIC_SEED";
+    private static readonly TimeSpan GlyphCacheLogInterval = TimeSpan.FromSeconds(60);
 
     // The dust overlay reaches this far past the line window on every side so
     // the particles can disperse without being clipped.
     private const double DustMarginDip = 180;
+
+    // The dust buffer is cropped to the ink bounding box. Expanding it by the
+    // window padding plus the old margin keeps at least the old distance from
+    // any ink pixel to the buffer edge, which covers the particle travel.
+    private const double DustCropPaddingDip = WindowPadding + DustMarginDip;
 
     private readonly MonitorService _monitors;
     private readonly GlyphBitmapCache _cache;
@@ -51,6 +57,7 @@ public sealed class OverlayManager : IDisposable
     private string _glyphFontFamily;
     private string _glyphWeight;
     private string _displayDpiSignature;
+    private DateTime _lastGlyphCacheLogUtc = DateTime.MinValue;
     private bool _userVisible = true;
     private bool _fullscreenHidden;
     private bool _disposed;
@@ -308,7 +315,8 @@ public sealed class OverlayManager : IDisposable
         }
 
         _cache.Clear();
-        AppLog.Info("Glyph cache cleared while the overlay is idle.");
+        AppLog.Info(
+            $"Glyph cache cleared while the overlay is idle (estimated {_cache.EstimatedBytes} bytes remaining).");
 
         // Fading surfaces still reference their bitmaps; collect once they are
         // gone so the idle process actually returns the memory.
@@ -1010,15 +1018,15 @@ public sealed class OverlayManager : IDisposable
 
     /// <summary>
     /// Snapshots the last full-opacity compositor frame, starts the particle
-    /// dissolve on a second layered surface expanded by the dust margin and
-    /// closes the line surface immediately. Returns false when the exit must
-    /// fall back to a plain fade.
+    /// dissolve on a second layered surface cropped to the ink plus the old
+    /// travel padding and closes the line surface immediately. Returns false
+    /// when the exit must fall back to a plain fade.
     /// </summary>
     private bool TryStartDust(FadingLine fading, int fadeMs)
     {
         var line = fading.Line;
         var dpr = Math.Clamp(line.DpiScale, 1, 2);
-        var marginPixels = (int)Math.Ceiling(DustMarginDip * dpr);
+        var paddingPixels = (int)Math.Ceiling(DustCropPaddingDip * dpr);
 
         // The compositor's last frame is the full-opacity snapshot; the line
         // surface is closed right after the dust starts and never renders
@@ -1039,7 +1047,7 @@ public sealed class OverlayManager : IDisposable
             snapshotWidth,
             snapshotHeight,
             dpr,
-            marginPixels,
+            paddingPixels,
             _random.Next(),
             glyphWidths);
         if (dust.ParticleCount == 0)
@@ -1067,8 +1075,8 @@ public sealed class OverlayManager : IDisposable
 
         var frame = ArrayPool<byte>.Shared.Rent(dust.PixelWidth * dust.PixelHeight * 4);
         dustSurface.PlaceAt(new PixelRect(
-            line.Anchor.X - marginPixels,
-            line.Anchor.Y - marginPixels,
+            line.Anchor.X + dust.OffsetX,
+            line.Anchor.Y + dust.OffsetY,
             dust.PixelWidth,
             dust.PixelHeight));
 
@@ -1207,7 +1215,25 @@ public sealed class OverlayManager : IDisposable
             }
         }
 
+        LogGlyphCacheUsage();
         UpdateClockState();
+    }
+
+    /// <summary>
+    /// Writes the cache's byte estimate at most once a minute, so memory probes
+    /// can attribute the overlay footprint without per-frame log noise.
+    /// </summary>
+    private void LogGlyphCacheUsage()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastGlyphCacheLogUtc < GlyphCacheLogInterval)
+        {
+            return;
+        }
+
+        _lastGlyphCacheLogUtc = now;
+        AppLog.Info(
+            $"Glyph cache estimate {_cache.EstimatedBytes / (1024.0 * 1024.0):F1} MB of {_cache.BudgetBytes / (1024 * 1024)} MB budget.");
     }
 
     /// <summary>

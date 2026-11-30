@@ -28,7 +28,10 @@ public sealed class DustExit : IDisposable
         int snapshotWidth,
         int snapshotHeight,
         double dpr,
-        int marginPixels,
+        int offsetX,
+        int offsetY,
+        int pixelWidth,
+        int pixelHeight,
         DustParticle[] particles,
         DustSourceRect[] sourceRects,
         double lifetimeSeconds)
@@ -37,18 +40,32 @@ public sealed class DustExit : IDisposable
         _snapshotWidth = snapshotWidth;
         _snapshotHeight = snapshotHeight;
         _dpr = dpr;
-        PixelWidth = snapshotWidth + marginPixels * 2;
-        PixelHeight = snapshotHeight + marginPixels * 2;
+        OffsetX = offsetX;
+        OffsetY = offsetY;
+        PixelWidth = pixelWidth;
+        PixelHeight = pixelHeight;
         _particles = particles;
         _sourceRects = sourceRects;
         _lifetimeSeconds = lifetimeSeconds;
     }
 
-    /// <summary>Width of the buffer <see cref="Render"/> fills, snapshot plus both margins.</summary>
+    /// <summary>
+    /// Width of the buffer <see cref="Render"/> fills: the ink bounding box plus
+    /// the crop padding on both sides, not the whole line window.
+    /// </summary>
     public int PixelWidth { get; }
 
-    /// <summary>Height of the buffer <see cref="Render"/> fills, snapshot plus both margins.</summary>
+    /// <summary>Height of the buffer <see cref="Render"/> fills.</summary>
     public int PixelHeight { get; }
+
+    /// <summary>
+    /// Left edge of the dust buffer relative to the line snapshot. Negative when
+    /// the crop reaches past the snapshot's left edge.
+    /// </summary>
+    public int OffsetX { get; }
+
+    /// <summary>Top edge of the dust buffer relative to the line snapshot.</summary>
+    public int OffsetY { get; }
 
     public int ParticleCount => _particles.Length;
 
@@ -66,20 +83,22 @@ public sealed class DustExit : IDisposable
     /// particle blocks. <paramref name="glyphWidths"/> is optional; when given,
     /// particles are mapped to the glyph whose horizontal span they fall in,
     /// reproducing the per-character float/shake follow of the old dust exit.
+    /// <paramref name="paddingPixels"/> is the crop padding around the ink
+    /// bounding box, chosen by the caller to preserve the old travel room.
     /// </summary>
     public static DustExit Create(
         byte[] frame,
         int width,
         int height,
         double dpr,
-        int marginPixels,
+        int paddingPixels,
         int seed,
         IReadOnlyList<double>? glyphWidths = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(marginPixels, 0);
+        ArgumentOutOfRangeException.ThrowIfLessThan(paddingPixels, 0);
 
         var length = width * height * 4;
         if (frame.Length < length)
@@ -95,6 +114,8 @@ public sealed class DustExit : IDisposable
         var maxEnd = 0.0;
         var inkMinX = int.MaxValue;
         var inkMaxX = int.MinValue;
+        var inkMinY = int.MaxValue;
+        var inkMaxY = int.MinValue;
 
         for (var y = 0; y < height; y += block)
         {
@@ -109,6 +130,8 @@ public sealed class DustExit : IDisposable
 
                 inkMinX = Math.Min(inkMinX, x);
                 inkMaxX = Math.Max(inkMaxX, x + blockWidth);
+                inkMinY = Math.Min(inkMinY, y);
+                inkMaxY = Math.Max(inkMaxY, y + blockHeight);
                 var delay = 0.52 * (x / (double)width) + random.NextDouble() * 0.18;
                 var life = 1.1 + random.NextDouble() * 0.3;
                 particles.Add(new DustParticle
@@ -117,8 +140,6 @@ public sealed class DustExit : IDisposable
                     SourceY = y,
                     SourceWidth = blockWidth,
                     SourceHeight = blockHeight,
-                    X = x + marginPixels,
-                    Y = y + marginPixels,
                     VelocityX = 12 + random.NextDouble() * 26,
                     VelocityY = -12 + random.NextDouble() * 20,
                     AccelerationX = 35 + random.NextDouble() * 50,
@@ -129,6 +150,23 @@ public sealed class DustExit : IDisposable
                 });
                 maxEnd = Math.Max(maxEnd, delay + life);
             }
+        }
+
+        // The dust buffer only needs the ink plus enough room for the particles
+        // to travel; the rest of the line window is empty padding.
+        var (cropX, cropY, cropWidth, cropHeight) = ComputeCrop(
+            width,
+            height,
+            inkMinX,
+            inkMaxX,
+            inkMinY,
+            inkMaxY,
+            paddingPixels);
+
+        foreach (var particle in particles)
+        {
+            particle.X = particle.SourceX - cropX;
+            particle.Y = particle.SourceY - cropY;
         }
 
         if (glyphWidths is { Count: > 0 } && particles.Count > 0 && inkMaxX > inkMinX)
@@ -153,10 +191,35 @@ public sealed class DustExit : IDisposable
             width,
             height,
             dpr,
-            marginPixels,
+            cropX,
+            cropY,
+            cropWidth,
+            cropHeight,
             particleArray,
             sourceRects,
             Math.Min(MaxSeconds, maxEnd));
+    }
+
+    private static (int X, int Y, int Width, int Height) ComputeCrop(
+        int width,
+        int height,
+        int inkMinX,
+        int inkMaxX,
+        int inkMinY,
+        int inkMaxY,
+        int paddingPixels)
+    {
+        if (inkMaxX <= inkMinX || inkMaxY <= inkMinY)
+        {
+            // No ink: keep the snapshot plus padding so the buffer is non-empty.
+            return (-paddingPixels, -paddingPixels, width + paddingPixels * 2, height + paddingPixels * 2);
+        }
+
+        return (
+            inkMinX - paddingPixels,
+            inkMinY - paddingPixels,
+            inkMaxX - inkMinX + paddingPixels * 2,
+            inkMaxY - inkMinY + paddingPixels * 2);
     }
 
     /// <summary>
@@ -374,9 +437,9 @@ public sealed class DustExit : IDisposable
 
         public int SourceHeight { get; init; }
 
-        public double X { get; init; }
+        public double X { get; set; }
 
-        public double Y { get; init; }
+        public double Y { get; set; }
 
         public double VelocityX { get; init; }
 

@@ -13,7 +13,7 @@ namespace FloatingLyrics.App.Overlay;
 /// </summary>
 public sealed class GlyphBitmapCache
 {
-    public const long DefaultBudgetBytes = 24L * 1024 * 1024;
+    public const long DefaultBudgetBytes = 8L * 1024 * 1024;
 
     private const int GlowDirections = 16;
     private static readonly double[] GlowFalloff = [1.0, 0.55];
