@@ -55,7 +55,6 @@ internal sealed class ProbeCompositor
     private readonly int _pixelWidth;
     private readonly int _pixelHeight;
     private readonly int _stride;
-    private readonly byte[] _frame;
 
     public ProbeCompositor(
         IReadOnlyList<BakedGlyph> baked,
@@ -114,11 +113,19 @@ internal sealed class ProbeCompositor
         _pixelWidth = Math.Max(1, (int)Math.Round(widthDip * dpiX));
         _pixelHeight = Math.Max(1, (int)Math.Round(heightDip * dpiY));
         _stride = _pixelWidth * 4;
-        _frame = new byte[_stride * _pixelHeight];
-        Bitmap = new WriteableBitmap(_pixelWidth, _pixelHeight, 96, 96, PixelFormats.Pbgra32, null);
+        DpiScaleX = dpiX;
+        DpiScaleY = dpiY;
     }
 
-    public WriteableBitmap Bitmap { get; }
+    public int PixelWidth => _pixelWidth;
+
+    public int PixelHeight => _pixelHeight;
+
+    public int Stride => _stride;
+
+    public double DpiScaleX { get; }
+
+    public double DpiScaleY { get; }
 
     public static IReadOnlyList<BakedGlyph> BakeLine(string text)
     {
@@ -131,9 +138,13 @@ internal sealed class ProbeCompositor
         return glyphs;
     }
 
-    public void Render(double timeSeconds)
+    /// <summary>
+    /// Composites one frame into <paramref name="target"/>, a top-down
+    /// premultiplied BGRA32 buffer of <see cref="Stride"/> x <see cref="PixelHeight"/>.
+    /// </summary>
+    public unsafe void Render(double timeSeconds, byte* target)
     {
-        Array.Clear(_frame, 0, _frame.Length);
+        new Span<byte>(target, _stride * _pixelHeight).Clear();
 
         // A couple of texels of deterministic drift per glyph forces a full
         // recompose every frame; there is no pop animation in this probe.
@@ -141,10 +152,8 @@ internal sealed class ProbeCompositor
         {
             var dx = 4.0 * Math.Sin(timeSeconds * 1.7 + i * 0.37);
             var dy = 2.5 * Math.Cos(timeSeconds * 1.13 + i * 0.53);
-            DrawGlyph(_glyphs[i], dx, dy);
+            DrawGlyph(_glyphs[i], dx, dy, target);
         }
-
-        Bitmap.WritePixels(new Int32Rect(0, 0, _pixelWidth, _pixelHeight), _frame, _stride, 0);
     }
 
     private static BakedGlyph Bake(string text)
@@ -203,7 +212,7 @@ internal sealed class ProbeCompositor
         };
     }
 
-    private void DrawGlyph(Glyph glyph, double offsetX, double offsetY)
+    private unsafe void DrawGlyph(Glyph glyph, double offsetX, double offsetY, byte* frame)
     {
         var bitmap = glyph.Bitmap;
 
@@ -261,7 +270,6 @@ internal sealed class ProbeCompositor
         var source = bitmap.Pixels;
         var sourceWidth = bitmap.Width;
         var sourceHeight = bitmap.Height;
-        var frame = _frame;
         var stride = _stride;
 
         for (var y = y0; y <= y1; y++)

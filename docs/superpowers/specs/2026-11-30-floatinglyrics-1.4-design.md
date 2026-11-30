@@ -209,21 +209,23 @@ WinUI3 无法承载当前的透明置顶点击穿透覆盖层，会毁掉核心�
 
 **实测结果（2026-11-30，Task 1）**
 
-- 探针：`tools/FloatingLyrics.RenderProbe`（Release；不加入解决方案、不参与发布）
+- 探针：`tools/FloatingLyrics.RenderProbe`（Release；不加入解决方案、不参与发布），支持 `--mode wpf|win32`
 - 机器：Intel Core i5-14600KF（14 核 / 20 线程），32 GB，2560×1440 @125% DPI，.NET SDK 10.0.404
-- 负载：两个 1200×300 DIP 透明分层窗口（`AllowsTransparency=true`、`Opacity=0.01`），每窗 20 个 2x 烘焙字形；Yu Gothic Medium 28（烘焙字号 56）、白色填充 + 蓝色 1px 描边、无光晕；俯仰 5°、偏航 20°、翻滚 2°、透视强度 0.6（`M34 = -1/distance`，`distance = 1.8 × 内容宽度`）；60 fps 逐字形四角投影 + 逆映射双线性合成 + 每窗每帧一次 `WritePixels`。
-- 运行 35 秒，忽略前 3 秒，共 32 个每秒采样：
+- 负载：两个 1200×300 DIP 表面（125% DPI 下为 1500×375 px），每窗 20 个 2x 烘焙字形；Yu Gothic Medium 28（烘焙字号 56）、白色填充 + 蓝色 1px 描边、无光晕；俯仰 5°、偏航 20°、翻滚 2°、透视强度 0.6（`M34 = -1/distance`，`distance = 1.8 × 内容宽度`）；60 fps 逐字形四角投影 + 逆映射双线性合成。
+  - `wpf`：透明分层 WPF 窗口（`AllowsTransparency=true`、`Opacity=0.01`），合成目标为 `WriteableBitmap`，每帧一次 `WritePixels`。
+  - `win32`：`CreateWindowEx` 使用 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP`；合成目标为 top-down 32bpp DIB section 内存，每帧 `UpdateLayeredWindow`（`ULW_ALPHA`）。
+- 每种模式各运行 35 秒，忽略前 3 秒，各 32 个每秒采样：
 
-| 指标 | 最小值 | 平均值 | 最大值 |
-|---|---|---|---|
-| 私有内存（`PrivateMemorySize64`） | 104.75 MB | 105.45 MB | 106.48 MB |
-| 工作集（`WorkingSet64`） | 139.16 MB | 140.04 MB | 141.55 MB |
-| 两窗整帧合成 | 1.60 ms | 1.66 ms | 1.78 ms |
-| CPU（每秒增量） | 0 ms | 157.7 ms | 515.6 ms |
+| 指标（min / avg / max） | wpf | win32 |
+|---|---|---|
+| 私有内存（`PrivateMemorySize64`） | 105.88 / 107.93 / 109.92 MB | 43.13 / 43.63 / 44.68 MB |
+| 工作集（`WorkingSet64`） | 139.91 / 142.38 / 144.92 MB | 77.77 / 78.51 / 79.34 MB |
+| 两窗整帧合成（含提交） | 1.60 / 1.67 / 1.78 ms | 1.77 / 1.85 / 1.92 ms |
+| CPU（每秒增量） | 0 / 147.5 / 546.9 ms | 0 / 69.8 / 468.8 ms |
 
-CPU 每秒增量按 Windows 15.6 ms 记账粒度跳动，全程均值约 158 ms/s（约单核 15.8%）。
+CPU 每秒增量按 Windows 15.6 ms 记账粒度跳动，均值更有意义（wpf ≈ 147 ms/s，win32 ≈ 70 ms/s）。wpf 的合成耗时含 `WritePixels`、不含 WPF 内部分层窗口合成；win32 的合成耗时含 `UpdateLayeredWindow`，两者均远低于 3 ms。
 
-**结论：未通过决策门。** 整帧合成 1.66 ms ≤ 3 ms，达标；稳态私有内存 105.45 MB，超出 85 MB 门限约 20 MB。由于私有内存本身已超过 100 MB，任务管理器「内存」（私有工作集）口径同样无法达标。该结果说明「WPF 透明分层窗口 + 每行一个 `Image`」的地板过高，仅去掉 3D 视口不足以压到 100 MB；需要回到设计层重新选择（例如改用 Win32 分层窗口），或调整内存目标。CPU 未与 1.3.20 同配置做对比，本条不参与判定。
+**结论：Win32 分层窗口通过决策门。** win32 稳态私有内存 43.63 MB ≤ 85 MB、两窗整帧合成 1.85 ms ≤ 3 ms，两项均达标；同一负载下 WPF 透明窗口多出约 64 MB，正好验证了 §5.6/§8 对「WPF 透明窗口内存地板过高」的预判。两种模式保存的帧 PNG（`artifacts/probe/{wpf,win32}-composed.png`，均 1500×375，未提交）视觉一致：20 个白字蓝边字形、同一透视姿态。因此正式实现应把 `LineRenderSurface` 定为 Win32 分层窗口（DIB + `UpdateLayeredWindow`），不再用 WPF 透明窗口承载歌词行。CPU 未与 1.3.20 同配置对比，本条不参与判定。
 
 ## 6. 设置界面重构设计
 

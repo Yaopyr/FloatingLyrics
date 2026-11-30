@@ -3,17 +3,17 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace FloatingLyrics.RenderProbe;
 
 /// <summary>
-/// Throwaway spike for the 1.4 overlay renderer. Two real transparent layered
-/// WPF windows, each 1200x300 DIP, each compositing 20 baked glyph quads at
-/// 60 fps through the product's perspective matrix. Prints memory, CPU and
-/// compose-time samples once per second and exits after the run window.
+/// Throwaway spike for the 1.4 overlay renderer. Two real 1200x300 DIP surfaces
+/// composite 20 baked glyph quads at 60 fps through the product's perspective
+/// matrix. `wpf` mode hosts them in transparent layered WPF windows;
+/// `win32` mode hosts them in WS_EX_LAYERED Win32 windows presented with
+/// UpdateLayeredWindow from a DIB section. Prints memory, CPU and compose-time
+/// samples once per second, saves one PNG and exits after the run window.
 /// </summary>
 internal static class Program
 {
@@ -25,14 +25,22 @@ internal static class Program
     private static readonly TimeSpan ReportInterval = TimeSpan.FromSeconds(1);
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         // A GUI subsystem process has no console unless launched by one.
         AttachConsole(-1);
 
+        var mode = ResolveMode(args);
+        if (mode == "win32")
+        {
+            // WPF may never create an HwndSource in this mode, so make the
+            // process DPI aware ourselves before creating any Win32 window.
+            SetProcessDpiAwarenessContext(new IntPtr(-4));
+        }
+
         var logPath = Path.Combine(
             Path.GetTempPath(),
-            "fl-render-probe-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".log");
+            $"fl-render-probe-{mode}-{DateTime.Now:yyyyMMdd-HHmmss}.log");
         using var log = new StreamWriter(logPath, false) { AutoFlush = true };
 
         void Write(string line)
@@ -43,7 +51,7 @@ internal static class Program
 
         try
         {
-            Run(Write, logPath);
+            Run(mode, Write, logPath);
             return 0;
         }
         catch (Exception exception)
@@ -53,24 +61,33 @@ internal static class Program
         }
     }
 
-    private static void Run(Action<string> write, string logPath)
+    private static void Run(string mode, Action<string> write, string logPath)
     {
         var glyphs = ProbeCompositor.BakeLine(ProbeCompositor.DefaultLine);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var surfaces = new[]
-        {
-            new ProbeSurface(glyphs, 120, 120),
-            new ProbeSurface(glyphs, 120, 480),
-        };
+
+        IProbeSurface[] surfaces = mode == "win32"
+            ?
+            [
+                new Win32ProbeSurface(glyphs, 120, 120),
+                new Win32ProbeSurface(glyphs, 120, 480),
+            ]
+            :
+            [
+                new WpfProbeSurface(glyphs, 120, 120),
+                new WpfProbeSurface(glyphs, 120, 480),
+            ];
 
         foreach (var surface in surfaces)
         {
-            surface.Show();
+            surface.Start();
         }
 
-        write($"FloatingLyrics.RenderProbe: {surfaces.Length} transparent windows "
+        var pngPath = Path.Combine(FindRepoRoot(), "artifacts", "probe", mode + "-composed.png");
+        write($"FloatingLyrics.RenderProbe [{mode}]: {surfaces.Length} surfaces "
             + $"{WindowWidthDip}x{WindowHeightDip} DIP, {glyphs.Count} glyphs at 2x, 60 fps");
         write($"log: {logPath}");
+        write($"png: {pngPath}");
 
         var process = Process.GetCurrentProcess();
         var timer = new DispatcherTimer(DispatcherPriority.Render)
@@ -87,22 +104,29 @@ internal static class Program
 
         var lastCpu = process.TotalProcessorTime;
         var lastReport = TimeSpan.Zero;
+        var readyLogged = false;
 
         timer.Tick += (_, _) =>
         {
             foreach (var surface in surfaces)
             {
-                if (surface.Compositor is null)
+                if (!surface.IsReady)
                 {
                     return;
                 }
+            }
+
+            if (!readyLogged)
+            {
+                write(surfaces[0].Description);
+                readyLogged = true;
             }
 
             var time = clock.Elapsed.TotalSeconds;
             composeWatch.Restart();
             foreach (var surface in surfaces)
             {
-                surface.Compositor!.Render(time);
+                surface.Render(time);
             }
 
             composeWatch.Stop();
@@ -155,6 +179,8 @@ internal static class Program
             if (elapsed >= TotalDuration)
             {
                 timer.Stop();
+                surfaces[0].SavePng(pngPath);
+                write("png saved");
                 WriteSummary(write, steadyPrivate, steadyWorkingSet, steadyCpu, steadyCompose);
                 foreach (var surface in surfaces)
                 {
@@ -211,61 +237,54 @@ internal static class Program
             values.Count));
     }
 
-    private sealed class ProbeSurface
+    private static string ResolveMode(string[] args)
     {
-        private readonly Window _window;
-        private readonly Image _image;
-        private readonly IReadOnlyList<BakedGlyph> _glyphs;
-
-        public ProbeSurface(IReadOnlyList<BakedGlyph> glyphs, double left, double top)
+        for (var i = 0; i < args.Length; i++)
         {
-            _glyphs = glyphs;
-            _image = new Image
+            var argument = args[i];
+            if (argument.Equals("--mode", StringComparison.OrdinalIgnoreCase)
+                && i + 1 < args.Length)
             {
-                Stretch = Stretch.Fill,
-                IsHitTestVisible = false,
-            };
-            _window = new Window
-            {
-                Width = WindowWidthDip,
-                Height = WindowHeightDip,
-                Left = left,
-                Top = top,
-                WindowStyle = WindowStyle.None,
-                ResizeMode = ResizeMode.NoResize,
-                AllowsTransparency = true,
-                Background = Brushes.Transparent,
-                Topmost = true,
-                ShowInTaskbar = false,
-                ShowActivated = false,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                Content = _image,
+                return NormalizeMode(args[i + 1]);
+            }
 
-                // Nearly invisible, but still a real layered window render.
-                Opacity = 0.01,
-            };
-            _window.Loaded += (_, _) => Initialize();
+            if (argument.StartsWith("--mode=", StringComparison.OrdinalIgnoreCase))
+            {
+                return NormalizeMode(argument["--mode=".Length..]);
+            }
+
+            if (argument.Equals("wpf", StringComparison.OrdinalIgnoreCase)
+                || argument.Equals("win32", StringComparison.OrdinalIgnoreCase))
+            {
+                return NormalizeMode(argument);
+            }
         }
 
-        public ProbeCompositor? Compositor { get; private set; }
+        return "wpf";
+    }
 
-        public void Show() => _window.Show();
+    private static string NormalizeMode(string value) =>
+        value.Equals("win32", StringComparison.OrdinalIgnoreCase) ? "win32" : "wpf";
 
-        public void Close() => _window.Close();
-
-        private void Initialize()
+    private static string FindRepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
         {
-            var dpi = VisualTreeHelper.GetDpi(_image);
-            Compositor = new ProbeCompositor(
-                _glyphs,
-                WindowWidthDip,
-                WindowHeightDip,
-                dpi.DpiScaleX,
-                dpi.DpiScaleY);
-            _image.Source = Compositor.Bitmap;
+            if (File.Exists(Path.Combine(directory.FullName, "FloatingLyrics.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
         }
+
+        return Directory.GetCurrentDirectory();
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool AttachConsole(int processId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 }
