@@ -163,10 +163,9 @@ public sealed class LineCompositor
     /// </summary>
     private void ApplyLayerOpacity(Span<byte> target, int stride, double opacity)
     {
-        var rowBytes = _width * 4;
         for (var y = 0; y < _height; y++)
         {
-            var row = target.Slice(y * stride, rowBytes);
+            var row = target.Slice(y * stride, stride);
             for (var i = 0; i < row.Length; i++)
             {
                 row[i] = ToByte(row[i] * opacity);

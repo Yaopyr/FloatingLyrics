@@ -314,9 +314,10 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
+        var releasedBytes = _cache.EstimatedBytes;
         _cache.Clear();
         AppLog.Info(
-            $"Glyph cache cleared while the overlay is idle (estimated {_cache.EstimatedBytes} bytes remaining).");
+            $"Glyph cache cleared while the overlay is idle (released an estimated {releasedBytes} bytes).");
 
         // Fading surfaces still reference their bitmaps; collect once they are
         // gone so the idle process actually returns the memory.
@@ -332,11 +333,13 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
-
-        // The dust snapshot is only needed while a dissolve runs; releasing it
-        // here lets an idle process return the buffer instead of holding it.
+        // The dust snapshot is only needed while a dissolve runs; drop the
+        // manager's reference before collecting so the collection can actually
+        // reclaim it. An in-flight dissolve keeps its own reference until it
+        // finishes, which is fine because it is already behind the idle point.
         _dustSnapshot = null;
+
+        GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
 
         var before = Environment.WorkingSet;
         NativeMethods.TrimWorkingSet();
@@ -352,6 +355,7 @@ public sealed class OverlayManager : IDisposable
         }
 
         _disposed = true;
+        _dustSnapshot = null;
         _monitors.Changed -= OnMonitorsChanged;
         _monitorRefreshTimer.Stop();
         _monitorRefreshTimer.Tick -= OnMonitorRefreshTick;

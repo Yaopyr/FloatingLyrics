@@ -7,8 +7,8 @@
     Every 5 seconds this samples WorkingSet64, PrivateMemorySize64, the private
     working set shown by Task Manager (Win32_PerfRawData_PerfProc_Process) and
     the CPU time consumed since the previous sample. When the run finishes it
-    prints min/avg/max values and writes every sample to a CSV next to this
-    script.
+    prints min/avg/max values and writes every sample to a CSV under the
+    repository's artifacts directory.
 
     Memory acceptance gate: Task Manager private working set max <= 100MB.
 
@@ -19,8 +19,8 @@
     Process name without the .exe suffix. Defaults to FloatingLyrics.
 
 .PARAMETER OutputPath
-    Optional CSV path. Defaults to memory-<process>-<timestamp>.csv next to
-    this script.
+    Optional CSV path. Defaults to
+    artifacts/memory-<process>-<timestamp>.csv in the repository root.
 #>
 [CmdletBinding()]
 param(
@@ -52,21 +52,15 @@ function Get-TaskManagerPrivateBytes {
     param([string] $Name)
 
     try {
-        $instances = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name='$Name'" -ErrorAction Stop)
-        if ($instances.Count -eq 0) {
+        # The filter matches the exact instance name, so there is at most one
+        # result; a second process would appear as "Name#1" and is ignored.
+        $instance = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "Name='$Name'" -ErrorAction Stop |
+            Select-Object -First 1
+        if ($null -eq $instance) {
             return $null
         }
 
-        # Several instances (Name#1, ...) collapse onto the same Name; summing
-        # keeps the reading honest if the app ever hosts a second process.
-        $total = 0L
-        foreach ($instance in $instances) {
-            if ($null -ne $instance.WorkingSetPrivate) {
-                $total += [long]$instance.WorkingSetPrivate
-            }
-        }
-
-        return $total
+        return [long]$instance.WorkingSetPrivate
     }
     catch {
         Write-Warning "Could not read Task Manager private working set: $($_.Exception.Message)"
@@ -130,7 +124,10 @@ if ($samples.Count -eq 0) {
 }
 
 if (-not $OutputPath) {
-    $OutputPath = Join-Path $PSScriptRoot ("memory-{0}-{1}.csv" -f $ProcessName, $startedAt.ToString('yyyyMMdd-HHmmss'))
+    $repositoryRoot = Split-Path -Parent $PSScriptRoot
+    $outputDirectory = Join-Path $repositoryRoot 'artifacts'
+    New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
+    $OutputPath = Join-Path $outputDirectory ("memory-{0}-{1}.csv" -f $ProcessName, $startedAt.ToString('yyyyMMdd-HHmmss'))
 }
 
 $samples | Export-Csv -Path $OutputPath -NoTypeInformation -Encoding utf8
