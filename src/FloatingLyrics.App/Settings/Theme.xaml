@@ -35,7 +35,9 @@
     <CornerRadius x:Key="CornerRadiusControl">6</CornerRadius>
     <CornerRadius x:Key="CornerRadiusCard">12</CornerRadius>
 
-    <FontFamily x:Key="FluentIconFont">Segoe Fluent Icons</FontFamily>
+    <!-- Windows 10 (19041+) has MDL2 Assets but not Segoe Fluent Icons; the
+         fallback chain keeps the navigation glyphs visible on both. -->
+    <FontFamily x:Key="FluentIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <Style x:Key="TextTitle" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{StaticResource BrushText}" />

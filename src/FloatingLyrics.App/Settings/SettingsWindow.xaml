@@ -191,7 +191,8 @@
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock x:Name="PageTitleText"
                                            Text="播放"
-                                           Style="{StaticResource PageHeaderTitle}" />
+                                           Style="{StaticResource PageHeaderTitle}"
+                                           AutomationProperties.HeadingLevel="Level1" />
                                 <TextBlock x:Name="PageDescriptionText"
                                            Text="查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"
                                            Style="{StaticResource PageHeaderDescription}" />
@@ -210,7 +211,8 @@
                         </Grid>
                     </Border>
 
-                    <ScrollViewer Grid.Row="1"
+                    <ScrollViewer x:Name="ContentScrollViewer"
+                                  Grid.Row="1"
                                   Margin="24,0,20,16"
                                   Padding="0,0,4,0"
                                   VerticalScrollBarVisibility="Auto"

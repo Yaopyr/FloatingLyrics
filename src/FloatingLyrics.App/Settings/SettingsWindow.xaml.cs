@@ -257,6 +257,9 @@ public sealed partial class SettingsWindow : Window, IDisposable
             PageTitleText.Text = Pages[index].Title;
             PageDescriptionText.Text = Pages[index].Description;
         }
+
+        // The hosts share one scroll viewer, so reset the offset per page.
+        ContentScrollViewer.ScrollToTop();
     }
 
     private void OnTitleBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
