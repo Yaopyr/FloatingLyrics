@@ -77,6 +77,9 @@ public sealed class LyricLineVisual : Canvas
     private double _lineShakePhaseY;
     private bool _hasFloat;
     private Window? _dustWindow;
+    private Image? _dustImage;
+    private int _dustPreparedWidth;
+    private int _dustPreparedHeight;
     private EventHandler? _dustRendering;
     private double _dustNextFrameSeconds;
     private Stopwatch? _dustClock;
@@ -98,6 +101,12 @@ public sealed class LyricLineVisual : Canvas
     private double[]? _dustBaseGlyphY;
     private double[]? _dustShiftX;
     private double[]? _dustShiftY;
+    private byte[]? _restSnapshot;
+    private int _restSnapshotWidth;
+    private int _restSnapshotHeight;
+    private double _restSnapshotDpr;
+    private int _poppedUnits;
+    private bool _dustPrepared;
     private bool _hasShake;
     private bool _motionControllable;
     private bool _motionEnabled;
@@ -527,6 +536,7 @@ public sealed class LyricLineVisual : Canvas
             _animation,
             _random,
             animate);
+        _poppedUnits = Math.Max(_poppedUnits, unitIndex + 1);
     }
 
     public void ShowTranslation()
@@ -542,6 +552,153 @@ public sealed class LyricLineVisual : Canvas
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
             });
+    }
+
+    /// <summary>
+    /// Rasterizes the fully formed line while the host window is still
+    /// transparent, so the dust exit does not have to render the 3D scene on
+    /// the UI thread later. The snapshot is taken at the resting pose; the
+    /// live float/shake offsets are added back when the exit starts.
+    /// </summary>
+    public void PrepareDustExit()
+    {
+        if (_dustPrepared
+            || _poppedUnits > 0
+            || !SystemParameters.ClientAreaAnimation)
+        {
+            return;
+        }
+
+        _dustPrepared = true;
+        var window = Window.GetWindow(this);
+        if (window?.Content is not FrameworkElement root
+            || root.ActualWidth < 1
+            || root.ActualHeight < 1)
+        {
+            return;
+        }
+
+        var dpr = Math.Clamp(VisualTreeHelper.GetDpi(this).DpiScaleX, 1, 2);
+        var width = (int)Math.Ceiling(root.ActualWidth * dpr);
+        var height = (int)Math.Ceiling(root.ActualHeight * dpr);
+        if (width < 2 || height < 2)
+        {
+            return;
+        }
+
+        var savedFloatX = _floatTranslate?.X ?? 0;
+        var savedFloatY = _floatTranslate?.Y ?? 0;
+        var savedAngle = _floatRotate?.Angle ?? 0;
+        var savedShakeX = _shakeTransforms.Select(transform => transform.X).ToArray();
+        var savedShakeY = _shakeTransforms.Select(transform => transform.Y).ToArray();
+        var savedTranslationOpacity = _translationImage?.Opacity ?? 0;
+
+        // The snapshot represents the line without ambient motion, so the
+        // exit can treat the rest pose as its baseline.
+        if (_floatTranslate is not null)
+        {
+            _floatTranslate.X = 0;
+            _floatTranslate.Y = 0;
+        }
+
+        if (_floatRotate is not null)
+        {
+            _floatRotate.Angle = 0;
+        }
+
+        foreach (var shake in _shakeTransforms)
+        {
+            shake.X = 0;
+            shake.Y = 0;
+        }
+
+        for (var i = 0; i < _unitImages.Count; i++)
+        {
+            AnimationCatalog.Pop(
+                _unitImages[i],
+                _restingRotations[i],
+                _animation,
+                _random,
+                animate: false);
+        }
+
+        if (_translationImage is not null)
+        {
+            _translationImage.Opacity = _translationOpacity;
+        }
+
+        root.UpdateLayout();
+        try
+        {
+            var bitmap = new RenderTargetBitmap(
+                width,
+                height,
+                96 * dpr,
+                96 * dpr,
+                PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var snapshot = new byte[width * height * 4];
+            bitmap.CopyPixels(snapshot, width * 4, 0);
+            _restSnapshot = snapshot;
+            _restSnapshotWidth = width;
+            _restSnapshotHeight = height;
+            _restSnapshotDpr = dpr;
+        }
+        catch
+        {
+            _restSnapshot = null;
+        }
+
+        // Undo the temporary rest pose; the caller starts the real pops next.
+        for (var i = 0; i < _unitImages.Count; i++)
+        {
+            _unitImages[i].BeginAnimation(OpacityProperty, null);
+            _unitImages[i].Opacity = 0;
+        }
+
+        if (_translationImage is not null)
+        {
+            _translationImage.BeginAnimation(OpacityProperty, null);
+            _translationImage.Opacity = savedTranslationOpacity;
+        }
+
+        if (_floatTranslate is not null)
+        {
+            _floatTranslate.X = savedFloatX;
+            _floatTranslate.Y = savedFloatY;
+        }
+
+        if (_floatRotate is not null)
+        {
+            _floatRotate.Angle = savedAngle;
+        }
+
+        for (var i = 0; i < _shakeTransforms.Count; i++)
+        {
+            _shakeTransforms[i].X = savedShakeX[i];
+            _shakeTransforms[i].Y = savedShakeY[i];
+        }
+
+        // Show the overlay window now, while it is fully transparent, so the
+        // exit only has to swap in the particle bitmap.
+        if (_dustWindow is null)
+        {
+            var margin = (int)Math.Ceiling(DustMarginDip * dpr);
+            var overlayWidth = width + margin * 2;
+            var overlayHeight = height + margin * 2;
+            var placeholder = new WriteableBitmap(1, 1, 96, 96, PixelFormats.Pbgra32, null);
+            placeholder.WritePixels(new Int32Rect(0, 0, 1, 1), new byte[4], 4, 0);
+            var dust = CreateDustWindow(dpr, overlayWidth, overlayHeight, out var image);
+            image.Source = placeholder;
+            dust.Opacity = window.Opacity;
+            dust.Left = window.Left - DustMarginDip;
+            dust.Top = window.Top - DustMarginDip;
+            dust.Show();
+            _dustWindow = dust;
+            _dustImage = image;
+            _dustPreparedWidth = overlayWidth;
+            _dustPreparedHeight = overlayHeight;
+        }
     }
 
     /// <summary>
@@ -696,51 +853,81 @@ public sealed class LyricLineVisual : Canvas
         // The root always starts at the window's content origin, which is also
         // where the dust layer is anchored.
         var root = window.Content as FrameworkElement;
-        FrameworkElement target;
-        double originX;
-        double originY;
-        if (root is not null && root.ActualWidth > 0 && root.ActualHeight > 0)
+        byte[]? snapshot = null;
+        var snapshotWidth = 0;
+        var snapshotHeight = 0;
+        var originX = 0.0;
+        var originY = 0.0;
+        var fromRestSnapshot = false;
+        var snapshotIsRoot = true;
+
+        // The 3D scene takes tens of milliseconds to rasterize, which used to
+        // freeze the line right before it crumbled. When the line was captured
+        // at rest while its window was still transparent, reuse that bitmap.
+        if (root is not null && _restSnapshot is not null)
         {
-            target = root;
-            originX = 0;
-            originY = 0;
-        }
-        else
-        {
-            target = Children.Count > 0
-                && Children[0] is FrameworkElement content
-                && content.ActualWidth > 0
-                && content.ActualHeight > 0
-                ? content
-                : this;
-            var origin = target.TranslatePoint(new Point(0, 0), window);
-            originX = origin.X;
-            originY = origin.Y;
+            var width = (int)Math.Ceiling(root.ActualWidth * dpr);
+            var height = (int)Math.Ceiling(root.ActualHeight * dpr);
+            if (width == _restSnapshotWidth
+                && height == _restSnapshotHeight
+                && Math.Abs(_restSnapshotDpr - dpr) < 0.01
+                && _poppedUnits >= _unitImages.Count
+                && _unitImages.All(image => image.Opacity >= 0.99)
+                && (_translationImage is null
+                    || _translationImage.Opacity >= _translationOpacity - 0.01))
+            {
+                snapshot = _restSnapshot;
+                _restSnapshot = null;
+                snapshotWidth = width;
+                snapshotHeight = height;
+                fromRestSnapshot = true;
+            }
         }
 
-        var snapshotWidth = (int)Math.Ceiling(target.ActualWidth * dpr);
-        var snapshotHeight = (int)Math.Ceiling(target.ActualHeight * dpr);
-        if (snapshotWidth < 2 || snapshotHeight < 2)
+        if (snapshot is null)
         {
-            return FadeDustFallback();
-        }
+            FrameworkElement target;
+            if (root is not null && root.ActualWidth > 0 && root.ActualHeight > 0)
+            {
+                target = root;
+            }
+            else
+            {
+                target = Children.Count > 0
+                    && Children[0] is FrameworkElement content
+                    && content.ActualWidth > 0
+                    && content.ActualHeight > 0
+                    ? content
+                    : this;
+                var origin = target.TranslatePoint(new Point(0, 0), window);
+                originX = origin.X;
+                originY = origin.Y;
+            }
 
-        byte[] snapshot;
-        try
-        {
-            var bitmap = new RenderTargetBitmap(
-                snapshotWidth,
-                snapshotHeight,
-                96 * dpr,
-                96 * dpr,
-                PixelFormats.Pbgra32);
-            bitmap.Render(target);
-            snapshot = new byte[snapshotWidth * snapshotHeight * 4];
-            bitmap.CopyPixels(snapshot, snapshotWidth * 4, 0);
-        }
-        catch
-        {
-            return FadeDustFallback();
+            snapshotWidth = (int)Math.Ceiling(target.ActualWidth * dpr);
+            snapshotHeight = (int)Math.Ceiling(target.ActualHeight * dpr);
+            snapshotIsRoot = ReferenceEquals(target, root);
+            if (snapshotWidth < 2 || snapshotHeight < 2)
+            {
+                return FadeDustFallback();
+            }
+
+            try
+            {
+                var bitmap = new RenderTargetBitmap(
+                    snapshotWidth,
+                    snapshotHeight,
+                    96 * dpr,
+                    96 * dpr,
+                    PixelFormats.Pbgra32);
+                bitmap.Render(target);
+                snapshot = new byte[snapshotWidth * snapshotHeight * 4];
+                bitmap.CopyPixels(snapshot, snapshotWidth * 4, 0);
+            }
+            catch
+            {
+                return FadeDustFallback();
+            }
         }
 
         var block = Math.Max(
@@ -792,14 +979,15 @@ public sealed class LyricLineVisual : Canvas
 
         // The line keeps drifting during the dissolution. Remember where each
         // glyph was when the snapshot was taken so the particles can follow
-        // the live float/shake instead of freezing with the bitmap.
+        // the live float/shake instead of freezing with the bitmap. The rest
+        // snapshot is motion-free, so its baseline is zero.
         var glyphCount = _unitHosts.Count;
         _dustFollowMotion = _motionControllable && _motionEnabled && glyphCount > 0;
         _dustMotionMode = _motionMode;
         if (_dustFollowMotion)
         {
-            _dustBaseFloatX = _floatTranslate?.X ?? 0;
-            _dustBaseFloatY = _floatTranslate?.Y ?? 0;
+            _dustBaseFloatX = fromRestSnapshot ? 0 : _floatTranslate?.X ?? 0;
+            _dustBaseFloatY = fromRestSnapshot ? 0 : _floatTranslate?.Y ?? 0;
             _dustBaseGlyphX = new double[glyphCount];
             _dustBaseGlyphY = new double[glyphCount];
             _dustShiftX = new double[glyphCount];
@@ -807,8 +995,8 @@ public sealed class LyricLineVisual : Canvas
             var copy = Math.Min(glyphCount, _shakeTransforms.Count);
             for (var i = 0; i < copy; i++)
             {
-                _dustBaseGlyphX[i] = _shakeTransforms[i].X;
-                _dustBaseGlyphY[i] = _shakeTransforms[i].Y;
+                _dustBaseGlyphX[i] = fromRestSnapshot ? 0 : _shakeTransforms[i].X;
+                _dustBaseGlyphY[i] = fromRestSnapshot ? 0 : _shakeTransforms[i].Y;
             }
 
             if (_dustMotionMode == MotionMode.PerCharacter && inkMaxX > inkMinX)
@@ -830,39 +1018,39 @@ public sealed class LyricLineVisual : Canvas
             96,
             PixelFormats.Pbgra32,
             null);
-        var dust = new Window
-        {
-            WindowStyle = WindowStyle.None,
-            ResizeMode = ResizeMode.NoResize,
-            AllowsTransparency = true,
-            Background = System.Windows.Media.Brushes.Transparent,
-            Topmost = true,
-            ShowInTaskbar = false,
-            ShowActivated = false,
-            WindowStartupLocation = WindowStartupLocation.Manual,
-            Width = overlayWidth / dpr,
-            Height = overlayHeight / dpr,
-        };
 
-        var image = new Image
+        // The window may already be on screen, fully transparent, from the
+        // preparation pass. Reusing it avoids a ~20 ms first-show stall right
+        // at the exit.
+        var reusePrepared = _dustWindow is not null
+            && _dustImage is not null
+            && _dustPreparedWidth == overlayWidth
+            && _dustPreparedHeight == overlayHeight;
+        Window dust;
+        Image image;
+        if (reusePrepared)
         {
-            Source = writeable,
-            Width = overlayWidth / dpr,
-            Height = overlayHeight / dpr,
-            Stretch = Stretch.Fill,
-            IsHitTestVisible = false,
-        };
-        dust.Content = image;
-        dust.SourceInitialized += (_, _) =>
+            dust = _dustWindow!;
+            image = _dustImage!;
+            image.Source = writeable;
+        }
+        else
         {
-            var handle = new WindowInteropHelper(dust).Handle;
-            var style = GetWindowLong(handle, -20);
-            SetWindowLong(handle, -20, style | 0x08000000 | 0x00000080 | 0x00000020);
-        };
+            if (_dustWindow is not null)
+            {
+                _dustWindow.Content = null;
+                _dustWindow.Close();
+                _dustWindow = null;
+                _dustImage = null;
+            }
+
+            dust = CreateDustWindow(dpr, overlayWidth, overlayHeight, out image);
+            image.Source = writeable;
+        }
 
         // A root snapshot already bakes in the line's own opacity; only the
         // window-level opacity still has to be applied by the overlay window.
-        dust.Opacity = ReferenceEquals(target, root) ? window.Opacity : Opacity * window.Opacity;
+        dust.Opacity = snapshotIsRoot ? window.Opacity : Opacity * window.Opacity;
 
         for (var i = 0; i < particles.Count; i++)
         {
@@ -871,6 +1059,7 @@ public sealed class LyricLineVisual : Canvas
         }
 
         _dustWindow = dust;
+        _dustImage = image;
         _dustOffsetX = originX;
         _dustOffsetY = originY;
         _dustHostWindow = window;
@@ -892,7 +1081,11 @@ public sealed class LyricLineVisual : Canvas
             frame,
             bitmapWidth * 4,
             0);
-        dust.Show();
+        if (!reusePrepared)
+        {
+            dust.Show();
+        }
+
         foreach (UIElement child in Children)
         {
             child.Visibility = Visibility.Collapsed;
@@ -1122,6 +1315,44 @@ public sealed class LyricLineVisual : Canvas
         return 350;
     }
 
+    private static Window CreateDustWindow(
+        double dpr,
+        int overlayWidth,
+        int overlayHeight,
+        out Image image)
+    {
+        var dust = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            AllowsTransparency = true,
+            Background = System.Windows.Media.Brushes.Transparent,
+            Topmost = true,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Width = overlayWidth / dpr,
+            Height = overlayHeight / dpr,
+        };
+
+        image = new Image
+        {
+            Width = overlayWidth / dpr,
+            Height = overlayHeight / dpr,
+            Stretch = Stretch.Fill,
+            IsHitTestVisible = false,
+        };
+        dust.Content = image;
+        dust.SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(dust).Handle;
+            var style = GetWindowLong(handle, -20);
+            SetWindowLong(handle, -20, style | 0x08000000 | 0x00000080 | 0x00000020);
+        };
+
+        return dust;
+    }
+
     /// <summary>
     /// Keeps the particle layer glued to the source element's live viewport
     /// position, so the dust keeps following the line if the host window moves
@@ -1159,6 +1390,12 @@ public sealed class LyricLineVisual : Canvas
         _dustBaseGlyphY = null;
         _dustShiftX = null;
         _dustShiftY = null;
+        _dustImage = null;
+        _dustPreparedWidth = 0;
+        _dustPreparedHeight = 0;
+        _restSnapshot = null;
+        _restSnapshotWidth = 0;
+        _restSnapshotHeight = 0;
         var window = _dustWindow;
         _dustWindow = null;
         if (window is not null)
@@ -1340,11 +1577,6 @@ public sealed class LyricLineVisual : Canvas
         }
         else if (delta > 0.06)
         {
-            if (delta > 0.12)
-            {
-                AppLog.Warn($"Lyric motion frame gap {delta * 1000:0} ms.");
-            }
-
             delta = 0.06;
         }
 

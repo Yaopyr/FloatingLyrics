@@ -226,6 +226,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
         ApplyMotion(visible);
+        PrepareDust(prepared.Visual);
 
         // The first unit is due at once; the rest follow one every 120 ms.
         var unitIndex = 0;
@@ -379,6 +380,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
         ApplyMotion(visible);
+        PrepareDust(prepared.Visual);
 
         if (!animate)
         {
@@ -454,6 +456,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
         ApplyMotion(replacement);
+        PrepareDust(prepared.Visual);
         ShowUnitsStatically(replacement, replacement.ShownUnitCount);
         prepared.Visual.ShowTranslation();
     }
@@ -493,6 +496,7 @@ public sealed class OverlayManager : IDisposable
         prepared.Window.PlaceAt(prepared.Anchor);
         ApplyVisibility(prepared.Window);
         ApplyMotion(replacement);
+        PrepareDust(prepared.Visual);
         ShowUnitsStatically(replacement, replacement.ShownUnitCount);
         prepared.Visual.ShowTranslation();
     }
@@ -788,6 +792,18 @@ public sealed class OverlayManager : IDisposable
     private bool MotionAllowed => !_disposed && _userVisible && !_fullscreenHidden;
 
     private void ApplyMotion(VisibleLine line) => line.Visual.SetMotionEnabled(MotionAllowed);
+
+    /// <summary>
+    /// Rasterizes the line for the dust exit while its window is still
+    /// transparent; other exit effects snapshot on demand.
+    /// </summary>
+    private void PrepareDust(LyricLineVisual visual)
+    {
+        if (_config.Current.Animation.ExitEffect == ExitEffect.Dust)
+        {
+            visual.PrepareDustExit();
+        }
+    }
 
     private void ApplyVisibility(LyricLineWindow window)
     {
