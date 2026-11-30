@@ -75,7 +75,7 @@ internal sealed class ProbeCompositor
 
         _glyphs = [.. list];
 
-        // Texture-space layout mirrors LyricLineVisual: advances ignore the
+        // Texture-space layout mirrors the product overlay: advances ignore the
         // transparent outline padding so adjacent glyph boxes may overlap.
         var layoutWidth = Math.Max(1, cursor + Padding * 2);
         var layoutHeight = Math.Max(1, maxHeight);

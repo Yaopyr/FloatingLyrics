@@ -9,7 +9,7 @@ using FloatingLyrics.Core.Lyrics;
 namespace FloatingLyrics.App.Tests.Overlay;
 
 /// <summary>
-/// Locks down the layout numbers extracted from the <see cref="LyricLineVisual"/>
+/// Locks down the layout numbers extracted from the former WPF visual
 /// constructor. Glyph baking uses <see cref="RenderTargetBitmap"/>, so every
 /// test runs on an STA thread.
 /// </summary>

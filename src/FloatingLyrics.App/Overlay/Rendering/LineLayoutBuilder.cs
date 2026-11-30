@@ -10,10 +10,10 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 
 /// <summary>
 /// Builds the immutable <see cref="LineLayoutPlan"/> for one lyric line. This is
-/// a line-by-line port of the layout math that used to live in the
-/// <see cref="LyricLineVisual"/> constructor, so the numbers (advance, space,
-/// jitter, plane margins, projection and window content size) stay identical
-/// while the visual tree is replaced by a software compositor.
+/// a line-by-line port of the layout math that used to live in the WPF visual
+/// tree, so the numbers (advance, space, jitter, plane margins, projection and
+/// window content size) stay identical while the visual tree is replaced by a
+/// software compositor.
 /// </summary>
 public static class LineLayoutBuilder
 {
