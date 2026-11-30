@@ -56,6 +56,24 @@ public class LyricDocumentBuilderTests
     }
 
     [Fact]
+    public void Build_YrcUnitWithPunctuation_SplitsIntoItsOwnTimedUnit()
+    {
+        var doc = new LyricDocumentBuilder().Build(
+            null,
+            null,
+            "[1000,2000](1000,300,0)Hello, (1300,400,0)world");
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal("Hello, world", line.Text);
+        Assert.Equal(new[] { "Hello", ",", "world" }, line.Units.Select(unit => unit.Text));
+        Assert.Equal(1000, line.Units[0].AppearAt.TotalMilliseconds);
+        Assert.Equal(1150, line.Units[1].AppearAt.TotalMilliseconds);
+        Assert.Equal(1300, line.Units[2].AppearAt.TotalMilliseconds);
+        Assert.False(line.Units[1].SpaceBefore);
+        Assert.True(line.Units[2].SpaceBefore);
+    }
+
+    [Fact]
     public void Build_YrcJsonWithoutUnits_FallsBackToUniform()
     {
         var yrc = "{\"t\":0,\"c\":[{\"tx\":\"一二三四\"}]}\n{\"t\":2000,\"c\":[{\"tx\":\"五六\"}]}";

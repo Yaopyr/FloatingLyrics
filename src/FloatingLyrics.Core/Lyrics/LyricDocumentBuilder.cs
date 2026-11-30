@@ -43,9 +43,7 @@ public sealed class LyricDocumentBuilder
             var end = ResolveYrcEnd(source, nextStart);
 
             var units = source.Units.Count > 0
-                ? source.Units
-                    .Select(unit => new LyricUnit(unit.Text, unit.AppearAt, unit.SpaceBefore))
-                    .ToList()
+                ? ExpandYrcUnits(source.Units, end)
                 : DistributeUnits(source.Text, source.Start, end);
 
             lines.Add(new LyricLine(
@@ -102,6 +100,34 @@ public sealed class LyricDocumentBuilder
 
     private static IReadOnlyList<LyricUnit> DistributeUnits(string text, TimeSpan start, TimeSpan end) =>
         UnitTiming.Distribute(start, end, LyricUnitSplitter.Split(text));
+
+    /// <summary>
+    /// Splits each YRC unit with the same punctuation rules as LRC lines. When a
+    /// timed unit expands, its fragments share the unit's own singing window and
+    /// the first fragment keeps the unit's leading space.
+    /// </summary>
+    private static IReadOnlyList<LyricUnit> ExpandYrcUnits(
+        IReadOnlyList<YrcUnit> units,
+        TimeSpan lineEnd)
+    {
+        var result = new List<LyricUnit>(units.Count);
+        for (var index = 0; index < units.Count; index++)
+        {
+            var unit = units[index];
+            var drafts = LyricUnitSplitter.Split(unit.Text).ToList();
+            if (drafts.Count <= 1)
+            {
+                result.Add(new LyricUnit(unit.Text, unit.AppearAt, unit.SpaceBefore));
+                continue;
+            }
+
+            drafts[0] = drafts[0] with { SpaceBefore = unit.SpaceBefore };
+            var end = index + 1 < units.Count ? units[index + 1].AppearAt : lineEnd;
+            result.AddRange(UnitTiming.Distribute(unit.AppearAt, end, drafts));
+        }
+
+        return result;
+    }
 
     private static IReadOnlyList<LyricUnit> CapUnits(IReadOnlyList<LyricUnit> units, string text)
     {

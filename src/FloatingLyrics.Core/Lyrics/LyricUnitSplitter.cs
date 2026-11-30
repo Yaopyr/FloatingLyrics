@@ -65,20 +65,9 @@ public static class LyricUnitSplitter
 
             if (IsPunctuation(rune))
             {
-                if (word.Length > 0)
-                {
-                    word.Append(element);
-                    continue;
-                }
-
-                if (units.Count > 0)
-                {
-                    var last = units[^1];
-                    units[^1] = last with { Text = last.Text + element };
-                    pendingSpace = false;
-                    continue;
-                }
-
+                // Only apostrophes and hyphens may join the surrounding word;
+                // every other punctuation mark pops as its own unit.
+                FlushWord();
                 units.Add(new LyricUnitDraft(element, pendingSpace));
                 pendingSpace = false;
                 continue;
