@@ -1,0 +1,47 @@
+using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
+using Size = System.Windows.Size;
+
+namespace FloatingLyrics.App.Overlay.Rendering;
+
+/// <summary>
+/// One baked glyph placed on the line's plane. <see cref="Left"/> / <see cref="Top"/>
+/// are the bitmap's top-left corner in plane space (the texture-DIP space that
+/// <see cref="LineLayoutPlan.PlaneToWindow"/> maps to the window), so the plane
+/// margin, the leading space and the jitter are already baked in.
+/// </summary>
+public sealed record GlyphPlacement(
+    int UnitIndex,
+    BitmapSource Bitmap,
+    double Left,
+    double Top,
+    double RestingRotation);
+
+/// <summary>
+/// Immutable layout of one lyric line: where every baked glyph and the
+/// translation sit on the plane, how large that plane and the window content
+/// are, and the matrix that projects plane coordinates into window DIPs.
+/// Holds no WPF elements, so the compositor can consume it off the UI thread.
+/// </summary>
+/// <param name="TextureScale">Texel density of the plane relative to DIPs (2 for 3D).</param>
+/// <param name="PlaneToWindow">
+/// Plane-space to window-content DIP transform; apply it to a <see cref="Point4D"/>
+/// and divide by <see cref="Point4D.W"/> (the projection carries perspective).
+/// </param>
+/// <param name="ContentSize">Window content size in DIPs, including the safety offset.</param>
+public sealed record LineLayoutPlan(
+    IReadOnlyList<GlyphPlacement> Glyphs,
+    BitmapSource? Translation,
+    double TranslationLeft,
+    double TranslationTop,
+    double TranslationOpacity,
+    double LayoutWidth,
+    double LayoutHeight,
+    double PlaneWidth,
+    double PlaneHeight,
+    double PlaneMarginX,
+    double PlaneMarginY,
+    double TextureScale,
+    Matrix3D PlaneToWindow,
+    Size ContentSize);

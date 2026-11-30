@@ -1,0 +1,227 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
+using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Overlay.Rendering;
+using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
+
+namespace FloatingLyrics.App.Tests.Overlay;
+
+/// <summary>
+/// Locks down the layout numbers extracted from the <see cref="LyricLineVisual"/>
+/// constructor. Glyph baking uses <see cref="RenderTargetBitmap"/>, so every
+/// test runs on an STA thread.
+/// </summary>
+public class LineLayoutTests
+{
+    private const double Safety = 4;
+
+    [StaFact]
+    public void NoSpaceCjkUnits_AreSpacedByTheirTextAdvance()
+    {
+        var style = CreateStyle();
+        var plan = BuildLinePlan(CreateLine("你好"), style, CreateAnimation());
+
+        Assert.Equal(2, plan.Glyphs.Count);
+
+        // The advance is the measured text width: the baked glow/outline padding
+        // stays out of it so neighbouring glyphs may overlap.
+        var advance = new TextMeasurer().Measure("你", CreateGlyphStyle(style)).Width;
+        Assert.True(advance > 0);
+        Assert.Equal(plan.Glyphs[0].Left + advance, plan.Glyphs[1].Left, 6);
+        Assert.Equal(plan.Glyphs[0].Top, plan.Glyphs[1].Top, 6);
+    }
+
+    [StaFact]
+    public void FlatLayoutWithoutMotion_HasNoPlaneMarginAndSingleTextureScale()
+    {
+        var plan = BuildLinePlan(
+            CreateLine("你好"),
+            CreateStyle(),
+            CreateAnimation(perspective3D: false),
+            motionAllowed: false);
+
+        Assert.Equal(0, plan.PlaneMarginX);
+        Assert.Equal(0, plan.PlaneMarginY);
+        Assert.Equal(1, plan.TextureScale);
+        AssertContentCornersInside(plan);
+    }
+
+    [StaFact]
+    public void FlatLayoutWithMotion_KeepsThePlaneOriginAtTheSafetyOffset()
+    {
+        var plan = BuildLinePlan(
+            CreateLine("你好"),
+            CreateStyle(),
+            CreateAnimation(perspective3D: false, floatAmplitude: 6, shakeAmplitude: 2),
+            motionAllowed: true);
+
+        // The 2D plane is placed as-is, so its origin lands on the safety
+        // offset and the text core starts one margin further in.
+        Assert.True(plan.PlaneMarginX > 0);
+        Assert.True(plan.PlaneMarginY > 0);
+
+        var origin = MapPlanePoint(plan.PlaneToWindow, new Point(0, 0));
+        Assert.Equal(Safety, origin.X, 6);
+        Assert.Equal(Safety, origin.Y, 6);
+
+        var core = MapPlanePoint(plan.PlaneToWindow, new Point(plan.PlaneMarginX, plan.PlaneMarginY));
+        Assert.Equal(Safety + plan.PlaneMarginX, core.X, 6);
+        Assert.Equal(Safety + plan.PlaneMarginY, core.Y, 6);
+        AssertContentCornersInside(plan);
+    }
+
+    [StaFact]
+    public void PerspectiveLayout_UsesDoubleTextureAndSymmetricMargin()
+    {
+        var plan = BuildLinePlan(
+            CreateLine("你好"),
+            CreateStyle(),
+            CreateAnimation(perspective3D: true),
+            motionAllowed: false);
+
+        Assert.Equal(2, plan.TextureScale);
+        Assert.Equal(plan.LayoutWidth + 2 * plan.PlaneMarginX, plan.PlaneWidth, 6);
+        Assert.Equal(plan.LayoutHeight + 2 * plan.PlaneMarginY, plan.PlaneHeight, 6);
+    }
+
+    [StaFact]
+    public void PerspectiveLayout_ProjectsEveryContentCornerInsideContentSize()
+    {
+        // 24 characters also exercise the long-line projection used by the
+        // max-width budget.
+        var plan = BuildLinePlan(
+            CreateLine(new string('你', 24)),
+            CreateStyle(),
+            CreateAnimation(perspective3D: true, floatAmplitude: 6, shakeAmplitude: 2),
+            motionAllowed: true);
+
+        Assert.Equal(24, plan.Glyphs.Count);
+        AssertContentCornersInside(plan);
+    }
+
+    [StaFact]
+    public void TranslationWiderThanTheLine_WidensContentSize()
+    {
+        const string translation = "a much wider translation than the two glyph line";
+        var style = CreateStyle();
+        var animation = CreateAnimation();
+        var plain = BuildLinePlan(CreateLine("你好"), style, animation);
+        var plan = BuildLinePlan(
+            CreateLine("你好", translation),
+            style,
+            animation,
+            new TranslationStyle(1, 0.8),
+            motionAllowed: false);
+
+        Assert.NotNull(plan.Translation);
+        Assert.True(plan.Translation!.Width > plain.LayoutWidth);
+        Assert.True(plan.LayoutWidth > plain.LayoutWidth);
+        Assert.True(plan.LayoutWidth >= plan.Translation.Width);
+        Assert.True(plan.ContentSize.Width >= plan.Translation.Width);
+        Assert.Equal(0.8, plan.TranslationOpacity, 6);
+        Assert.True(plan.TranslationLeft >= plan.PlaneMarginX);
+        AssertContentCornersInside(plan);
+    }
+
+    private static void AssertContentCornersInside(LineLayoutPlan plan)
+    {
+        var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);
+        Point[] corners =
+        [
+            content.TopLeft,
+            content.TopRight,
+            content.BottomRight,
+            content.BottomLeft,
+        ];
+
+        foreach (var corner in corners)
+        {
+            var mapped = MapPlanePoint(plan.PlaneToWindow, corner);
+            Assert.InRange(mapped.X, Safety - 1e-6, plan.ContentSize.Width - Safety + 1e-6);
+            Assert.InRange(mapped.Y, Safety - 1e-6, plan.ContentSize.Height - Safety + 1e-6);
+        }
+    }
+
+    private static Point MapPlanePoint(Matrix3D planeToWindow, Point point)
+    {
+        var projected = planeToWindow.Transform(new Point4D(point.X, point.Y, 0, 1));
+        var w = Math.Abs(projected.W) < 1e-9 ? 1 : projected.W;
+        return new Point(projected.X / w, projected.Y / w);
+    }
+
+    private static LineLayoutPlan BuildLinePlan(
+        LyricLine line,
+        LineStyle style,
+        AnimationSettings animation,
+        TranslationStyle? translation = null,
+        bool motionAllowed = false) =>
+        LineLayoutBuilder.Build(
+            line,
+            style,
+            new GlyphBitmapCache(),
+            animation,
+            translation,
+            new TextMeasurer(),
+            new Random(1234),
+            motionAllowed);
+
+    private static LyricLine CreateLine(string text, string? translation = null) => new(
+        TimeSpan.Zero,
+        TimeSpan.FromSeconds(5),
+        text,
+        translation,
+        text.Select(character => new LyricUnit(character.ToString(), TimeSpan.Zero, false)).ToArray());
+
+    private static LineStyle CreateStyle() => new(
+        "Segoe UI",
+        28,
+        FontWeights.Normal,
+        Colors.White,
+        Colors.Black,
+        0,
+        0,
+        1,
+        false,
+        Array.Empty<Color>(),
+        0,
+        0)
+    {
+        DpiScale = 1,
+    };
+
+    private static GlyphStyle CreateGlyphStyle(LineStyle style) => new(
+        style.FontFamily,
+        style.FontSize,
+        style.Weight,
+        style.BaseColor,
+        style.OutlineColor,
+        style.OutlineThickness,
+        style.GlowStrength,
+        style.DpiScale);
+
+    private static AnimationSettings CreateAnimation(
+        bool perspective3D = false,
+        double floatAmplitude = 0,
+        double shakeAmplitude = 0) => new(
+        Elastic: true,
+        Rotate: false,
+        FlyIn: true,
+        ColorGlow: false,
+        Speed: 1,
+        JitterPixels: 0,
+        JitterDegrees: 0,
+        FadeOutMs: 200,
+        Perspective3D: perspective3D,
+        PerspectiveYawMax: 20,
+        PerspectivePitchMax: 8,
+        PerspectiveRollMax: 3,
+        PerspectiveStrength: 0.6,
+        FloatAmplitude: floatAmplitude,
+        FloatSpeed: 1,
+        ShakeAmplitude: shakeAmplitude,
+        Direction: PerspectiveDirection.Random,
+        Mode: MotionMode.WholeLine,
+        Exit: ExitEffect.Fade);
+}
