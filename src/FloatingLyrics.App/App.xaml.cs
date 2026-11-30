@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
@@ -54,6 +55,22 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        // WPF otherwise ticks storyboards at the monitor refresh rate. Cap
+        // every timeline (and its children) at 60 FPS so high-refresh displays
+        // do not render animations more often than the app needs.
+        try
+        {
+            Timeline.DesiredFrameRateProperty.OverrideMetadata(
+                typeof(Timeline),
+                new FrameworkPropertyMetadata((int?)60));
+        }
+        catch (InvalidOperationException)
+        {
+            // Timelines were already created and the metadata is sealed.
+            AppLog.Warn("Animation frame cap could not be applied.");
+        }
+
         RegisterExceptionHandlers();
         _styleRefreshTimer.Tick += OnStyleRefreshTick;
 
