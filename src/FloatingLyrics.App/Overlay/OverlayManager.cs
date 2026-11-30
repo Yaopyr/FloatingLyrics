@@ -210,7 +210,7 @@ public sealed class OverlayManager : IDisposable
         var previousAnchor = _previewLine?.Anchor;
         if (_previewLine is not null)
         {
-            CloseWindow(_previewLine.Window);
+            BeginFade(_previewLine.Window, _previewLine.Anchor, _previewLine.Visual, animate: true);
             _previewLine = null;
         }
 

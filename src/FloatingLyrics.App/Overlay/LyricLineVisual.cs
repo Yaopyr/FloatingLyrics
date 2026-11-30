@@ -1,10 +1,12 @@
 using System.Windows;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.Core.Config;
@@ -29,6 +31,8 @@ public sealed class LyricLineVisual : Canvas
     private const double MaxFloatPeriodSeconds = 12;
     private const double MinShakePeriodMs = 90;
     private const double MaxShakePeriodMs = 180;
+    private const double DustMarginDip = 180;
+    private const double DustMaxSeconds = 2.1;
 
     // A fully transparent Canvas can be ignored when the 3D visual host
     // computes its texture bounds. A 1/255 alpha background pins the full
@@ -69,6 +73,18 @@ public sealed class LyricLineVisual : Canvas
     private double _lineShakePhaseX;
     private double _lineShakePhaseY;
     private bool _hasFloat;
+    private Window? _dustWindow;
+    private DispatcherTimer? _dustTimer;
+    private Stopwatch? _dustClock;
+    private WriteableBitmap? _dustBitmap;
+    private byte[]? _dustFrame;
+    private byte[]? _dustSnapshot;
+    private List<DustParticle>? _dustParticles;
+    private int _dustSnapshotWidth;
+    private int _dustSnapshotHeight;
+    private double _dustDpr;
+    private FrameworkElement? _dustTarget;
+    private Window? _dustHostWindow;
     private bool _hasShake;
     private bool _motionControllable;
     private bool _motionEnabled;
@@ -91,7 +107,11 @@ public sealed class LyricLineVisual : Canvas
             Interval = TimeSpan.FromMilliseconds(33),
         };
         _motionTimer.Tick += OnMotionTick;
-        Unloaded += (_, _) => StopMotion();
+        Unloaded += (_, _) =>
+        {
+            StopMotion();
+            StopDust();
+        };
         ClipToBounds = false;
         IsHitTestVisible = false;
         Opacity = Math.Clamp(style.Opacity, 0, 1);
@@ -553,6 +573,11 @@ public sealed class LyricLineVisual : Canvas
             return ms;
         }
 
+        if (effect == ExitEffect.Dust)
+        {
+            return PlayDustExit();
+        }
+
         if (_unitHosts.Count == 0)
         {
             _motionLayer.BeginAnimation(
@@ -597,15 +622,6 @@ public sealed class LyricLineVisual : Canvas
                 targetAngle = 0;
                 total = Math.Max(total, delay + opacityMs);
             }
-            else if (effect == ExitEffect.Dust)
-            {
-                delay = _random.Next(0, 121);
-                dx = NextRandomUnit() * 35;
-                dy = -30 - _random.NextDouble() * 70;
-                targetScale = 0.12;
-                targetAngle = NextRandomUnit() * 65;
-                total = Math.Max(total, delay + ms + 50);
-            }
             else
             {
                 delay = _random.Next(0, 81);
@@ -630,51 +646,421 @@ public sealed class LyricLineVisual : Canvas
                 });
         }
 
-        if (effect == ExitEffect.Dust)
-        {
-            SpawnDust(ms, ease);
-        }
-
         return total + 40;
     }
 
-    private void SpawnDust(int durationMs, IEasingFunction ease)
+    private int PlayDustExit()
     {
-        var layer = new Canvas
+        if (!SystemParameters.ClientAreaAnimation)
         {
-            Width = ContentSize.Width,
-            Height = ContentSize.Height,
-            IsHitTestVisible = false,
-        };
-
-        for (var i = 0; i < 22; i++)
-        {
-            var dot = new Ellipse
+            // Reduced motion: drop the line in one UI update instead of fading.
+            foreach (UIElement child in Children)
             {
-                Width = 2,
-                Height = 2,
-                Fill = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255)),
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(dot, _random.NextDouble() * ContentSize.Width);
-            Canvas.SetTop(dot, _random.NextDouble() * ContentSize.Height);
-            var move = new TranslateTransform();
-            dot.RenderTransform = move;
-            layer.Children.Add(dot);
+                child.Visibility = Visibility.Collapsed;
+            }
 
-            var delay = _random.Next(0, 121);
-            Animate(move, TranslateTransform.XProperty, NextRandomUnit() * 45, TimeSpan.FromMilliseconds(durationMs), delay);
-            Animate(move, TranslateTransform.YProperty, -30 - _random.NextDouble() * 80, TimeSpan.FromMilliseconds(durationMs), delay);
-            dot.BeginAnimation(
-                OpacityProperty,
-                new DoubleAnimation(0, TimeSpan.FromMilliseconds(durationMs))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(delay),
-                    EasingFunction = ease,
-                });
+            return 0;
         }
 
-        Children.Add(layer);
+        var window = Window.GetWindow(this);
+        if (window is null || ActualWidth < 1 || ActualHeight < 1)
+        {
+            return FadeDustFallback();
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var dpr = Math.Clamp(dpi.DpiScaleX, 1, 2);
+        var target = Children.Count > 0
+            && Children[0] is FrameworkElement content
+            && content.ActualWidth > 0
+            && content.ActualHeight > 0
+            ? content
+            : this;
+        var snapshotWidth = (int)Math.Ceiling(target.ActualWidth * dpr);
+        var snapshotHeight = (int)Math.Ceiling(target.ActualHeight * dpr);
+        if (snapshotWidth < 2 || snapshotHeight < 2)
+        {
+            return FadeDustFallback();
+        }
+
+        byte[] snapshot;
+        try
+        {
+            var bitmap = new RenderTargetBitmap(
+                snapshotWidth,
+                snapshotHeight,
+                96 * dpr,
+                96 * dpr,
+                PixelFormats.Pbgra32);
+            bitmap.Render(target);
+            snapshot = new byte[snapshotWidth * snapshotHeight * 4];
+            bitmap.CopyPixels(snapshot, snapshotWidth * 4, 0);
+        }
+        catch
+        {
+            return FadeDustFallback();
+        }
+
+        var block = Math.Max(
+            2,
+            (int)Math.Ceiling(Math.Sqrt((double)snapshotWidth * snapshotHeight / 12000)));
+        var particles = new List<DustParticle>(4096);
+        var maxEnd = 0.0;
+        for (var y = 0; y < snapshotHeight; y += block)
+        {
+            var height = Math.Min(block, snapshotHeight - y);
+            for (var x = 0; x < snapshotWidth; x += block)
+            {
+                var width = Math.Min(block, snapshotWidth - x);
+                if (!HasVisiblePixels(snapshot, snapshotWidth, x, y, width, height))
+                {
+                    continue;
+                }
+
+                var delay = 0.52 * (x / (double)snapshotWidth) + _random.NextDouble() * 0.18;
+                var life = 1.1 + _random.NextDouble() * 0.3;
+                particles.Add(new DustParticle
+                {
+                    SourceX = x,
+                    SourceY = y,
+                    SourceWidth = width,
+                    SourceHeight = height,
+                    X = x,
+                    Y = y,
+                    VelocityX = 12 + _random.NextDouble() * 26,
+                    VelocityY = -12 + _random.NextDouble() * 20,
+                    AccelerationX = 35 + _random.NextDouble() * 50,
+                    AccelerationY = -38 + _random.NextDouble() * 26,
+                    Phase = _random.NextDouble() * Math.Tau,
+                    Delay = delay,
+                    Life = life,
+                });
+                maxEnd = Math.Max(maxEnd, delay + life);
+            }
+        }
+
+        if (particles.Count == 0)
+        {
+            return FadeDustFallback();
+        }
+
+        var margin = (int)Math.Ceiling(DustMarginDip * dpr);
+        var overlayWidth = snapshotWidth + margin * 2;
+        var overlayHeight = snapshotHeight + margin * 2;
+        var bitmapWidth = overlayWidth;
+        var bitmapHeight = overlayHeight;
+        var frame = new byte[bitmapWidth * bitmapHeight * 4];
+        var writeable = new WriteableBitmap(
+            bitmapWidth,
+            bitmapHeight,
+            96,
+            96,
+            PixelFormats.Pbgra32,
+            null);
+        var dust = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            AllowsTransparency = true,
+            Background = System.Windows.Media.Brushes.Transparent,
+            Topmost = true,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Width = overlayWidth / dpr,
+            Height = overlayHeight / dpr,
+        };
+
+        var image = new Image
+        {
+            Source = writeable,
+            Width = overlayWidth / dpr,
+            Height = overlayHeight / dpr,
+            Stretch = Stretch.Fill,
+            IsHitTestVisible = false,
+        };
+        dust.Content = image;
+        dust.SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(dust).Handle;
+            var style = GetWindowLong(handle, -20);
+            SetWindowLong(handle, -20, style | 0x08000000 | 0x00000080 | 0x00000020);
+        };
+
+        dust.Opacity = Opacity;
+
+        for (var i = 0; i < particles.Count; i++)
+        {
+            particles[i].X += margin;
+            particles[i].Y += margin;
+        }
+
+        _dustWindow = dust;
+        _dustTarget = target;
+        _dustHostWindow = window;
+        _dustBitmap = writeable;
+        _dustFrame = frame;
+        _dustSnapshot = snapshot;
+        _dustParticles = particles;
+        _dustSnapshotWidth = snapshotWidth;
+        _dustSnapshotHeight = snapshotHeight;
+        _dustDpr = dpr;
+        _dustClock = Stopwatch.StartNew();
+
+        AlignDustWindow();
+
+        ComposeDustFrame(0);
+        writeable.WritePixels(
+            new Int32Rect(0, 0, bitmapWidth, bitmapHeight),
+            frame,
+            bitmapWidth * 4,
+            0);
+        dust.Show();
+        foreach (UIElement child in Children)
+        {
+            child.Visibility = Visibility.Collapsed;
+        }
+
+        _dustTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(33),
+        };
+        _dustTimer.Tick += OnDustTick;
+        _dustTimer.Start();
+        return (int)Math.Min(2100, Math.Ceiling(maxEnd * 1000));
+    }
+
+    private void OnDustTick(object? sender, EventArgs e)
+    {
+        if (_dustClock is null || _dustBitmap is null || _dustFrame is null)
+        {
+            StopDust();
+            return;
+        }
+
+        var elapsed = _dustClock.Elapsed.TotalSeconds;
+        if (elapsed >= DustMaxSeconds)
+        {
+            StopDust();
+            return;
+        }
+
+        AlignDustWindow();
+        ComposeDustFrame(elapsed);
+        _dustBitmap.WritePixels(
+            new Int32Rect(0, 0, _dustBitmap.PixelWidth, _dustBitmap.PixelHeight),
+            _dustFrame,
+            _dustBitmap.PixelWidth * 4,
+            0);
+    }
+
+    private void ComposeDustFrame(double elapsed)
+    {
+        if (_dustFrame is null
+            || _dustBitmap is null
+            || _dustSnapshot is null
+            || _dustParticles is null)
+        {
+            return;
+        }
+
+        var buffer = _dustFrame;
+        var snapshot = _dustSnapshot;
+        var particles = _dustParticles;
+        var width = _dustBitmap.PixelWidth;
+        var height = _dustBitmap.PixelHeight;
+        var snapshotWidth = _dustSnapshotWidth;
+        var dpr = _dustDpr;
+        Array.Clear(buffer, 0, buffer.Length);
+
+        foreach (var particle in particles)
+        {
+            var t = elapsed - particle.Delay;
+            double scale = 1;
+            double opacity = 1;
+            double dx = 0;
+            double dy = 0;
+            if (t >= 0)
+            {
+                var life = t / particle.Life;
+                if (life >= 1)
+                {
+                    continue;
+                }
+
+                var t2 = t * t;
+                dx = (particle.VelocityX * t + particle.AccelerationX * t2) * dpr;
+                dy = (particle.VelocityY * t + particle.AccelerationY * t2
+                    + Math.Sin(5 * t + particle.Phase) * 7 * t) * dpr;
+                scale = 1 - 0.65 * life;
+                opacity = 1 - Math.Pow(life, 1.6);
+            }
+
+            var targetWidth = Math.Max(1, (int)Math.Round(particle.SourceWidth * scale));
+            var targetHeight = Math.Max(1, (int)Math.Round(particle.SourceHeight * scale));
+            var left = (int)Math.Round(
+                particle.X + (particle.SourceWidth - targetWidth) / 2.0 + dx);
+            var top = (int)Math.Round(
+                particle.Y + (particle.SourceHeight - targetHeight) / 2.0 + dy);
+            var x0 = Math.Max(0, left);
+            var x1 = Math.Min(width, left + targetWidth);
+            var y0 = Math.Max(0, top);
+            var y1 = Math.Min(height, top + targetHeight);
+            if (x0 >= x1 || y0 >= y1)
+            {
+                continue;
+            }
+
+            var factor = (int)(opacity * 255);
+            if (factor <= 0)
+            {
+                continue;
+            }
+
+            for (var y = y0; y < y1; y++)
+            {
+                var sourceY = particle.SourceY + Math.Min(
+                    particle.SourceHeight - 1,
+                    (int)((y - top + 0.5) * particle.SourceHeight / targetHeight));
+                var row = sourceY * snapshotWidth;
+                var destinationRow = y * width;
+                for (var x = x0; x < x1; x++)
+                {
+                    var sourceX = particle.SourceX + Math.Min(
+                        particle.SourceWidth - 1,
+                        (int)((x - left + 0.5) * particle.SourceWidth / targetWidth));
+                    var source = (row + sourceX) * 4;
+                    var alpha = snapshot[source + 3] * factor / 255;
+                    if (alpha <= 0)
+                    {
+                        continue;
+                    }
+
+                    var destination = (destinationRow + x) * 4;
+                    var inverse = 255 - alpha;
+                    buffer[destination] = (byte)(
+                        snapshot[source] * factor / 255 + buffer[destination] * inverse / 255);
+                    buffer[destination + 1] = (byte)(
+                        snapshot[source + 1] * factor / 255 + buffer[destination + 1] * inverse / 255);
+                    buffer[destination + 2] = (byte)(
+                        snapshot[source + 2] * factor / 255 + buffer[destination + 2] * inverse / 255);
+                    buffer[destination + 3] = (byte)(
+                        alpha + buffer[destination + 3] * inverse / 255);
+                }
+            }
+        }
+    }
+
+    private int FadeDustFallback()
+    {
+        AppLog.Info("Dust exit fell back to a 350 ms fade.");
+        BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(0, TimeSpan.FromMilliseconds(350))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+            });
+        return 350;
+    }
+
+    /// <summary>
+    /// Keeps the particle layer glued to the source element's live viewport
+    /// position, so the dust keeps following the line if the host window moves
+    /// while the exit is playing.
+    /// </summary>
+    private void AlignDustWindow()
+    {
+        if (_dustWindow is null || _dustTarget is null || _dustHostWindow is null)
+        {
+            return;
+        }
+
+        var origin = _dustTarget.TranslatePoint(new Point(0, 0), _dustHostWindow);
+        _dustWindow.Left = _dustHostWindow.Left + origin.X - DustMarginDip;
+        _dustWindow.Top = _dustHostWindow.Top + origin.Y - DustMarginDip;
+    }
+
+    private void StopDust()
+    {
+        if (_dustTimer is not null)
+        {
+            _dustTimer.Stop();
+            _dustTimer.Tick -= OnDustTick;
+            _dustTimer = null;
+        }
+
+        _dustClock = null;
+        _dustBitmap = null;
+        _dustFrame = null;
+        _dustSnapshot = null;
+        _dustParticles = null;
+        _dustTarget = null;
+        _dustHostWindow = null;
+        var window = _dustWindow;
+        _dustWindow = null;
+        if (window is not null)
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    private static bool HasVisiblePixels(
+        byte[] pixels,
+        int width,
+        int x,
+        int y,
+        int blockWidth,
+        int blockHeight)
+    {
+        for (var row = 0; row < blockHeight; row++)
+        {
+            var offset = ((y + row) * width + x) * 4;
+            for (var column = 0; column < blockWidth; column++)
+            {
+                if (pixels[offset + column * 4 + 3] > 4)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    private sealed class DustParticle
+    {
+        public int SourceX { get; init; }
+
+        public int SourceY { get; init; }
+
+        public int SourceWidth { get; init; }
+
+        public int SourceHeight { get; init; }
+
+        public double X { get; set; }
+
+        public double Y { get; set; }
+
+        public double VelocityX { get; init; }
+
+        public double VelocityY { get; init; }
+
+        public double AccelerationX { get; init; }
+
+        public double AccelerationY { get; init; }
+
+        public double Phase { get; init; }
+
+        public double Delay { get; init; }
+
+        public double Life { get; init; }
     }
 
     private static void Animate(
