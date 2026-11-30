@@ -267,25 +267,30 @@ git commit -m "feat(overlay): add glyph quad projection and software compositor"
 
 ### Task 6: 渲染面、帧时钟与集成（静态 + 弹出 + 运动）
 
+阶段 0 实测：Win32 分层窗口 43MB vs WPF 透明窗口 105MB。本任务按 Win32 实施，不保留 WPF 窗口路径。
+
 **Files:**
 - Create: `src/FloatingLyrics.App/Overlay/Rendering/LineRenderSurface.cs`
+- Create: `src/FloatingLyrics.App/Overlay/Rendering/Win32LayerPresenter.cs`
 - Create: `src/FloatingLyrics.App/Overlay/Rendering/OverlayFrameClock.cs`
 - Modify: `src/FloatingLyrics.App/Overlay/OverlayManager.cs`（含 `FL_DETERMINISTIC_SEED` 时给 `_random` 播种）
-- Modify: `src/FloatingLyrics.App/Overlay/LyricLineWindow.cs`
+- Delete: `src/FloatingLyrics.App/Overlay/LyricLineWindow.cs`
 - Test: `tests/FloatingLyrics.App.Tests/Overlay/LineRenderSurfaceTests.cs`
 
 **Interfaces:**
 - Produces:
-  - `class LineRenderSurface : IDisposable`：`Window Window`、`int PixelWidth`、`int PixelHeight`、`void Submit(byte[] pixels, double opacity)`、`void PlaceAt(PixelRect rect)`、`void Show()`、`void Hide()`、`void Close()`
-  - `class OverlayFrameClock : IDisposable`：`event Action<TimeSpan, double>? Tick`、`void Start()`、`void Stop()`、`bool IsRunning`
+  - `interface ILayerPresenter : IDisposable`：`void Present(byte[] pixels, int width, int height, PixelRect bounds, double opacity)`
+  - `class LineRenderSurface : IDisposable`：构造 `(Size contentDip, double dpi, ILayerPresenter presenter)`；`int PixelWidth`、`int PixelHeight`、`void Submit(byte[] pixels, double opacity)`、`void PlaceAt(PixelRect rect)`、`void Show()`、`void Hide()`、`void Close()`；不暴露 WPF `Window`。
+  - `class Win32LayerPresenter : ILayerPresenter`：`CreateWindowEx`（`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP`）+ top-down 32bpp DIB + `UpdateLayeredWindow(ULW_ALPHA)`。
+  - `class OverlayFrameClock : IDisposable`：`event Action<TimeSpan, double>? Tick`、`void Start()`、`void Stop()`、`bool IsRunning`。
 - Consumes：Task 3 的 `LineLayoutBuilder`、Task 4 的 `LineAnimationTimeline`、Task 5 的 `LineCompositor`。
 
 - [ ] **Step 1: 写失败测试**
 
-`LineRenderSurfaceTests`（方法加 `[StaFact]`）：
+`LineRenderSurfaceTests`（用假的 `ILayerPresenter`，不需要 STA）：
 - 构造 200×100 DIP、dpi=2：`PixelWidth==400 && PixelHeight==200`。
-- `Submit` 后窗口内容为单个 `Image`，其 `Source` 尺寸等于像素尺寸。
-- `Dispose` 后 `Window.Content == null` 且窗口关闭。
+- `Submit` 把同一数组、像素尺寸与 `PlaceAt` 传入的 `PixelRect`、以及透明度原样交给 presenter。
+- `Dispose` 调用 presenter 的 `Dispose` 恰好一次。
 
 - [ ] **Step 2: 运行并确认失败**
 
@@ -294,7 +299,7 @@ Expected: FAIL。
 
 - [ ] **Step 3: 实现渲染面与时钟**
 
-`LineRenderSurface` = 透明点击穿透窗口 + 一个 `Image` + `WriteableBitmap`；`Submit` 只调用一次 `WritePixels`。`OverlayFrameClock` 用 16ms `DispatcherTimer`（`DispatcherPriority.Render`），所有行共享。
+`LineRenderSurface` 只负责尺寸、位置、可见性与提交转发；`Win32LayerPresenter` 负责窗口创建、扩展样式、DIB section、`UpdateLayeredWindow` 与销毁。窗口像素尺寸 = 内容 DIP × dpi（向上取整）。`OverlayFrameClock` 用 16ms `DispatcherTimer`（`DispatcherPriority.Render`），所有行共享；无可见行时停止。
 
 - [ ] **Step 4: 改造 OverlayManager**
 
@@ -307,7 +312,7 @@ Expected: 0 错误；现有与新增测试全部通过。
 
 - [ ] **Step 6: 手工验证窗口可见性**
 
-启动 `artifacts/publish/FloatingLyrics.exe` 对应新构建，确认歌词显示、逐字弹出、漂浮、拖动设置滑杆后重建、全屏隐藏正常。
+启动 `artifacts/publish/FloatingLyrics.exe` 对应新构建，确认歌词显示、逐字弹出、漂浮、拖动设置滑杆后重建、全屏隐藏正常；确认任务管理器内存明显低于 1.3.20。
 
 - [ ] **Step 7: 提交**
 

@@ -120,7 +120,7 @@ WinUI3 无法承载当前的透明置顶点击穿透覆盖层，会毁掉核心�
 | `LineAnimationTimeline` | 纯函数：`Sample(time) → GlyphFrame[]`，包含逐字弹出、漂浮、抖动、退场、翻译淡入 |
 | `GlyphQuadProjector` | 用 `PerspectiveProjection.CreateMatrix` 的同一 `Matrix3D`，把字形四角从平面空间投到窗口像素 |
 | `LineCompositor` | 把 `GlyphFrame[]` 光栅化进窗口的 BGRA 缓冲区（逐像素双线性 + Alpha 混合） |
-| `LineRenderSurface` | 包一个 WPF 透明窗口 + 单个 `Image`（`WriteableBitmap`），负责尺寸、DPI、提交帧 |
+| `LineRenderSurface` | 包一个 Win32 分层窗口（`WS_EX_LAYERED` + DIB）与 `UpdateLayeredWindow` 提交；负责尺寸、DPI、位置与帧提交，不创建 WPF 窗口 |
 | `OverlayFrameClock` | 全局 60fps 帧时钟，只在有动画时运行，驱动所有可见行；替代每行一个 33ms 定时器 + Storyboard |
 
 ### 5.2 帧流程
@@ -167,7 +167,7 @@ WinUI3 无法承载当前的透明置顶点击穿透覆盖层，会毁掉核心�
 
 ### 5.5 合成器实现
 
-- 输出缓冲：`BGRA32`（预乘 alpha），与 `UpdateLayeredWindow`/WPF `Image` 一致。
+- 输出缓冲：`BGRA32`（预乘 alpha），直接写入 Win32 分层窗口的 DIB。
 - 每个字形：先做本地变换（缩放/旋转/位移），再用平面矩阵投影，得到目标四边形；对目标包围盒逐像素做逆变换采样源字形位图，双线性插值，源 alpha 乘以字形透明度后混合。
 - 目标四边形退化为轴对齐矩形时（2D 模式），走快速路径：直接按整数坐标缩放拷贝，避免逐像素逆矩阵。
 - 全透明像素跳过；包围盒外不写。
@@ -177,8 +177,9 @@ WinUI3 无法承载当前的透明置顶点击穿透覆盖层，会毁掉核心�
 
 ### 5.6 窗口与内存
 
-- 每行仍是一个 `LyricLineWindow`，但内容只有一个 `Image`，不再有 Canvas/Storyboard/3D 视口。
-- 尘埃窗口只在退场期间存在，2.1s 后关闭；准备阶段不再提前创建尘埃窗口（当前实现会为每行常驻一个空尘埃窗口）。
+- 每行是一个 **Win32 分层窗口**（`CreateWindowEx` + `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP`），内容是一块 top-down 32bpp DIB，每帧 `UpdateLayeredWindow(ULW_ALPHA)` 提交；不再使用 WPF `Window`。
+- DPI：窗口像素尺寸 = 内容 DIP × 显示器 DPI；显示器变化时沿用 `MonitorService` 的重建路径，按新 DPI 重新创建表面与布局。
+- 尘埃窗口同样使用 Win32 分层窗口，只在退场期间存在，2.1s 后关闭；准备阶段不再提前创建尘埃窗口。
 - 尘埃缓冲全局复用一块，按当前最大行尺寸扩容，禁止每行常驻一份；同时最多一个尘埃退场在播（其余退场排队或降级为淡出）。
 - 字形缓存按 **字节预算**（默认 24MB，可内部常量调整）淘汰，而不是固定 500 条；字体族/字重/DPI 改变时清空。
 - 行关闭时：停止动画、清空位图源、置空内容、释放缓冲区；`OverlayManager` 不再保留已关闭行的 Visual。
@@ -305,7 +306,7 @@ CPU 每秒增量按 Windows 15.6 ms 记账粒度跳动，均值更有意义（wp
 |---|---|
 | 字形抗锯齿与 WPF 采样不同 | 阶段 0 截图对比；必要时改为 source-over 的精确混合公式，并保持 2x 烘焙 |
 | 软件合成 CPU 过高 | 轴对齐快速路径、包围盒裁剪、跳过透明像素、只在必要时重绘；阶段 0 实测 CPU |
-| WPF 透明窗口本身的内存地板仍高 | 阶段 0 先测地板；必要时把歌词窗口换成 Win32 分层窗口（接口已隔离在 `LineRenderSurface`） |
+| WPF 透明窗口本身的内存地板仍高 | 阶段 0 已实测：Win32 分层窗口 43MB vs WPF 透明窗口 105MB。`LineRenderSurface` 直接实现 Win32 DIB 提交，不再保留 WPF 窗口路径 |
 | 动画迁移出现细微偏差 | 缓动对齐单元测试 + 逐效果录屏对照；先迁移再删旧代码，可随时回退 |
 | 设置重构破坏现有读写 | 保留 Tab 业务逻辑，仅换外壳与控件；逐页回归 |
 | 关闭压缩导致 exe 变大 | 已知取舍；更新下载体积增加，但运行内存大幅下降 |
