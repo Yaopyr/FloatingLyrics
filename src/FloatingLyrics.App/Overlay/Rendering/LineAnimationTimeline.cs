@@ -6,9 +6,7 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// <summary>
 /// Pure time function for one lyric line: the per-glyph pops, the ambient
 /// float/shake drift, the translation fade and the six exit effects, all
-/// sampled per frame by the software compositor. It replaces the WPF
-/// storyboards in <see cref="LyricLineVisual"/> / <see cref="AnimationCatalog"/>
-/// without touching any WPF animation object; the seed feeds every random
+/// sampled per frame by the software compositor. The seed feeds every random
 /// value so playback is deterministic.
 /// </summary>
 public sealed class LineAnimationTimeline

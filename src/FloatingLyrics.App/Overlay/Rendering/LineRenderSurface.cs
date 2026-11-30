@@ -40,12 +40,25 @@ public sealed class LineRenderSurface : IDisposable
     /// clipped by a fractional device pixel.
     /// </summary>
     public LineRenderSurface(Size contentDip, double dpi, ILayerPresenter presenter)
+        : this(
+            Math.Max(1, (int)Math.Ceiling(contentDip.Width * (dpi > 0 ? dpi : 1.0))),
+            Math.Max(1, (int)Math.Ceiling(contentDip.Height * (dpi > 0 ? dpi : 1.0))),
+            presenter)
+    {
+    }
+
+    /// <summary>
+    /// Creates a surface with an explicit device-pixel size, used by the dust
+    /// overlay whose buffer is a snapshot plus a fixed margin.
+    /// </summary>
+    public LineRenderSurface(int pixelWidth, int pixelHeight, ILayerPresenter presenter)
     {
         ArgumentNullException.ThrowIfNull(presenter);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixelWidth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixelHeight, 1);
 
-        var scale = dpi > 0 ? dpi : 1.0;
-        PixelWidth = Math.Max(1, (int)Math.Ceiling(contentDip.Width * scale));
-        PixelHeight = Math.Max(1, (int)Math.Ceiling(contentDip.Height * scale));
+        PixelWidth = pixelWidth;
+        PixelHeight = pixelHeight;
         _presenter = presenter;
     }
 
