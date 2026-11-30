@@ -20,7 +20,8 @@ public sealed class AnimationCatalog
         double restingRotation,
         AnimationSettings settings,
         Random random,
-        bool animate = true)
+        bool animate = true,
+        double distanceScale = 1)
     {
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(settings);
@@ -91,7 +92,8 @@ public sealed class AnimationCatalog
             case 2:
                 element.Opacity = 0;
                 var angle = random.NextDouble() * Math.PI * 2;
-                var distance = MinFlyDistance + random.NextDouble() * (MaxFlyDistance - MinFlyDistance);
+                var distance = (MinFlyDistance + random.NextDouble() * (MaxFlyDistance - MinFlyDistance))
+                    * distanceScale;
                 translate.X = Math.Cos(angle) * distance;
                 translate.Y = Math.Sin(angle) * distance;
                 var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };

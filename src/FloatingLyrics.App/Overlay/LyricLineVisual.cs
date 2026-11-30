@@ -45,6 +45,14 @@ public sealed class LyricLineVisual : Canvas
     private readonly List<Image> _unitImages = [];
     private readonly List<double> _restingRotations = [];
     private readonly AnimationSettings _animation;
+
+    // 3D lines are hosted on a Viewport2DVisual3D, whose texture is rasterized
+    // at roughly one texel per DIP and then bilinear-sampled (and magnified by
+    // the perspective pose). Building the plane at 2x DIP doubles the texel
+    // density so neither resample can soften the glyphs; the quad transform
+    // scales the projection back down, keeping the on-screen layout unchanged.
+    private readonly double _textureScale;
+
     private readonly Random _random = new();
     private readonly TextMeasurer _measurer = new();
     private readonly Canvas _motionLayer;
@@ -144,12 +152,14 @@ public sealed class LyricLineVisual : Canvas
         // start. The 3D projection is part of the line's static look and is
         // applied regardless.
         var motionAllowed = SystemParameters.ClientAreaAnimation;
+        _textureScale = _animation.Perspective3D ? 2.0 : 1.0;
+        var textureScale = _textureScale;
 
         var dpi = style.DpiScale > 0
             ? style.DpiScale
             : VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var padding = GlyphBitmapCache.ComputePadding(
-            CreateGlyphStyle(style, style.BaseColor, style.FontSize, style.Weight, dpi));
+            CreateGlyphStyle(style, style.BaseColor, style.FontSize * textureScale, style.Weight, dpi));
 
         var floatRotate = new RotateTransform();
         var floatTranslate = new TranslateTransform();
@@ -169,8 +179,7 @@ public sealed class LyricLineVisual : Canvas
         // glow/outline padding stays out of the advance so that padding can
         // overlap instead of widening every line.
         var unitCount = line.Units.Count;
-        var glyphStyles = new GlyphStyle[unitCount];
-        var metricsList = new TextMetrics[unitCount];
+        var glyphBitmaps = new BitmapSource[unitCount];
         var spaceWidths = new double[unitCount];
         var advanceWidths = new double[unitCount];
         var baseHeights = new double[unitCount];
@@ -179,15 +188,24 @@ public sealed class LyricLineVisual : Canvas
         for (var i = 0; i < unitCount; i++)
         {
             var unit = line.Units[i];
-            var glyphStyle = CreateGlyphStyle(style, GetUnitColor(style, i), style.FontSize, style.Weight, dpi);
+            var glyphStyle = CreateGlyphStyle(
+                style,
+                GetUnitColor(style, i),
+                style.FontSize * textureScale,
+                style.Weight,
+                dpi);
             var metrics = _measurer.Measure(unit.Text, glyphStyle);
             var spaceWidth = unit.SpaceBefore ? _measurer.Measure(" ", glyphStyle).Width : 0;
+            var bitmap = cache.Get(unit.Text, glyphStyle);
 
-            glyphStyles[i] = glyphStyle;
-            metricsList[i] = metrics;
+            glyphBitmaps[i] = bitmap;
             spaceWidths[i] = spaceWidth;
             advanceWidths[i] = spaceWidth + metrics.Width;
-            baseHeights[i] = metrics.Height + padding * 2;
+
+            // Size the image by its device pixels over the bake DPI so one
+            // texel maps to one screen pixel; deriving it from the DIP metric
+            // would stretch the bitmap by up to a pixel and soften every edge.
+            baseHeights[i] = bitmap.Height;
             totalAdvance += advanceWidths[i];
         }
 
@@ -213,19 +231,18 @@ public sealed class LyricLineVisual : Canvas
         {
             var image = new Image
             {
-                Source = cache.Get(line.Units[i].Text, glyphStyles[i]),
-                Width = metricsList[i].Width + padding * 2,
-                Height = baseHeights[i],
+                Source = glyphBitmaps[i],
+                Width = glyphBitmaps[i].Width,
+                Height = glyphBitmaps[i].Height,
                 Stretch = Stretch.Fill,
                 Opacity = 0,
                 IsHitTestVisible = false,
             };
-
             var shake = new TranslateTransform();
             var host = new Canvas
             {
                 Width = image.Width,
-                Height = baseHeights[i],
+                Height = image.Height,
                 Opacity = 1,
                 IsHitTestVisible = false,
                 RenderTransform = shake,
@@ -240,8 +257,8 @@ public sealed class LyricLineVisual : Canvas
 
             slots.Add((
                 host,
-                cursor + NextJitter(animation.JitterPixels),
-                NextJitter(animation.JitterPixels)));
+                cursor + NextJitter(animation.JitterPixels) * textureScale,
+                NextJitter(animation.JitterPixels) * textureScale));
             _motionLayer.Children.Add(host);
             _unitHosts.Add(host);
             _shakeTransforms.Add(shake);
@@ -258,24 +275,25 @@ public sealed class LyricLineVisual : Canvas
             glyphHeight = Math.Max(glyphHeight, height);
         }
 
-        var translationTop = glyphHeight + TranslationGap;
+        var translationTop = glyphHeight + TranslationGap * textureScale;
         var translationWidth = 0.0;
         if (translation is not null && !string.IsNullOrWhiteSpace(line.Translation))
         {
-            var translationFontSize = Math.Max(8, style.FontSize * Math.Max(0.1, translation.Scale));
+            var translationFontSize = Math.Max(
+                8,
+                style.FontSize * Math.Max(0.1, translation.Scale) * textureScale);
             var glyphStyle = CreateGlyphStyle(
                 style,
                 style.BaseColor,
                 translationFontSize,
                 FontWeights.Normal,
                 dpi);
-            var metrics = _measurer.Measure(line.Translation, glyphStyle);
-            var translationPadding = GlyphBitmapCache.ComputePadding(glyphStyle);
+            var translationBitmap = cache.Get(line.Translation, glyphStyle);
             var image = new Image
             {
-                Source = cache.Get(line.Translation, glyphStyle),
-                Width = metrics.Width + translationPadding * 2,
-                Height = metrics.Height + translationPadding * 2,
+                Source = translationBitmap,
+                Width = translationBitmap.Width,
+                Height = translationBitmap.Height,
                 Stretch = Stretch.Fill,
                 Opacity = 0,
                 IsHitTestVisible = false,
@@ -299,16 +317,16 @@ public sealed class LyricLineVisual : Canvas
         // This margin belongs to the texture only, not to ContentSize, so the
         // window padding hides it and font-budget sizing stays untouched.
         // Cover the largest pop fly-in (120 DIP) so it stays inside the texture.
-        const double exitMargin = 112;
+        var exitMargin = 112 * textureScale;
         var exitMarginX = _animation.Perspective3D ? exitMargin : 0;
         var exitMarginY = _animation.Perspective3D ? exitMargin : 0;
-        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16);
-        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
+        var floatMargin = Math.Clamp(_animation.FloatAmplitude, 0, 16) * textureScale;
+        var shakeMargin = Math.Clamp(_animation.ShakeAmplitude, 0, 8) * textureScale;
         var motionMarginX = motionAllowed
-            ? floatMargin * 0.6 + shakeMargin + 4 + layoutWidth * 0.012
+            ? floatMargin * 0.6 + shakeMargin + 4 * textureScale + layoutWidth * 0.012
             : 0;
         var motionMarginY = motionAllowed
-            ? floatMargin + shakeMargin + 4 + layoutHeight * 0.012
+            ? floatMargin + shakeMargin + 4 * textureScale + layoutHeight * 0.012
             : 0;
         var planeMarginX = motionMarginX + exitMarginX;
         var planeMarginY = motionMarginY + exitMarginY;
@@ -373,9 +391,12 @@ public sealed class LyricLineVisual : Canvas
                 new Rect(-planeMarginX, -planeMarginY, planeWidth, planeHeight))
             : contentProjected;
         const double safety = 4;
+
+        // The projection works in texture-scale units; the content size and
+        // the window stay in DIPs.
         var contentSize = new Size(
-            contentProjected.Width + safety * 2,
-            contentProjected.Height + safety * 2);
+            contentProjected.Width / textureScale + safety * 2,
+            contentProjected.Height / textureScale + safety * 2);
 
         _plane = plane;
         if (_animation.Perspective3D)
@@ -385,27 +406,44 @@ public sealed class LyricLineVisual : Canvas
             // transform. Shifting the quad into content-local coordinates keeps
             // the symmetric exit margin from changing the content's projected
             // shape: the content center is the plane center, so the pose still
-            // rotates around the plane center.
+            // rotates around the plane center. The trailing scale maps the
+            // 2x texture back to DIPs, so the hosted texture carries twice the
+            // texel density without changing the on-screen size.
             var renderTransform = Matrix3D.Identity;
             renderTransform.Translate(new Vector3D(-planeMarginX, -planeMarginY, 0));
             renderTransform.Append(projection);
+            if (textureScale != 1)
+            {
+                var inverse = 1 / textureScale;
+                renderTransform.Append(new Matrix3D(
+                    inverse, 0, 0, 0,
+                    0, inverse, 0, 0,
+                    0, 0, 1, 0,
+                    0, 0, 0, 1));
+            }
 
             var viewport = CreateProjectedViewport(
                 plane,
                 renderTransform,
-                planeProjected.Size,
-                planeProjected.Left,
-                planeProjected.Top);
-            Canvas.SetLeft(viewport, safety - (contentProjected.Left - planeProjected.Left));
-            Canvas.SetTop(viewport, safety - (contentProjected.Top - planeProjected.Top));
+                new Size(
+                    planeProjected.Width / textureScale,
+                    planeProjected.Height / textureScale),
+                planeProjected.Left / textureScale,
+                planeProjected.Top / textureScale);
+            Canvas.SetLeft(
+                viewport,
+                safety - (contentProjected.Left - planeProjected.Left) / textureScale);
+            Canvas.SetTop(
+                viewport,
+                safety - (contentProjected.Top - planeProjected.Top) / textureScale);
             Children.Add(viewport);
 
             // Remember the plane-to-window mapping so the dust exit can
             // reproduce the projected look from a fast 2D plane snapshot.
             _dustProjection = renderTransform;
             _hasDustProjection = true;
-            _dustPlaneProjectedLeft = planeProjected.Left;
-            _dustPlaneProjectedTop = planeProjected.Top;
+            _dustPlaneProjectedLeft = planeProjected.Left / textureScale;
+            _dustPlaneProjectedTop = planeProjected.Top / textureScale;
             _dustViewportLeft = Canvas.GetLeft(viewport);
             _dustViewportTop = Canvas.GetTop(viewport);
             _dustContentPlane = new Rect(
@@ -551,7 +589,8 @@ public sealed class LyricLineVisual : Canvas
             _restingRotations[unitIndex],
             _animation,
             _random,
-            animate);
+            animate,
+            _textureScale);
     }
 
     public void ShowTranslation()
@@ -640,7 +679,7 @@ public sealed class LyricLineVisual : Canvas
         {
             _exitTranslate.BeginAnimation(
                 TranslateTransform.YProperty,
-                new DoubleAnimation(-48, duration) { EasingFunction = ease });
+                new DoubleAnimation(-48 * _textureScale, duration) { EasingFunction = ease });
             _motionLayer.BeginAnimation(
                 OpacityProperty,
                 new DoubleAnimation(0, duration) { EasingFunction = ease });
@@ -705,7 +744,7 @@ public sealed class LyricLineVisual : Canvas
                 delay = (_unitHosts.Count - 1 - i) * step;
                 opacityMs = Math.Max(100, ms / 2);
                 dx = 0;
-                dy = -8;
+                dy = -8 * _textureScale;
                 targetScale = 0.7;
                 targetAngle = 0;
                 total = Math.Max(total, delay + opacityMs);
@@ -713,8 +752,8 @@ public sealed class LyricLineVisual : Canvas
             else
             {
                 delay = _random.Next(0, 81);
-                dx = NextRandomUnit() * 55;
-                dy = NextRandomUnit() * 40;
+                dx = NextRandomUnit() * 55 * _textureScale;
+                dy = NextRandomUnit() * 40 * _textureScale;
                 targetScale = 0.55;
                 targetAngle = NextRandomUnit() * 30;
                 total = Math.Max(total, delay + ms);
@@ -1162,10 +1201,13 @@ public sealed class LyricLineVisual : Canvas
             return;
         }
 
+        // The live transforms run in texture-scale (plane) units; particles are
+        // composited in window DIPs.
+        var inverseScale = 1 / _textureScale;
         if (_dustMotionMode == MotionMode.WholeLine)
         {
-            var dx = (_floatTranslate?.X ?? 0) - _dustBaseFloatX;
-            var dy = (_floatTranslate?.Y ?? 0) - _dustBaseFloatY;
+            var dx = ((_floatTranslate?.X ?? 0) - _dustBaseFloatX) * inverseScale;
+            var dy = ((_floatTranslate?.Y ?? 0) - _dustBaseFloatY) * inverseScale;
             Array.Fill(_dustShiftX, dx);
             Array.Fill(_dustShiftY, dy);
             return;
@@ -1174,8 +1216,8 @@ public sealed class LyricLineVisual : Canvas
         var count = Math.Min(_dustShiftX.Length, _shakeTransforms.Count);
         for (var i = 0; i < count; i++)
         {
-            _dustShiftX[i] = _shakeTransforms[i].X - (_dustBaseGlyphX?[i] ?? 0);
-            _dustShiftY[i] = _shakeTransforms[i].Y - (_dustBaseGlyphY?[i] ?? 0);
+            _dustShiftX[i] = (_shakeTransforms[i].X - (_dustBaseGlyphX?[i] ?? 0)) * inverseScale;
+            _dustShiftY[i] = (_shakeTransforms[i].Y - (_dustBaseGlyphY?[i] ?? 0)) * inverseScale;
         }
     }
 
@@ -1685,8 +1727,8 @@ public sealed class LyricLineVisual : Canvas
         _floatTranslate = floatTranslate;
         _floatRotate = floatRotate;
 
-        _floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 16);
-        _shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 8);
+        _floatAmplitude = Math.Clamp(_animation.FloatAmplitude, 0, 16) * _textureScale;
+        _shakeAmplitude = Math.Clamp(_animation.ShakeAmplitude, 0, 8) * _textureScale;
         _motionMode = _animation.Mode;
         _hasFloat = _floatAmplitude > 0;
         _hasShake = _shakeAmplitude > 0
