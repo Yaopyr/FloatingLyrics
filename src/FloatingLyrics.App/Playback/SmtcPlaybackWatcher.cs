@@ -24,6 +24,10 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
     // The last set of session identifiers logged while no NetEase match existed.
     private string? _loggedSessionIds;
 
+    // The last track fingerprint logged, so each song transition is visible in
+    // the log without repeating every 500 ms poll.
+    private string? _loggedTrackKey;
+
     public event Action<PlaybackSample?>? SampleReceived;
 
     /// <summary>
@@ -189,6 +193,13 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
         var duration = Clamp(timeline.EndTime);
         var sourceId = session.SourceAppUserModelId ?? string.Empty;
         var trackKey = $"{title}|{artist}|{duration}|{sourceId}";
+        if (!string.Equals(trackKey, _loggedTrackKey, StringComparison.Ordinal))
+        {
+            _loggedTrackKey = trackKey;
+            AppLog.Info(
+                $"SMTC track: '{title}' - '{artist}' (duration {duration.TotalSeconds:F0}s, {playback.PlaybackStatus}, source={sourceId}).");
+        }
+
         var coverBytes = await ResolveCoverAsync(media, trackKey, cancellationToken)
             .ConfigureAwait(false);
 

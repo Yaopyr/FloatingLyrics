@@ -24,6 +24,17 @@ public sealed class LyricEngine : IDisposable
 
     private static readonly TimeSpan ResyncThreshold = TimeSpan.FromSeconds(1.5);
 
+    // A failed load must not stay failed for the whole song: network hiccups
+    // (TLS resets, timeouts) would otherwise leave the overlay silent until the
+    // user manually rematches or restarts the app.
+    private static readonly TimeSpan[] RetryDelays =
+    [
+        TimeSpan.FromSeconds(3),
+        TimeSpan.FromSeconds(8),
+        TimeSpan.FromSeconds(20),
+        TimeSpan.FromSeconds(45),
+    ];
+
     private const string WaitingStatus = "等待网易云音乐播放";
     private const string MatchingStatus = "匹配歌曲…";
     private const string LoadedStatus = "歌词已加载";
@@ -53,6 +64,9 @@ public sealed class LyricEngine : IDisposable
     private bool _paused;
     private bool _started;
     private bool _disposed;
+    private int _retryAttempt;
+    private DateTimeOffset _nextRetryAt;
+    private bool _retryScheduled;
 
     public LyricEngine(
         IPlaybackWatcher watcher,
@@ -141,6 +155,7 @@ public sealed class LyricEngine : IDisposable
             _matches.Remove(sample.Title, sample.Artist, sample.Duration);
             _document = null;
             _lastScheduled = null;
+            ResetRetry();
             BeginLoad(sample.Title, sample.Artist, sample.Duration, key);
         });
     }
@@ -221,10 +236,13 @@ public sealed class LyricEngine : IDisposable
             if (!string.Equals(key, _songKey, StringComparison.Ordinal))
             {
                 _songKey = key;
+                AppLog.Info(
+                    $"Now playing: '{sample.Title}' - '{sample.Artist}' (duration {sample.Duration.TotalSeconds:F0}s, playing={sample.IsPlaying}, source={sample.SourceId}).");
                 PrepareSongChange(sample);
             }
 
             UpdatePlayback(sample);
+            MaybeRetry(sample);
         }
         catch (Exception ex)
         {
@@ -243,6 +261,7 @@ public sealed class LyricEngine : IDisposable
         }
 
         CancelLoad();
+        ResetRetry();
         _currentSample = null;
         _songKey = null;
         _document = null;
@@ -254,6 +273,7 @@ public sealed class LyricEngine : IDisposable
 
     private void PrepareSongChange(PlaybackSample sample)
     {
+        ResetRetry();
         _document = null;
         _lastScheduled = null;
         _clock.Reset();
@@ -269,13 +289,17 @@ public sealed class LyricEngine : IDisposable
         BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey!);
     }
 
-    private void BeginLoad(string title, string artist, TimeSpan duration, string key)
+    private void BeginLoad(string title, string artist, TimeSpan duration, string key, bool silent = false)
     {
         CancelLoad();
 
         var cancellation = new CancellationTokenSource();
         _loadCancellation = cancellation;
-        SetStatus(MatchingStatus);
+        if (!silent)
+        {
+            SetStatus(MatchingStatus);
+        }
+
         _ = LoadAsync(title, artist, duration, key, cancellation);
     }
 
@@ -300,9 +324,12 @@ public sealed class LyricEngine : IDisposable
                     return;
                 }
 
+                AppLog.Info($"NetEase search '{query}' returned {candidates.Count} candidates.");
                 var match = SongMatcher.Match(new NowPlayingSong(title, artist, duration), candidates);
                 if (match is null)
                 {
+                    AppLog.Warn(
+                        $"No NetEase match for '{title}' - '{artist}' ({candidates.Count} candidates).");
                     SetLoadFailure(NotMatchedStatus);
                     return;
                 }
@@ -319,6 +346,7 @@ public sealed class LyricEngine : IDisposable
 
             if (payload is null)
             {
+                AppLog.Info($"No NetEase lyric payload for song {songId} ('{title}' - '{artist}').");
                 SetLoadFailure(NoLyricStatus);
                 return;
             }
@@ -366,6 +394,7 @@ public sealed class LyricEngine : IDisposable
 
     private void ApplyDocument(LyricDocument document)
     {
+        ResetRetry();
         var maxVisibleLines = _config.Current.Layout.MaxVisibleLines;
         _document = document;
         _scheduler.Load(document, maxVisibleLines);
@@ -559,6 +588,54 @@ public sealed class LyricEngine : IDisposable
         }
 
         SetStatus(status);
+        ScheduleRetry();
+    }
+
+    /// <summary>
+    /// Arms the next silent retry after a failed load. The delay grows so a
+    /// short network outage recovers quickly without hammering the API.
+    /// </summary>
+    private void ScheduleRetry()
+    {
+        if (_retryAttempt >= RetryDelays.Length)
+        {
+            _retryScheduled = false;
+            return;
+        }
+
+        _nextRetryAt = DateTimeOffset.Now + RetryDelays[_retryAttempt];
+        _retryAttempt++;
+        _retryScheduled = true;
+    }
+
+    private void ResetRetry()
+    {
+        _retryAttempt = 0;
+        _retryScheduled = false;
+    }
+
+    /// <summary>
+    /// Retries a failed load for the song that is still current. A retry only
+    /// runs while that song is playing, no load is in flight and nothing is on
+    /// screen yet; it stays silent so the tray status does not flicker.
+    /// </summary>
+    private void MaybeRetry(PlaybackSample sample)
+    {
+        if (!_retryScheduled
+            || _document is not null
+            || _loadCancellation is not null
+            || _paused
+            || !sample.IsPlaying
+            || DateTimeOffset.Now < _nextRetryAt
+            || _songKey is null)
+        {
+            return;
+        }
+
+        _retryScheduled = false;
+        AppLog.Info(
+            $"Retrying lyrics for '{sample.Title}' - '{sample.Artist}' (attempt {_retryAttempt}/{RetryDelays.Length}).");
+        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey, silent: true);
     }
 
     private void SetStatus(string status)
