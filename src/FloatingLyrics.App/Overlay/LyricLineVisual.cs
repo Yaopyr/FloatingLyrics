@@ -83,7 +83,8 @@ public sealed class LyricLineVisual : Canvas
     private int _dustSnapshotWidth;
     private int _dustSnapshotHeight;
     private double _dustDpr;
-    private FrameworkElement? _dustTarget;
+    private double _dustOffsetX;
+    private double _dustOffsetY;
     private Window? _dustHostWindow;
     private bool _hasShake;
     private bool _motionControllable;
@@ -670,12 +671,36 @@ public sealed class LyricLineVisual : Canvas
 
         var dpi = VisualTreeHelper.GetDpi(this);
         var dpr = Math.Clamp(dpi.DpiScaleX, 1, 2);
-        var target = Children.Count > 0
-            && Children[0] is FrameworkElement content
-            && content.ActualWidth > 0
-            && content.ActualHeight > 0
-            ? content
-            : this;
+
+        // Snapshot the window's root content instead of the projected child.
+        // RenderTargetBitmap folds the rendered element's layout offset into
+        // the bitmap, and the 3D viewport sits at a negative Canvas position,
+        // so rendering it directly shifts the whole line inside the snapshot.
+        // The root always starts at the window's content origin, which is also
+        // where the dust layer is anchored.
+        var root = window.Content as FrameworkElement;
+        FrameworkElement target;
+        double originX;
+        double originY;
+        if (root is not null && root.ActualWidth > 0 && root.ActualHeight > 0)
+        {
+            target = root;
+            originX = 0;
+            originY = 0;
+        }
+        else
+        {
+            target = Children.Count > 0
+                && Children[0] is FrameworkElement content
+                && content.ActualWidth > 0
+                && content.ActualHeight > 0
+                ? content
+                : this;
+            var origin = target.TranslatePoint(new Point(0, 0), window);
+            originX = origin.X;
+            originY = origin.Y;
+        }
+
         var snapshotWidth = (int)Math.Ceiling(target.ActualWidth * dpr);
         var snapshotHeight = (int)Math.Ceiling(target.ActualHeight * dpr);
         if (snapshotWidth < 2 || snapshotHeight < 2)
@@ -787,7 +812,9 @@ public sealed class LyricLineVisual : Canvas
             SetWindowLong(handle, -20, style | 0x08000000 | 0x00000080 | 0x00000020);
         };
 
-        dust.Opacity = Opacity;
+        // A root snapshot already bakes in the line's own opacity; only the
+        // window-level opacity still has to be applied by the overlay window.
+        dust.Opacity = ReferenceEquals(target, root) ? window.Opacity : Opacity * window.Opacity;
 
         for (var i = 0; i < particles.Count; i++)
         {
@@ -796,7 +823,8 @@ public sealed class LyricLineVisual : Canvas
         }
 
         _dustWindow = dust;
-        _dustTarget = target;
+        _dustOffsetX = originX;
+        _dustOffsetY = originY;
         _dustHostWindow = window;
         _dustBitmap = writeable;
         _dustFrame = frame;
@@ -970,14 +998,13 @@ public sealed class LyricLineVisual : Canvas
     /// </summary>
     private void AlignDustWindow()
     {
-        if (_dustWindow is null || _dustTarget is null || _dustHostWindow is null)
+        if (_dustWindow is null || _dustHostWindow is null)
         {
             return;
         }
 
-        var origin = _dustTarget.TranslatePoint(new Point(0, 0), _dustHostWindow);
-        _dustWindow.Left = _dustHostWindow.Left + origin.X - DustMarginDip;
-        _dustWindow.Top = _dustHostWindow.Top + origin.Y - DustMarginDip;
+        _dustWindow.Left = _dustHostWindow.Left + _dustOffsetX - DustMarginDip;
+        _dustWindow.Top = _dustHostWindow.Top + _dustOffsetY - DustMarginDip;
     }
 
     private void StopDust()
@@ -994,7 +1021,8 @@ public sealed class LyricLineVisual : Canvas
         _dustFrame = null;
         _dustSnapshot = null;
         _dustParticles = null;
-        _dustTarget = null;
+        _dustOffsetX = 0;
+        _dustOffsetY = 0;
         _dustHostWindow = null;
         var window = _dustWindow;
         _dustWindow = null;
