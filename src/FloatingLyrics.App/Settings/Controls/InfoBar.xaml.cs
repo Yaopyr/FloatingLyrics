@@ -42,8 +42,7 @@ public partial class InfoBar : UserControl
         typeof(InfoBar),
         new FrameworkPropertyMetadata(
             true,
-            FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
-            OnIsOpenChanged));
+            FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
 
     public static readonly DependencyProperty AccessibleNameProperty = DependencyProperty.Register(
         nameof(AccessibleName),
@@ -54,7 +53,6 @@ public partial class InfoBar : UserControl
     public InfoBar()
     {
         InitializeComponent();
-        ApplyIsOpen();
         UpdateTextVisibility();
         UpdateAutomationName();
     }
@@ -98,9 +96,6 @@ public partial class InfoBar : UserControl
     private static void OnMessageChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((InfoBar)d).UpdateTextVisibility();
 
-    private static void OnIsOpenChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
-        ((InfoBar)d).ApplyIsOpen();
-
     private static void OnAccessibleNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((InfoBar)d).UpdateAutomationName();
 
@@ -121,11 +116,6 @@ public partial class InfoBar : UserControl
         {
             MessageText.Visibility = string.IsNullOrWhiteSpace(Message) ? Visibility.Collapsed : Visibility.Visible;
         }
-    }
-
-    private void ApplyIsOpen()
-    {
-        Visibility = IsOpen ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) =>

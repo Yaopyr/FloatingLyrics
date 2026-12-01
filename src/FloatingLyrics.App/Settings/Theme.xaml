@@ -44,6 +44,14 @@
     <sys:Double x:Key="Spacing16">16</sys:Double>
     <sys:Double x:Key="Spacing24">24</sys:Double>
 
+    <!-- Thickness twins for uniform margins/padding; the doubles above feed
+         template values that take a single number. -->
+    <Thickness x:Key="ThicknessSpacing4">4</Thickness>
+    <Thickness x:Key="ThicknessSpacing8">8</Thickness>
+    <Thickness x:Key="ThicknessSpacing12">12</Thickness>
+    <Thickness x:Key="ThicknessSpacing16">16</Thickness>
+    <Thickness x:Key="ThicknessSpacing24">24</Thickness>
+
     <CornerRadius x:Key="CornerRadiusControl">6</CornerRadius>
     <CornerRadius x:Key="CornerRadiusCard">12</CornerRadius>
 
@@ -102,7 +110,7 @@
         <Setter Property="BorderBrush" Value="{StaticResource BrushStroke}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource CornerRadiusCard}" />
-        <Setter Property="Padding" Value="16" />
+        <Setter Property="Padding" Value="{StaticResource ThicknessSpacing16}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -139,7 +147,7 @@
                 <ControlTemplate TargetType="Button">
                     <Grid>
                         <Border x:Name="Bd"
-                                CornerRadius="8"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
                                 Background="{StaticResource BrushAccent}"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
@@ -186,7 +194,7 @@
                 <ControlTemplate TargetType="Button">
                     <Grid>
                         <Border x:Name="Bd"
-                                CornerRadius="8"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
                                 Background="{StaticResource BrushGlass}"
                                 BorderBrush="{StaticResource BrushStroke}"
                                 BorderThickness="1"
@@ -353,11 +361,16 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <!-- The rail items are data objects, so the announced name has to come
+             from the item itself rather than the visible text block. -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Grid>
-                        <Border x:Name="Bg" CornerRadius="8" Background="Transparent" />
+                        <Border x:Name="Bg"
+                                CornerRadius="{StaticResource CornerRadiusControl}"
+                                Background="Transparent" />
                         <Border x:Name="Indicator"
                                 Width="3"
                                 Height="20"

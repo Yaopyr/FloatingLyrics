@@ -15,6 +15,12 @@ using MessageBox = System.Windows.MessageBox;
 namespace FloatingLyrics.App.Settings;
 
 /// <summary>
+/// One settings section: the rail glyph/label plus the page header copy. The
+/// navigation rail and the fixed page header both read this single list.
+/// </summary>
+public sealed record NavItem(string Glyph, string Label, string Title, string Description);
+
+/// <summary>
 /// Settings window hosted by the WPF dispatcher. The window is destroyed when
 /// the user closes it: preview stops, the idle glyph cache is cleared and the
 /// pages unsubscribe before the app drops its reference, so the next request
@@ -27,13 +33,14 @@ namespace FloatingLyrics.App.Settings;
 /// </summary>
 public sealed partial class SettingsWindow : Window, IDisposable
 {
-    private static readonly (string Title, string Description)[] Pages =
+    /// <summary>Navigation entries in display order; index maps to a content host.</summary>
+    public IReadOnlyList<NavItem> NavItems { get; } = new NavItem[]
     {
-        ("播放", "查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"),
-        ("外观", "调整字体、配色、描边与光晕，让歌词更贴合桌面。"),
-        ("动效", "配置歌词的入场、退场与漂浮节奏。"),
-        ("布局", "设定同屏句数、边距、显示器与任务栏小组件。"),
-        ("系统", "管理窗口行为、全局热键与更新维护。"),
+        new("\uE768", "播放", "播放", "查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"),
+        new("\uE790", "外观", "外观", "调整字体、配色、描边与光晕，让歌词更贴合桌面。"),
+        new("\uE945", "动效", "动效", "配置歌词的入场、退场与漂浮节奏。"),
+        new("\uE8A9", "布局", "布局", "设定同屏句数、边距、显示器与任务栏小组件。"),
+        new("\uE713", "系统", "系统", "管理窗口行为、全局热键与更新维护。"),
     };
 
     private readonly ConfigService _config;
@@ -70,6 +77,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
         SidebarConfigPathText.ToolTip = AppPaths.ConfigFile;
         SidebarVersionText.Text = $"版本 {GetVersion()}";
 
+        NavList.ItemsSource = NavItems;
         NavList.SelectedIndex = 0;
         ShowContent(0);
 
@@ -255,13 +263,13 @@ public sealed partial class SettingsWindow : Window, IDisposable
         LayoutContentHost.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
         SystemContentHost.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (index >= 0 && index < Pages.Length)
+        if (index >= 0 && index < NavItems.Count)
         {
-            PageTitleText.Text = Pages[index].Title;
-            PageDescriptionText.Text = Pages[index].Description;
+            PageTitleText.Text = NavItems[index].Title;
+            PageDescriptionText.Text = NavItems[index].Description;
         }
 
-        RestorePageButton.IsEnabled = index >= 0 && index < Pages.Length;
+        RestorePageButton.IsEnabled = index >= 0 && index < NavItems.Count;
 
         // The hosts share one scroll viewer, so reset the offset per page.
         ContentScrollViewer.ScrollToTop();
@@ -306,19 +314,12 @@ public sealed partial class SettingsWindow : Window, IDisposable
         }
 
         var index = NavList.SelectedIndex;
-        var section = index switch
-        {
-            0 => "播放",
-            1 => "外观",
-            2 => "动效",
-            3 => "布局",
-            4 => "系统",
-            _ => null,
-        };
-        if (section is null)
+        if (index < 0 || index >= NavItems.Count)
         {
             return;
         }
+
+        var section = NavItems[index].Label;
 
         var confirmed = MessageBox.Show(
             this,

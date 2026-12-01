@@ -5,8 +5,14 @@
              FontFamily="Microsoft YaHei UI, Segoe UI"
              Focusable="False"
              Background="Transparent">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibility" />
+    </UserControl.Resources>
+
     <UserControl.Content>
-        <Border Style="{DynamicResource CardBorder}" Padding="14,12">
+        <Border Style="{DynamicResource CardBorder}"
+                Padding="14,12"
+                Visibility="{Binding IsOpen, RelativeSource={RelativeSource AncestorType=local:InfoBar}, Converter={StaticResource BooleanToVisibility}}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />

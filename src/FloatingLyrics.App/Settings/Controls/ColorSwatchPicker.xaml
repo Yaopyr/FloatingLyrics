@@ -71,7 +71,7 @@
                 <Border x:Name="Preview"
                         Width="38"
                         Height="30"
-                        CornerRadius="6"
+                        CornerRadius="{DynamicResource CornerRadiusControl}"
                         BorderBrush="{DynamicResource BrushStrokeStrong}"
                         BorderThickness="1"
                         VerticalAlignment="Center"
