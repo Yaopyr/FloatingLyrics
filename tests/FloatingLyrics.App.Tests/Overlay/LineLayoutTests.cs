@@ -105,7 +105,7 @@ public class LineLayoutTests
     public void RandomPivot_KeepsProjectedContentInside()
     {
         // The strongest pose still has to fit: every line tilts around its own
-        // seeded pivot, so the layout has to widen the content bounds per pivot.
+        // seeded pivot, so the projected content has to stay inside the window.
         var animation = CreateAnimation(perspective3D: true) with
         {
             PerspectiveYawMax = 60,
@@ -113,25 +113,38 @@ public class LineLayoutTests
             PerspectiveRollMax = 20,
         };
 
-        var centers = new List<Point>();
         foreach (var seed in new[] { 1, 2, 3, 4, 5 })
         {
             var style = CreateStyle() with { GlyphSizeSeed = seed };
             var plan = BuildLinePlan(CreateLine("你好世界"), style, animation, motionAllowed: true);
             AssertContentCornersInside(plan);
-
-            // The seeded pivot has to reach the matrix: tilting around
-            // different pivots moves the layout center to different spots.
-            centers.Add(MapPlanePoint(
-                plan.PlaneToWindow,
-                new Point(
-                    plan.PlaneMarginX + plan.LayoutWidth / 2,
-                    plan.PlaneMarginY + plan.LayoutHeight / 2)));
         }
+    }
+
+    [StaFact]
+    public void RandomPivot_ReachesTheProjectionMatrix()
+    {
+        // Same line, same pose, same jitter (each Build gets a fresh Random(1234));
+        // only the seeded pivot may differ, so a differing corner projection can
+        // only come from the pivot handed to CreateMatrix.
+        var animation = CreateAnimation(perspective3D: true);
+        var first = BuildLinePlan(
+            CreateLine("你好世界"), CreateStyle() with { GlyphSizeSeed = 1 }, animation);
+        var second = BuildLinePlan(
+            CreateLine("你好世界"), CreateStyle() with { GlyphSizeSeed = 2 }, animation);
+
+        Assert.Equal(first.LayoutWidth, second.LayoutWidth, 6);
+        Assert.Equal(first.PlaneMarginX, second.PlaneMarginX, 6);
+        Assert.Equal(first.PlaneMarginY, second.PlaneMarginY, 6);
+
+        var firstCorners = ProjectLayoutCorners(first);
+        var secondCorners = ProjectLayoutCorners(second);
 
         Assert.True(
-            centers.Distinct().Count() > 1,
-            "Expected the projected center to differ for different pivots.");
+            firstCorners.Zip(secondCorners).Any(pair =>
+                Math.Abs(pair.First.X - pair.Second.X) > 1e-6
+                || Math.Abs(pair.First.Y - pair.Second.Y) > 1e-6),
+            "Expected the seeded pivot to reach the projection matrix.");
     }
 
     [StaFact]
@@ -230,6 +243,22 @@ public class LineLayoutTests
             Assert.InRange(mapped.X, Safety - 1e-6, plan.ContentSize.Width - Safety + 1e-6);
             Assert.InRange(mapped.Y, Safety - 1e-6, plan.ContentSize.Height - Safety + 1e-6);
         }
+    }
+
+    private static Point[] ProjectLayoutCorners(LineLayoutPlan plan)
+    {
+        var left = plan.PlaneMarginX;
+        var top = plan.PlaneMarginY;
+        var right = left + plan.LayoutWidth;
+        var bottom = top + plan.LayoutHeight;
+
+        return
+        [
+            MapPlanePoint(plan.PlaneToWindow, new Point(left, top)),
+            MapPlanePoint(plan.PlaneToWindow, new Point(right, top)),
+            MapPlanePoint(plan.PlaneToWindow, new Point(right, bottom)),
+            MapPlanePoint(plan.PlaneToWindow, new Point(left, bottom)),
+        ];
     }
 
     private static Point MapPlanePoint(Matrix3D planeToWindow, Point point)

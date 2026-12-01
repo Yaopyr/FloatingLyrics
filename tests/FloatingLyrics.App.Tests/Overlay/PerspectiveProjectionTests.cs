@@ -49,6 +49,46 @@ public class PerspectiveProjectionTests
     }
 
     [Fact]
+    public void MaxPose_OffCenterPivot_ProjectsEveryContentCornerInFrontOfTheEye()
+    {
+        // Strength 1 is the closest eye; together with the maximum angles this
+        // is the worst case for a corner sliding behind the projection plane.
+        var pose = new PerspectivePose(60, -40, 20, 1);
+        const double width = 320;
+        const double height = 96;
+        const double exitMargin = 112;
+
+        var matrix = PerspectiveProjection.CreateMatrix(
+            width,
+            height,
+            width,
+            width + exitMargin * 2,
+            height + exitMargin * 2,
+            pose,
+            width * 0.2,
+            height * 0.8);
+
+        var content = new Rect(0, 0, width, height);
+        var bounds = PerspectiveProjection.ProjectBounds(matrix, content);
+
+        Assert.True(double.IsFinite(bounds.Width) && bounds.Width > 0);
+        Assert.True(double.IsFinite(bounds.Height) && bounds.Height > 0);
+
+        Point[] corners = [content.TopLeft, content.TopRight, content.BottomRight, content.BottomLeft];
+        foreach (var corner in corners)
+        {
+            var projected = matrix.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+            Assert.True(projected.W > 0, $"Corner ({corner.X}, {corner.Y}) fell behind the eye.");
+
+            var x = projected.X / projected.W;
+            var y = projected.Y / projected.W;
+            Assert.True(double.IsFinite(x) && double.IsFinite(y));
+            Assert.InRange(x, bounds.Left - 1e-6, bounds.Right + 1e-6);
+            Assert.InRange(y, bounds.Top - 1e-6, bounds.Bottom + 1e-6);
+        }
+    }
+
+    [Fact]
     public void ZeroPose_IsIdentity()
     {
         var matrix = PerspectiveProjection.CreateMatrix(
