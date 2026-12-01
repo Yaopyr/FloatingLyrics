@@ -376,6 +376,36 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void Defaults_UseWholeLineFontSizeVariationMode()
+    {
+        var config = AppConfig.CreateDefault();
+
+        Assert.Equal(FontSizeVariationMode.WholeLine, config.Appearance.FontSizeVariationMode);
+    }
+
+    [Fact]
+    public void Clone_CopiesFontSizeVariationMode()
+    {
+        var config = new AppConfig();
+        config.Appearance.FontSizeVariationMode = FontSizeVariationMode.PerCharacter;
+
+        var clone = config.Clone();
+
+        Assert.Equal(FontSizeVariationMode.PerCharacter, clone.Appearance.FontSizeVariationMode);
+    }
+
+    [Fact]
+    public void Normalize_FallsBackToWholeLineForUndefinedFontSizeVariationMode()
+    {
+        var config = new AppConfig();
+        config.Appearance.FontSizeVariationMode = (FontSizeVariationMode)99;
+
+        config.Normalize();
+
+        Assert.Equal(FontSizeVariationMode.WholeLine, config.Appearance.FontSizeVariationMode);
+    }
+
+    [Fact]
     public void SerializedConfig_DoesNotIncludeHideOnFullscreen()
     {
         var json = ConfigStore.Serialize(AppConfig.CreateDefault());

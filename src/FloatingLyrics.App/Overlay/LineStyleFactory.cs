@@ -22,6 +22,12 @@ public sealed record LineStyle(
 {
     /// <summary>Real DPI scale the glyphs must be baked at; 0 means "detect at render time".</summary>
     public double DpiScale { get; init; }
+
+    /// <summary>Per-glyph size spread for <see cref="FontSizeVariationMode.PerCharacter"/>; 0 disables it.</summary>
+    public double GlyphSizeVariation { get; init; }
+
+    /// <summary>Stable seed for the per-glyph size pattern; set by the overlay prepare step.</summary>
+    public int GlyphSizeSeed { get; init; }
 }
 
 public sealed record TranslationStyle(double Scale, double Opacity);
@@ -73,10 +79,20 @@ public sealed class LineStyleFactory
         var animation = config.Animation;
 
         var fontSize = appearance.FontSize;
-        if (appearance.FontSizeVariation > 0)
+        var glyphSizeVariation = 0.0;
+        switch (appearance.FontSizeVariationMode)
         {
-            var factor = 1 + (random.NextDouble() * 2 - 1) * appearance.FontSizeVariation;
-            fontSize = Math.Clamp(fontSize * factor, 8, 200);
+            case FontSizeVariationMode.WholeLine:
+                if (appearance.FontSizeVariation > 0)
+                {
+                    var factor = 1 + (random.NextDouble() * 2 - 1) * appearance.FontSizeVariation;
+                    fontSize = Math.Clamp(fontSize * factor, 8, 200);
+                }
+
+                break;
+            case FontSizeVariationMode.PerCharacter:
+                glyphSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
+                break;
         }
 
         var palette = ResolvePalette(appearance);
@@ -102,6 +118,7 @@ public sealed class LineStyleFactory
             Math.Max(0, animation.JitterDegrees))
         {
             DpiScale = dpiScale > 0 ? dpiScale : 1.0,
+            GlyphSizeVariation = glyphSizeVariation,
         };
     }
 

@@ -36,6 +36,13 @@ public enum MotionMode
     PerCharacter,
 }
 
+public enum FontSizeVariationMode
+{
+    Off,
+    WholeLine,
+    PerCharacter,
+}
+
 public enum ExitEffect
 {
     Fade,
@@ -78,6 +85,8 @@ public sealed class AppearanceConfig
     public double GlowStrength { get; set; }
 
     public double FontSizeVariation { get; set; } = 0.2;
+
+    public FontSizeVariationMode FontSizeVariationMode { get; set; } = FontSizeVariationMode.WholeLine;
 }
 
 public sealed class AnimationConfig
@@ -205,6 +214,7 @@ public sealed class AppConfig
             OutlineThickness = Appearance.OutlineThickness,
             GlowStrength = Appearance.GlowStrength,
             FontSizeVariation = Appearance.FontSizeVariation,
+            FontSizeVariationMode = Appearance.FontSizeVariationMode,
         },
         Animation = new AnimationConfig
         {
@@ -284,6 +294,10 @@ public sealed class AppConfig
         appearance.OutlineThickness = Math.Max(0, appearance.OutlineThickness);
         appearance.GlowStrength = Math.Clamp(appearance.GlowStrength, 0, 1);
         appearance.FontSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
+        if (!Enum.IsDefined(appearance.FontSizeVariationMode))
+        {
+            appearance.FontSizeVariationMode = FontSizeVariationMode.WholeLine;
+        }
 
         var animation = Animation;
         animation.SpeedMultiplier = Math.Clamp(animation.SpeedMultiplier, 0.3, 2.0);
