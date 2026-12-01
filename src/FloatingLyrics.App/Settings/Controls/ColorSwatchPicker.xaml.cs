@@ -86,6 +86,7 @@ public partial class ColorSwatchPicker : UserControl
     private static void OnSelectedColorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var picker = (ColorSwatchPicker)d;
+        picker.SetCurrentValue(HasErrorProperty, false);
         picker.SyncUi();
         picker.ColorChanged?.Invoke(picker, (Color)e.NewValue);
     }
@@ -142,6 +143,10 @@ public partial class ColorSwatchPicker : UserControl
         {
             SetCurrentValue(HasErrorProperty, false);
             SetCurrentValue(SelectedColorProperty, color);
+
+            // Clicking the already-selected swatch does not raise the DP change,
+            // so refresh the text/error state explicitly after invalid input.
+            HexInput.Text = ColorHex.ToHex(color);
         }
     }
 

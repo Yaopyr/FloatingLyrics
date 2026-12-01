@@ -356,6 +356,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
                 }
 
                 _config.Update(SettingsResetScopes.ResetSystem);
+                _systemPage?.ReloadFromConfig();
                 break;
         }
 

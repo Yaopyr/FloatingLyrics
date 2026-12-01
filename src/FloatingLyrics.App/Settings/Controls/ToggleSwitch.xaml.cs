@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 
 namespace FloatingLyrics.App.Settings.Controls;
 
@@ -38,6 +39,13 @@ public class ToggleSwitch : ToggleButton
     private bool _syncing;
     private bool _pressed;
     private bool _suppressClick;
+
+    public ToggleSwitch()
+    {
+        // Seed IsChecked from IsOn so UI Automation reports Off, not
+        // Indeterminate, before the first toggle.
+        SetCurrentValue(IsCheckedProperty, IsOn);
+    }
 
     public event RoutedPropertyChangedEventHandler<bool> IsOnChanged
     {
@@ -148,6 +156,18 @@ public class ToggleSwitch : ToggleButton
     {
         _pressed = false;
         base.OnLostMouseCapture(e);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            OnClick();
+            e.Handled = true;
+            return;
+        }
+
+        base.OnKeyDown(e);
     }
 
     protected override void OnClick()

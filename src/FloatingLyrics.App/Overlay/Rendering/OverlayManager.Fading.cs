@@ -121,6 +121,7 @@ public sealed partial class OverlayManager
         if (dust.ParticleCount == 0)
         {
             dust.Dispose();
+            _dustSnapshot = null;
             return false;
         }
 
@@ -135,6 +136,7 @@ public sealed partial class OverlayManager
         catch (Win32Exception ex)
         {
             dust.Dispose();
+            _dustSnapshot = null;
             AppLog.Error(
                 $"Dust surface creation failed (Win32 error {ex.NativeErrorCode}); falling back to fade.",
                 ex);
@@ -185,6 +187,7 @@ public sealed partial class OverlayManager
             dust.Dispose();
             fading.Dust = null;
             fading.DustSurface = null;
+            _dustSnapshot = null;
             return false;
         }
 

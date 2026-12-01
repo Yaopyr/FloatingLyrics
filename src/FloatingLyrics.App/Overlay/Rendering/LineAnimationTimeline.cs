@@ -387,7 +387,9 @@ public sealed class LineAnimationTimeline
     /// </summary>
     private bool ComputeActiveFrame(TimeSpan now)
     {
-        if (_motionControllable && _motionEnabled)
+        // An empty line has nothing ambient to animate; letting motion keep
+        // reporting would hold the 16 ms clock alive with no visible change.
+        if (_glyphCount > 0 && _motionControllable && _motionEnabled)
         {
             return true;
         }

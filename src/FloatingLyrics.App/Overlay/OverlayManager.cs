@@ -317,7 +317,7 @@ public sealed partial class OverlayManager : IDisposable
 
         if (!TryRenderLine(visible, _clock.Now, 0))
         {
-            _previewLine = null;
+            DropSurface(visible);
             UpdateClockState();
             return;
         }
@@ -700,7 +700,7 @@ public sealed partial class OverlayManager : IDisposable
             // line can still overflow after the proportional rebuild. Fall back
             // once to the minimum scale and stop; there is no layout loop.
             var rebuiltWidth = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
-            if (rebuiltWidth > maxWidth)
+            if (ratio > MinFontScale && rebuiltWidth > maxWidth)
             {
                 style = style with { FontSize = originalFontSize * MinFontScale };
                 plan = LineLayoutBuilder.Build(

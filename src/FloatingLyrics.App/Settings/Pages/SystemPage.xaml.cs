@@ -129,6 +129,13 @@ public partial class SystemPage : UserControl
         }
     }
 
+    /// <summary>
+    /// Reapplies every hotkey from the configuration, including dirty boxes.
+    /// Used after a page-level reset so pending edits cannot survive the
+    /// default values.
+    /// </summary>
+    public void ReloadFromConfig() => LoadFromConfig(force: true);
+
     private void OnAutoStartChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
     {
         if (_loading || _applying)
