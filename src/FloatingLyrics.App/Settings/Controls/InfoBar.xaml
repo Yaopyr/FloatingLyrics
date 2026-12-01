@@ -9,10 +9,17 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibility" />
     </UserControl.Resources>
 
+    <!-- The bar owns its own visibility so a closed bar contributes no layout
+         (including the host margin); the property element keeps the resource
+         lookup after the local dictionary is populated. -->
+    <UserControl.Visibility>
+        <Binding Path="IsOpen"
+                 RelativeSource="{x:Static RelativeSource.Self}"
+                 Converter="{StaticResource BooleanToVisibility}" />
+    </UserControl.Visibility>
+
     <UserControl.Content>
-        <Border Style="{DynamicResource CardBorder}"
-                Padding="14,12"
-                Visibility="{Binding IsOpen, RelativeSource={RelativeSource AncestorType=local:InfoBar}, Converter={StaticResource BooleanToVisibility}}">
+        <Border Style="{DynamicResource CardBorder}" Padding="14,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
