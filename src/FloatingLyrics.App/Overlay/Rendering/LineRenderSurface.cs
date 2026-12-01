@@ -107,19 +107,15 @@ public sealed class LineRenderSurface : IDisposable
         !_disposed && (_dirty || frameVersion != _presentedVersion);
 
     /// <summary>
-    /// Presents the drawn frame at the current bounds. A forced present always
-    /// uploads, which is how fading and dust frames keep the screen updated even
-    /// when their version did not change.
+    /// Presents the drawn frame at the current bounds. Whether a frame is needed
+    /// is decided by the caller through <see cref="NeedsPresent"/>; calling this
+    /// method always uploads, so active animation frames are never skipped after
+    /// the first upload, while fading and dust frames keep reaching the screen.
     /// </summary>
-    /// <returns>True when the presenter was actually called.</returns>
-    public bool Present(double opacity, int frameVersion, bool force = false)
+    /// <returns>True when the presenter was called.</returns>
+    public bool Present(double opacity, int frameVersion)
     {
         if (_disposed)
-        {
-            return false;
-        }
-
-        if (!force && !_dirty && frameVersion == _presentedVersion)
         {
             return false;
         }

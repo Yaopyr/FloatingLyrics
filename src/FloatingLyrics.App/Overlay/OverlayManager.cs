@@ -1123,8 +1123,9 @@ public sealed class OverlayManager : IDisposable
         var paddingPixels = (int)Math.Ceiling(DustCropPaddingDip * dpr);
 
         // The line surface draws straight into its DIB, so the snapshot is one
-        // copy into a buffer reused by every dust exit; the line surface can
-        // still close immediately and no per-line managed frame stays alive.
+        // copy into the shared dust buffer; the buffer is released when the
+        // dissolve closes. The line surface can still close immediately and no
+        // per-line managed frame stays alive.
         var snapshotWidth = line.Surface.PixelWidth;
         var snapshotHeight = line.Surface.PixelHeight;
         var snapshotLength = snapshotWidth * snapshotHeight * 4;
@@ -1203,7 +1204,7 @@ public sealed class OverlayManager : IDisposable
         try
         {
             dust.Render(0, dustSurface.FrameBuffer, dust.PixelWidth, dust.PixelHeight);
-            dustSurface.Present(line.StyleOpacity, frameVersion: 0, force: true);
+            dustSurface.Present(line.StyleOpacity, frameVersion: 0);
             if (_userVisible)
             {
                 dustSurface.Show();
@@ -1245,8 +1246,7 @@ public sealed class OverlayManager : IDisposable
     private static void RenderLine(
         VisibleLine line,
         TimeSpan now,
-        double deltaSeconds,
-        bool force = false)
+        double deltaSeconds)
     {
         var sample = line.Timeline.Sample(now, deltaSeconds);
 
@@ -1268,19 +1268,17 @@ public sealed class OverlayManager : IDisposable
             line.OffsetY);
         line.Surface.Present(
             line.StyleOpacity * exitOpacity,
-            line.Timeline.FrameVersion,
-            force);
+            line.Timeline.FrameVersion);
     }
 
     private bool TryRenderLine(
         VisibleLine line,
         TimeSpan now,
-        double deltaSeconds,
-        bool force = false)
+        double deltaSeconds)
     {
         try
         {
-            RenderLine(line, now, deltaSeconds, force);
+            RenderLine(line, now, deltaSeconds);
             return true;
         }
         catch (Exception ex)
@@ -1355,7 +1353,7 @@ public sealed class OverlayManager : IDisposable
                 }
 
                 var line = fading.Line;
-                if (!TryRenderLine(line, now, deltaSeconds, force: true)
+                if (!TryRenderLine(line, now, deltaSeconds)
                     || line.Timeline.ExitCompleted(now))
                 {
                     _fading.Remove(line);
@@ -1416,7 +1414,7 @@ public sealed class OverlayManager : IDisposable
                 dust.PixelHeight,
                 fading.GlyphShiftX,
                 fading.GlyphShiftY);
-            surface.Present(fading.Line.StyleOpacity, frameVersion: 0, force: true);
+            surface.Present(fading.Line.StyleOpacity, frameVersion: 0);
         }
         catch (Exception ex)
         {

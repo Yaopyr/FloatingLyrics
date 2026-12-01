@@ -2,7 +2,9 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
+using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
+using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Placement;
 
 namespace FloatingLyrics.App.Tests.Overlay;
@@ -40,46 +42,80 @@ public class LineRenderSurfaceTests
     }
 
     [Fact]
-    public void Present_SkipsWhenVersionIsUnchangedAndNothingIsDirty()
+    public void NeedsPresent_TracksDirtyAndVersionChanges()
     {
         var presenter = new FakeLayerPresenter(400 * 200 * 4);
         using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
         surface.PlaceAt(new PixelRect(12, 34, 400, 200));
 
         Assert.True(surface.NeedsPresent(frameVersion: 3));
-        Assert.True(surface.Present(1, frameVersion: 3));
+        surface.Present(1, frameVersion: 3);
         Assert.False(surface.NeedsPresent(frameVersion: 3));
-        Assert.False(surface.Present(1, frameVersion: 3));
-        Assert.Single(presenter.Presents);
-    }
+        Assert.True(surface.NeedsPresent(frameVersion: 4));
 
-    [Fact]
-    public void Present_AfterPlaceAt_PresentsAgain()
-    {
-        var presenter = new FakeLayerPresenter(400 * 200 * 4);
-        using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
-        surface.PlaceAt(new PixelRect(12, 34, 400, 200));
+        surface.Show();
+        Assert.True(surface.NeedsPresent(frameVersion: 3));
+        surface.Present(1, frameVersion: 3);
+        Assert.False(surface.NeedsPresent(frameVersion: 3));
 
-        Assert.True(surface.Present(1, frameVersion: 1));
-        Assert.False(surface.Present(1, frameVersion: 1));
+        surface.Hide();
+        Assert.True(surface.NeedsPresent(frameVersion: 3));
+        surface.Present(1, frameVersion: 3);
+        Assert.False(surface.NeedsPresent(frameVersion: 3));
 
         surface.PlaceAt(new PixelRect(5, 6, 400, 200));
-
-        Assert.True(surface.NeedsPresent(frameVersion: 1));
-        Assert.True(surface.Present(1, frameVersion: 1));
-        Assert.Equal(2, presenter.Presents.Count);
+        Assert.True(surface.NeedsPresent(frameVersion: 3));
     }
 
     [Fact]
-    public void Present_ForceAlwaysPresents()
+    public void Present_AlwaysCallsThePresenter()
     {
+        // The skip decision lives in NeedsPresent. A called Present must upload
+        // the active animation frame even when the version did not change.
         var presenter = new FakeLayerPresenter(400 * 200 * 4);
         using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
         surface.PlaceAt(new PixelRect(12, 34, 400, 200));
 
         Assert.True(surface.Present(1, frameVersion: 5));
-        Assert.True(surface.Present(1, frameVersion: 5, force: true));
+        Assert.False(surface.NeedsPresent(frameVersion: 5));
+        Assert.True(surface.Present(1, frameVersion: 5));
         Assert.Equal(2, presenter.Presents.Count);
+    }
+
+    [Fact]
+    public void ActiveAnimationFrame_IsPresentedEveryTick()
+    {
+        // Mirrors the frame-tick gate: while float runs, the timeline reports
+        // HasActiveFrame every tick, so every composited frame must be uploaded
+        // even though FrameVersion stays constant.
+        var plan = CreatePlan(CreateWhiteBitmap(4, 4));
+        var timeline = new LineAnimationTimeline(
+            plan,
+            CreateFloatAnimation(),
+            motionAllowed: true,
+            seed: 42);
+        var presenter = new FakeLayerPresenter(8 * 8 * 4);
+        using var surface = new LineRenderSurface(8, 8, presenter);
+        surface.PlaceAt(new PixelRect(0, 0, 8, 8));
+
+        const int ticks = 5;
+        var now = TimeSpan.Zero;
+        for (var i = 0; i < ticks; i++)
+        {
+            timeline.Sample(now, 0.016);
+            Assert.True(timeline.HasActiveFrame);
+            if (i > 0)
+            {
+                // The gate is closed after the first upload, yet the active
+                // frame still has to reach the screen.
+                Assert.False(surface.NeedsPresent(timeline.FrameVersion));
+            }
+
+            surface.Present(1, timeline.FrameVersion);
+            now += TimeSpan.FromMilliseconds(16);
+        }
+
+        Assert.Equal(ticks, presenter.Presents.Count);
     }
 
     [Fact]
@@ -184,6 +220,27 @@ public class LineRenderSurfaceTests
             1,
             Matrix3D.Identity,
             new Size(bitmap.Width, bitmap.Height));
+
+    private static AnimationSettings CreateFloatAnimation() => new(
+        Elastic: true,
+        Rotate: false,
+        FlyIn: false,
+        ColorGlow: false,
+        Speed: 1,
+        JitterPixels: 0,
+        JitterDegrees: 0,
+        FadeOutMs: 600,
+        Perspective3D: false,
+        PerspectiveYawMax: 0,
+        PerspectivePitchMax: 0,
+        PerspectiveRollMax: 0,
+        PerspectiveStrength: 0,
+        FloatAmplitude: 10,
+        FloatSpeed: 1,
+        ShakeAmplitude: 0,
+        Direction: PerspectiveDirection.Random,
+        Mode: MotionMode.WholeLine,
+        Exit: ExitEffect.Fade);
 
     private static BitmapSource CreateWhiteBitmap(int width, int height)
     {
