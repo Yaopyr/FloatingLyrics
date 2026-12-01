@@ -100,14 +100,22 @@
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="逐句字号随机幅度">
+                <controls:SettingRow Label="大小随机方式"
+                                     Hint="整句：每句一个随机字号；逐字：每个字独立随机，按字重新排版。"
+                                     Margin="0,0,0,10">
+                    <controls:ComboBoxRow x:Name="FontSizeVariationModeRow"
+                                          AccessibleName="大小随机方式"
+                                          SelectionChanged="OnSelectionChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="字号随机幅度">
                     <controls:SliderRow x:Name="VariationRow"
                                         Minimum="0"
                                         Maximum="30"
                                         Unit="%"
                                         ValueFormat="0"
                                         Step="1"
-                                        AccessibleName="逐句字号随机幅度"
+                                        AccessibleName="字号随机幅度"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
             </StackPanel>

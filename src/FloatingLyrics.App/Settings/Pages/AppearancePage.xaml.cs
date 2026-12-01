@@ -44,6 +44,13 @@ public partial class AppearancePage : UserControl
         ("随机彩色", ColorMode.RandomColor),
     ];
 
+    private static readonly (string Label, object Value)[] FontSizeVariationModeOptions =
+    [
+        ("关闭", FontSizeVariationMode.Off),
+        ("整句随机", FontSizeVariationMode.WholeLine),
+        ("逐字随机", FontSizeVariationMode.PerCharacter),
+    ];
+
     private static readonly (string Label, object Value)[] SplitModeOptions =
     [
         ("自动", LyricSplitMode.Auto),
@@ -120,6 +127,7 @@ public partial class AppearancePage : UserControl
         WeightRow.Items = _weights;
         ColorModeRow.Items = ColorModeOptions;
         PaletteRow.Items = PaletteOptions;
+        FontSizeVariationModeRow.Items = FontSizeVariationModeOptions;
         SplitModeRow.Items = SplitModeOptions;
     }
 
@@ -146,6 +154,8 @@ public partial class AppearancePage : UserControl
             OutlineThicknessRow.Value = appearance.OutlineThickness;
             GlowRow.Value = appearance.GlowStrength * 100.0;
             VariationRow.Value = appearance.FontSizeVariation * 100.0;
+            FontSizeVariationModeRow.SelectedValue = appearance.FontSizeVariationMode;
+            VariationRow.IsEnabled = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
             SplitModeRow.SelectedValue = lyrics.SplitMode;
             TranslationSwitch.IsOn = lyrics.ShowTranslation;
         }
@@ -167,6 +177,7 @@ public partial class AppearancePage : UserControl
         var colorMode = ColorModeRow.SelectedValue;
         var palette = PaletteRow.SelectedValue;
         var splitMode = SplitModeRow.SelectedValue;
+        var variationMode = FontSizeVariationModeRow.SelectedValue as FontSizeVariationMode?;
 
         _applying = true;
         try
@@ -202,6 +213,11 @@ public partial class AppearancePage : UserControl
                 appearance.OutlineThickness = OutlineThicknessRow.Value;
                 appearance.GlowStrength = GlowRow.Value / 100.0;
                 appearance.FontSizeVariation = VariationRow.Value / 100.0;
+                if (variationMode is { } sizeVariationMode)
+                {
+                    appearance.FontSizeVariationMode = sizeVariationMode;
+                }
+
                 if (splitMode is LyricSplitMode split)
                 {
                     config.Lyrics.SplitMode = split;
@@ -213,6 +229,11 @@ public partial class AppearancePage : UserControl
         finally
         {
             _applying = false;
+        }
+
+        if (variationMode is { } mode)
+        {
+            VariationRow.IsEnabled = mode != FontSizeVariationMode.Off;
         }
 
         _onSaved();
