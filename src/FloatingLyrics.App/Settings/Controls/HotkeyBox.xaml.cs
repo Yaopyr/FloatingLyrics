@@ -52,6 +52,13 @@ public partial class HotkeyBox : UserControl
     /// </summary>
     public bool IsDirty => _editState.IsDirty;
 
+    /// <summary>
+    /// Clears the dirty flag explicitly. A forced reload must call this even
+    /// when the assigned value is unchanged, because the DP callback that
+    /// normally clears the flag only runs on an actual value change.
+    /// </summary>
+    public void ClearDirty() => _editState.SetExternalValue();
+
     public string Combination
     {
         get => (string)GetValue(CombinationProperty);

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
+using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
@@ -95,22 +96,31 @@ public partial class SystemPage : UserControl
         try
         {
             AutoStartSwitch.IsOn = AutoStart.IsEnabled();
-            if (force || !ToggleHotkeyBox.IsDirty)
+            if (HotkeyLoadPolicy.ShouldApply(force, ToggleHotkeyBox.IsDirty))
             {
                 ToggleHotkeyBox.Combination = system.ToggleHotkey;
                 ToggleHotkeyBox.HasError = false;
             }
 
-            if (force || !PauseHotkeyBox.IsDirty)
+            if (HotkeyLoadPolicy.ShouldApply(force, PauseHotkeyBox.IsDirty))
             {
                 PauseHotkeyBox.Combination = system.PauseHotkey;
                 PauseHotkeyBox.HasError = false;
             }
 
-            if (force || !SettingsHotkeyBox.IsDirty)
+            if (HotkeyLoadPolicy.ShouldApply(force, SettingsHotkeyBox.IsDirty))
             {
                 SettingsHotkeyBox.Combination = system.SettingsHotkey;
                 SettingsHotkeyBox.HasError = false;
+            }
+
+            if (force)
+            {
+                // A forced reload supersedes pending edits even when the value
+                // did not change, in which case the DP callback never runs.
+                ToggleHotkeyBox.ClearDirty();
+                PauseHotkeyBox.ClearDirty();
+                SettingsHotkeyBox.ClearDirty();
             }
         }
         finally

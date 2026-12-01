@@ -68,4 +68,14 @@ public class ControlLogicTests
         state.SetExternalValue();
         Assert.False(state.IsDirty);
     }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void ShouldApply_ForcedLoadWinsAndDirtyBoxesAreKept(bool force, bool isDirty, bool expected)
+    {
+        Assert.Equal(expected, HotkeyLoadPolicy.ShouldApply(force, isDirty));
+    }
 }
