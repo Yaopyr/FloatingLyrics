@@ -27,6 +27,12 @@ public interface ILayerPresenter : IDisposable
     void Show();
 
     void Hide();
+
+    /// <summary>
+    /// Re-asserts the window's topmost position without moving, resizing or
+    /// activating it. Does nothing while the window is hidden.
+    /// </summary>
+    void BringToTop();
 }
 
 /// <summary>
@@ -131,6 +137,16 @@ public sealed class LineRenderSurface : IDisposable
         }
 
         _presenter.Hide();
+    }
+
+    public void BringToTop()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _presenter.BringToTop();
     }
 
     public void Close() => Dispose();

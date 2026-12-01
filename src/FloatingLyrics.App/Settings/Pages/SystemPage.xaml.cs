@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
-using FloatingLyrics.App.Overlay;
 using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
@@ -15,11 +14,11 @@ using UserControl = System.Windows.Controls.UserControl;
 namespace FloatingLyrics.App.Settings.Pages;
 
 /// <summary>
-/// System settings: fullscreen auto-hide, per-user autostart, the three global
-/// hotkeys, config directory access, a confirmed reset to defaults and an about
-/// card. Hotkey edits are validated by <see cref="HotkeyManager.TryRegister"/>
-/// before they are written to the configuration; a rejected combination
-/// restores both the manager and the hotkey boxes.
+/// System settings: per-user autostart, the three global hotkeys, config
+/// directory access, a confirmed reset to defaults and an about card. Hotkey
+/// edits are validated by <see cref="HotkeyManager.TryRegister"/> before they
+/// are written to the configuration; a rejected combination restores both the
+/// manager and the hotkey boxes.
 /// </summary>
 public partial class SystemPage : UserControl
 {
@@ -28,8 +27,6 @@ public partial class SystemPage : UserControl
 
     private readonly ConfigService _config;
     private readonly HotkeyManager _hotkeys;
-    private readonly OverlayManager _overlay;
-    private readonly FullscreenService _fullscreen;
     private readonly Action _onSaved;
     private bool _loading = true;
     private bool _applying;
@@ -37,14 +34,10 @@ public partial class SystemPage : UserControl
     public SystemPage(
         ConfigService config,
         HotkeyManager hotkeys,
-        OverlayManager overlay,
-        FullscreenService fullscreen,
         Action onSaved)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
-        _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
-        _fullscreen = fullscreen ?? throw new ArgumentNullException(nameof(fullscreen));
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         InitializeComponent();
@@ -96,7 +89,6 @@ public partial class SystemPage : UserControl
         _loading = true;
         try
         {
-            HideOnFullscreenSwitch.IsOn = system.HideOnFullscreen;
             AutoStartSwitch.IsOn = AutoStart.IsEnabled();
             ToggleHotkeyBox.Combination = system.ToggleHotkey;
             PauseHotkeyBox.Combination = system.PauseHotkey;
@@ -109,39 +101,6 @@ public partial class SystemPage : UserControl
         {
             _loading = false;
         }
-    }
-
-    private void OnHideOnFullscreenChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
-    {
-        if (_loading || _applying)
-        {
-            return;
-        }
-
-        var hideOnFullscreen = HideOnFullscreenSwitch.IsOn;
-        _applying = true;
-        try
-        {
-            _config.Update(config => config.System.HideOnFullscreen = hideOnFullscreen);
-        }
-        finally
-        {
-            _applying = false;
-        }
-
-        if (!hideOnFullscreen)
-        {
-            // Re-enable lyrics immediately instead of waiting for the next
-            // fullscreen transition.
-            _overlay.SetFullscreenHidden(false);
-        }
-        else if (_fullscreen.IsFullscreen)
-        {
-            // Enabling the option while already fullscreen hides lyrics now.
-            _overlay.SetFullscreenHidden(true);
-        }
-
-        _onSaved();
     }
 
     private void OnAutoStartChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)

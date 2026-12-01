@@ -448,7 +448,7 @@ public sealed class LyricEngine : IDisposable
 
     private void OnTickTimerTick(object? sender, EventArgs e)
     {
-        if (_disposed || _paused || _document is null || _overlay.IsFullscreenHidden)
+        if (_disposed || _paused || _document is null)
         {
             return;
         }

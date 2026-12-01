@@ -40,6 +40,29 @@ public class LineRenderSurfaceTests
     }
 
     [Fact]
+    public void BringToTop_ForwardsToPresenterOnce()
+    {
+        var presenter = new FakeLayerPresenter();
+        using var surface = new LineRenderSurface(new Size(10, 10), dpi: 1, presenter);
+
+        surface.BringToTop();
+
+        Assert.Equal(1, presenter.BringToTopCount);
+    }
+
+    [Fact]
+    public void BringToTop_AfterDispose_DoesNotForward()
+    {
+        var presenter = new FakeLayerPresenter();
+        var surface = new LineRenderSurface(new Size(10, 10), dpi: 1, presenter);
+
+        surface.Dispose();
+        surface.BringToTop();
+
+        Assert.Equal(0, presenter.BringToTopCount);
+    }
+
+    [Fact]
     public void Dispose_DisposesThePresenterOnce()
     {
         var presenter = new FakeLayerPresenter();
@@ -160,7 +183,11 @@ public class LineRenderSurfaceTests
 
         public int DisposeCount { get; private set; }
 
+        public int BringToTopCount { get; private set; }
+
         public void Present(PixelRect bounds, double opacity) => Presents.Add((bounds, opacity));
+
+        public void BringToTop() => BringToTopCount++;
 
         public void Show()
         {

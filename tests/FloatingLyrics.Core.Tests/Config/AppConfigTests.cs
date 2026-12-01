@@ -14,7 +14,6 @@ public class AppConfigTests
         Assert.Equal(0, c.Layout.Margin);
         Assert.Equal(0, c.Layout.Gap);
         Assert.Equal(0.3, c.Layout.MaxWidthRatio);
-        Assert.True(c.System.HideOnFullscreen);
         Assert.False(c.Lyrics.ShowTranslation);
         Assert.Equal(string.Empty, c.System.ToggleHotkey);
     }
@@ -374,5 +373,28 @@ public class AppConfigTests
         Assert.True(config.Animation.Perspective3D);
         Assert.Equal(30, config.Animation.PerspectiveYawMax);
         Assert.Equal(1, config.Animation.PerspectiveStrength);
+    }
+
+    [Fact]
+    public void SerializedConfig_DoesNotIncludeHideOnFullscreen()
+    {
+        var json = ConfigStore.Serialize(AppConfig.CreateDefault());
+
+        Assert.DoesNotContain("hideOnFullscreen", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LegacyJson_WithHideOnFullscreen_DeserializesWithoutThrowing()
+    {
+        const string json = """
+            { "system": { "hideOnFullscreen": true, "autoStart": true } }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        config.Normalize();
+
+        Assert.True(config.System.AutoStart);
     }
 }

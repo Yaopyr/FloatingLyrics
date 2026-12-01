@@ -24,7 +24,6 @@ public class SettingsResetScopesTests
             System =
             {
                 FollowAnyPlayer = true,
-                HideOnFullscreen = false,
                 ShowTaskbarWidget = false,
             },
             Appearance = { FontSize = 40 },
@@ -36,7 +35,6 @@ public class SettingsResetScopesTests
         Assert.False(config.System.FollowAnyPlayer);
         Assert.Equal(LyricSplitMode.Word, config.Lyrics.SplitMode);
         Assert.True(config.Lyrics.ShowTranslation);
-        Assert.False(config.System.HideOnFullscreen);
         Assert.False(config.System.ShowTaskbarWidget);
         Assert.Equal(40, config.Appearance.FontSize);
     }
@@ -68,7 +66,6 @@ public class SettingsResetScopesTests
                 ShowTranslation = true,
             },
             Animation = { SpeedMultiplier = 1.5 },
-            System = { HideOnFullscreen = false },
         };
 
         SettingsResetScopes.ResetAppearance(config);
@@ -91,7 +88,6 @@ public class SettingsResetScopesTests
         Assert.False(config.Lyrics.ShowTranslation);
         Assert.Equal(2.5, config.Lyrics.SyncOffsetSeconds);
         Assert.Equal(1.5, config.Animation.SpeedMultiplier);
-        Assert.False(config.System.HideOnFullscreen);
     }
 
     [Fact]
@@ -140,7 +136,6 @@ public class SettingsResetScopesTests
             System =
             {
                 ShowTaskbarWidget = false,
-                HideOnFullscreen = false,
                 FollowAnyPlayer = true,
                 ToggleHotkey = "Ctrl+Alt+L",
             },
@@ -157,7 +152,6 @@ public class SettingsResetScopesTests
         Assert.Empty(config.Layout.Monitors);
 
         Assert.True(config.System.ShowTaskbarWidget);
-        Assert.False(config.System.HideOnFullscreen);
         Assert.True(config.System.FollowAnyPlayer);
         Assert.Equal("Ctrl+Alt+L", config.System.ToggleHotkey);
     }
@@ -169,7 +163,6 @@ public class SettingsResetScopesTests
         {
             System =
             {
-                HideOnFullscreen = false,
                 AutoStart = true,
                 FollowAnyPlayer = true,
                 ShowTaskbarWidget = false,
@@ -184,7 +177,6 @@ public class SettingsResetScopesTests
         SettingsResetScopes.ResetSystem(config);
 
         var expected = new SystemConfig();
-        Assert.Equal(expected.HideOnFullscreen, config.System.HideOnFullscreen);
         Assert.Equal(expected.AutoStart, config.System.AutoStart);
         Assert.Equal(expected.ToggleHotkey, config.System.ToggleHotkey);
         Assert.Equal(expected.PauseHotkey, config.System.PauseHotkey);

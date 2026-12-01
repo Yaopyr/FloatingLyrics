@@ -17,9 +17,10 @@ namespace FloatingLyrics.App.Overlay;
 /// Owns one window-free render surface per visible lyric line, turns scheduler
 /// events into per-unit pop animations, and keeps every surface inside a
 /// configured monitor work area. A shared <see cref="OverlayFrameClock"/> samples
-/// the pure timelines and submits the composited frames; it also applies the
-/// combined user/fullscreen visibility state and adapts to display topology
-/// changes.
+/// the pure timelines and submits the composited frames; it also applies the user
+/// visibility state and adapts to display topology changes. While a fullscreen app
+/// is active a separate one-second timer re-asserts every live surface's topmost
+/// position without activating or revealing anything.
 /// </summary>
 public sealed class OverlayManager : IDisposable
 {
@@ -52,6 +53,7 @@ public sealed class OverlayManager : IDisposable
     private readonly List<DispatcherTimer> _previewTimers = new();
     private readonly DispatcherTimer _monitorRefreshTimer;
     private readonly DispatcherTimer _idleTrimTimer;
+    private readonly DispatcherTimer _topmostTimer;
     private VisibleLine? _previewLine;
     private byte[]? _dustSnapshot;
     private string _glyphFontFamily;
@@ -59,7 +61,6 @@ public sealed class OverlayManager : IDisposable
     private string _displayDpiSignature;
     private DateTime _lastGlyphCacheLogUtc = DateTime.MinValue;
     private bool _userVisible = true;
-    private bool _fullscreenHidden;
     private bool _disposed;
 
     public OverlayManager(MonitorService monitors, GlyphBitmapCache cache, ConfigService config)
@@ -89,6 +90,14 @@ public sealed class OverlayManager : IDisposable
             Interval = TimeSpan.FromMilliseconds(1200),
         };
         _idleTrimTimer.Tick += OnIdleTrimTick;
+
+        // Independent from the 16 ms frame clock: the window must be pushed back
+        // to the top layer even while a static line is not being re-rendered.
+        _topmostTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _topmostTimer.Tick += OnTopmostTick;
 
         _clock.Tick += OnFrameTick;
     }
@@ -156,9 +165,6 @@ public sealed class OverlayManager : IDisposable
 
     public bool IsUserVisible => _userVisible;
 
-    /// <summary>True while the overlay is hidden because a fullscreen app is active.</summary>
-    public bool IsFullscreenHidden => !_disposed && _fullscreenHidden;
-
     public void SetUserVisible(bool visible)
     {
         if (_disposed || _userVisible == visible)
@@ -170,15 +176,64 @@ public sealed class OverlayManager : IDisposable
         ApplyVisibilityToAll();
     }
 
-    public void SetFullscreenHidden(bool hidden)
+    /// <summary>
+    /// Marks whether a fullscreen app is active. Lyrics stay visible in both
+    /// states; while active, every live surface is re-asserted topmost once per
+    /// second so the fullscreen window cannot sink it.
+    /// </summary>
+    public void SetFullscreenActive(bool active)
     {
-        if (_disposed || _fullscreenHidden == hidden)
+        if (_disposed)
         {
             return;
         }
 
-        _fullscreenHidden = hidden;
-        ApplyVisibilityToAll();
+        if (active)
+        {
+            _topmostTimer.Start();
+        }
+        else
+        {
+            _topmostTimer.Stop();
+        }
+
+        BringSurfacesToTop();
+    }
+
+    private void OnTopmostTick(object? sender, EventArgs e) => BringSurfacesToTop();
+
+    /// <summary>
+    /// Re-asserts topmost on every surface that is currently on screen. Hidden
+    /// (user-invisible) surfaces are skipped so they are never shown again.
+    /// </summary>
+    private void BringSurfacesToTop()
+    {
+        if (_disposed || !_userVisible)
+        {
+            return;
+        }
+
+        foreach (var line in _lines.Values)
+        {
+            line.Surface.BringToTop();
+        }
+
+        if (_previewLine is not null)
+        {
+            _previewLine.Surface.BringToTop();
+        }
+
+        foreach (var fading in _fading.Values)
+        {
+            if (fading.DustSurface is not null)
+            {
+                fading.DustSurface.BringToTop();
+            }
+            else
+            {
+                fading.Line.Surface.BringToTop();
+            }
+        }
     }
 
     public void RefreshStyle()
@@ -361,6 +416,8 @@ public sealed class OverlayManager : IDisposable
         _monitorRefreshTimer.Tick -= OnMonitorRefreshTick;
         _idleTrimTimer.Stop();
         _idleTrimTimer.Tick -= OnIdleTrimTick;
+        _topmostTimer.Stop();
+        _topmostTimer.Tick -= OnTopmostTick;
         StopPreviewTimers();
 
         _clock.Tick -= OnFrameTick;
@@ -892,7 +949,7 @@ public sealed class OverlayManager : IDisposable
         {
             if (fading.DustSurface is not null)
             {
-                if (_userVisible && !_fullscreenHidden)
+                if (_userVisible)
                 {
                     fading.DustSurface.Show();
                 }
@@ -916,14 +973,14 @@ public sealed class OverlayManager : IDisposable
         UpdateClockState();
     }
 
-    private bool MotionAllowed => !_disposed && _userVisible && !_fullscreenHidden;
+    private bool MotionAllowed => !_disposed && _userVisible;
 
     private void ApplyMotion(VisibleLine line) =>
         line.Timeline.SetMotionEnabled(MotionAllowed && SystemParameters.ClientAreaAnimation);
 
     private void ApplyVisibility(VisibleLine line)
     {
-        if (!_userVisible || _fullscreenHidden)
+        if (!_userVisible)
         {
             line.Surface.Hide();
             return;
@@ -957,7 +1014,7 @@ public sealed class OverlayManager : IDisposable
     private void ShowSurface(VisibleLine line)
     {
         line.Surface.PlaceAt(line.Anchor);
-        if (_userVisible && !_fullscreenHidden)
+        if (_userVisible)
         {
             line.Surface.Show();
         }
@@ -1346,7 +1403,7 @@ public sealed class OverlayManager : IDisposable
 
     private void UpdateClockState()
     {
-        if (_disposed || !_userVisible || _fullscreenHidden)
+        if (_disposed || !_userVisible)
         {
             ReleaseFadingSurfaces();
             _clock.Stop();

@@ -41,7 +41,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
     private readonly MonitorService _monitors;
     private readonly LyricEngine _engine;
     private readonly HotkeyManager _hotkeys;
-    private readonly FullscreenService _fullscreen;
     private PlaybackPage? _playbackPage;
     private AppearancePage? _appearancePage;
     private AnimationPage? _animationPage;
@@ -56,15 +55,13 @@ public sealed partial class SettingsWindow : Window, IDisposable
         OverlayManager overlay,
         MonitorService monitors,
         LyricEngine engine,
-        HotkeyManager hotkeys,
-        FullscreenService fullscreen)
+        HotkeyManager hotkeys)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
-        _fullscreen = fullscreen ?? throw new ArgumentNullException(nameof(fullscreen));
 
         InitializeComponent();
 
@@ -295,7 +292,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
                 LayoutContentHost.Children.Add(_layoutPage);
                 break;
             case 4 when _systemPage is null:
-                _systemPage = new SystemPage(_config, _hotkeys, _overlay, _fullscreen, ShowSavedStatus);
+                _systemPage = new SystemPage(_config, _hotkeys, ShowSavedStatus);
                 SystemContentHost.Children.Add(_systemPage);
                 break;
         }

@@ -24,6 +24,9 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
     private const int WsExNoRedirectionBitmap = 0x00200000;
     private const int SwShowNoActivate = 4;
     private const int SwHide = 0;
+    private const int SwpNoSize = 0x0001;
+    private const int SwpNoMove = 0x0002;
+    private const int SwpNoActivate = 0x0010;
     private const uint UlwAlpha = 0x00000002;
     private const byte AcSrcOver = 0x00;
     private const byte AcSrcAlpha = 0x01;
@@ -36,6 +39,8 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
     private static readonly WndProcDelegate WndProc = DefWindowProcW;
     private static bool _classRegistered;
 
+    private static readonly IntPtr HwndTopmost = new(-1);
+
     private readonly IntPtr _hwnd;
     private readonly IntPtr _screenDc;
     private readonly IntPtr _memDc;
@@ -44,6 +49,7 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
     private IntPtr _bits;
     private readonly int _width;
     private readonly int _height;
+    private bool _shown;
     private bool _disposed;
 
     public Win32LayerPresenter(int pixelWidth, int pixelHeight)
@@ -143,6 +149,7 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
         if (!_disposed)
         {
             ShowWindow(_hwnd, SwShowNoActivate);
+            _shown = true;
         }
     }
 
@@ -151,7 +158,28 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
         if (!_disposed)
         {
             ShowWindow(_hwnd, SwHide);
+            _shown = false;
         }
+    }
+
+    public void BringToTop()
+    {
+        // Deliberately no SWP_SHOWWINDOW or SetForegroundWindow: only an already
+        // shown window is re-asserted, so a user-hidden surface stays hidden and
+        // the foreground app keeps focus.
+        if (_disposed || !_shown)
+        {
+            return;
+        }
+
+        SetWindowPos(
+            _hwnd,
+            HwndTopmost,
+            0,
+            0,
+            0,
+            0,
+            SwpNoMove | SwpNoSize | SwpNoActivate);
     }
 
     public void Dispose()
@@ -342,6 +370,16 @@ public sealed unsafe class Win32LayerPresenter : ILayerPresenter
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int command);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint flags);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? moduleName);

@@ -56,7 +56,6 @@ public static class SettingsResetScopes
 
         // FollowAnyPlayer is shown on 播放 and ShowTaskbarWidget on 布局, so
         // neither is restored from this page.
-        config.System.HideOnFullscreen = system.HideOnFullscreen;
         config.System.AutoStart = system.AutoStart;
         config.System.ToggleHotkey = system.ToggleHotkey;
         config.System.PauseHotkey = system.PauseHotkey;

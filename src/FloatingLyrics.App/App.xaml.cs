@@ -46,7 +46,6 @@ public partial class App : System.Windows.Application
     {
         Interval = TimeSpan.FromMilliseconds(150),
     };
-    private bool _isFullscreen;
     private bool _exitRequested;
     private bool _exiting;
     private bool _neteaseWarningShown;
@@ -338,20 +337,12 @@ public partial class App : System.Windows.Application
 
     private void OnFullscreenChanged(bool isFullscreen)
     {
-        _isFullscreen = isFullscreen;
+        // The taskbar widget still hides in fullscreen (the taskbar itself is
+        // not visible there); the lyric overlay stays visible and re-asserts
+        // its topmost position instead.
         _taskbarWidget?.SetFullscreenHidden(isFullscreen);
-
-        if (_config is null)
-        {
-            _overlay?.SetFullscreenHidden(_isFullscreen);
-            return;
-        }
-
-        ApplyFullscreenHidden(_config.Current);
+        _overlay?.SetFullscreenActive(isFullscreen);
     }
-
-    private void ApplyFullscreenHidden(AppConfig config) =>
-        _overlay?.SetFullscreenHidden(_isFullscreen && config.System.HideOnFullscreen);
 
     private void OnSecondInstanceStarted()
     {
@@ -374,8 +365,6 @@ public partial class App : System.Windows.Application
         // Coalesce bursts (slider drags, watcher reloads) into one rebuild.
         _styleRefreshTimer.Stop();
         _styleRefreshTimer.Start();
-
-        ApplyFullscreenHidden(config);
     }
 
     private void OnStyleRefreshTick(object? sender, EventArgs e)
@@ -475,8 +464,7 @@ public partial class App : System.Windows.Application
             || _overlay is null
             || _monitors is null
             || _engine is null
-            || _hotkeys is null
-            || _fullscreen is null)
+            || _hotkeys is null)
         {
             return;
         }
@@ -488,8 +476,7 @@ public partial class App : System.Windows.Application
                 _overlay,
                 _monitors,
                 _engine,
-                _hotkeys,
-                _fullscreen);
+                _hotkeys);
             window.Closed += OnSettingsWindowClosed;
             _settingsWindow = window;
             AppLog.Info("Settings window created.");

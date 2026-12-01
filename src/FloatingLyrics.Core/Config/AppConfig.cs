@@ -161,8 +161,6 @@ public sealed class SystemConfig
     public const string DefaultPauseHotkey = "";
     public const string DefaultSettingsHotkey = "";
 
-    public bool HideOnFullscreen { get; set; } = true;
-
     public bool FollowAnyPlayer { get; set; }
 
     public bool AutoStart { get; set; }
@@ -248,7 +246,6 @@ public sealed class AppConfig
         },
         System = new SystemConfig
         {
-            HideOnFullscreen = System.HideOnFullscreen,
             FollowAnyPlayer = System.FollowAnyPlayer,
             AutoStart = System.AutoStart,
             ShowTaskbarWidget = System.ShowTaskbarWidget,
