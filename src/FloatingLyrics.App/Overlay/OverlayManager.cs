@@ -679,10 +679,16 @@ public sealed partial class OverlayManager : IDisposable
             _random,
             SystemParameters.ClientAreaAnimation);
 
+        // The configured maximum applies to the visible lyric, not to the
+        // transparent window padding that exists for exit motion. Counting the
+        // padding here used to shrink every long line by an extra ~240 dp.
+        // The cap keeps the padded surface inside the monitor at high ratios.
         var maxWidth = monitor.WorkArea.Width * config.Layout.MaxWidthRatio;
-        var surfaceWidth = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
+        var paddingPixels = (int)Math.Round(WindowPadding * dpiScale);
+        var contentLimit = LineFit.ContentLimit(maxWidth, monitor.WorkArea.Width, paddingPixels);
         var originalFontSize = style.FontSize;
-        var ratio = LineFit.FitScale(surfaceWidth, maxWidth, MinFontScale);
+        var contentWidth = plan.ContentSize.Width * dpiScale;
+        var ratio = LineFit.FitScale(contentWidth, contentLimit, MinFontScale);
         if (ratio < 1.0)
         {
             style = style with { FontSize = originalFontSize * ratio };
@@ -697,21 +703,32 @@ public sealed partial class OverlayManager : IDisposable
                 SystemParameters.ClientAreaAnimation);
 
             // Glyph spacing does not scale perfectly linearly, so a very long
-            // line can still overflow after the proportional rebuild. Fall back
-            // once to the minimum scale and stop; there is no layout loop.
-            var rebuiltWidth = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
-            if (ratio > MinFontScale && rebuiltWidth > maxWidth)
+            // line can still overflow after the proportional rebuild. Follow
+            // the residual error with one more rebuild instead of jumping to
+            // the minimum scale, which made ordinary long lines unreadably
+            // small. There is still no layout loop.
+            var rebuiltWidth = plan.ContentSize.Width * dpiScale;
+            if (rebuiltWidth > contentLimit)
             {
-                style = style with { FontSize = originalFontSize * MinFontScale };
-                plan = LineLayoutBuilder.Build(
-                    line,
-                    style,
-                    _cache,
-                    animation,
-                    translation,
-                    _measurer,
-                    _random,
-                    SystemParameters.ClientAreaAnimation);
+                var refinedFontSize = LineFit.RefineFontSize(
+                    style.FontSize,
+                    originalFontSize,
+                    rebuiltWidth,
+                    contentLimit,
+                    MinFontScale);
+                if (refinedFontSize < style.FontSize - 0.01)
+                {
+                    style = style with { FontSize = refinedFontSize };
+                    plan = LineLayoutBuilder.Build(
+                        line,
+                        style,
+                        _cache,
+                        animation,
+                        translation,
+                        _measurer,
+                        _random,
+                        SystemParameters.ClientAreaAnimation);
+                }
             }
         }
 
@@ -746,7 +763,6 @@ public sealed partial class OverlayManager : IDisposable
             animation,
             SystemParameters.ClientAreaAnimation,
             _random.Next());
-        var paddingPixels = (int)Math.Round(WindowPadding * dpiScale);
 
         var anchor = anchorOverride is { } preferred
             ? FitAnchor(preferred, plan, monitor, dpiScale, config, reservedAnchor)
