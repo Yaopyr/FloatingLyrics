@@ -56,7 +56,7 @@
 4. **尘埃隐藏**：用户已隐藏歌词时不再 `Show()` 尘埃表面。
 5. **尘埃快照释放**：最后一次尘埃结束后立即置空 `_dustSnapshot`，不再等到整体空闲。
 6. **超长行复查**：把字号缩放抽成纯函数 `FitScale(measuredWidth, maxWidth, minScale)`（单次计算、夹取到 `MinFontScale`），`Prepare` 按结果重建一次；重建后再检查一次，仍超宽则直接取 `MinFontScale`，不再重复随机重建。纯函数加单元测试。
-7. **OverlayManager 拆分**：把淡出/尘埃状态机（`FadingLine`、`BeginFade`、`CloseFading`、`TryRenderDust`、尘埃快照与计时）抽到 `Overlay/Rendering/FadingController.cs`；`OverlayManager` 保留调度、放置、可见性与渲染循环。外部 API 不变。
+7. **OverlayManager 拆分**：改为 `partial class`，把淡出/尘埃状态机（`FadingLine`、`BeginFade`、`CloseFading`、`TryRenderDust`、尘埃快照与计时）移到 `Overlay/Rendering/OverlayManager.Fading.cs`，把帧循环与行渲染（`OnFrameTick`、`RenderLine`、`TryRenderLine`）移到 `OverlayManager.Frames.cs`；主文件保留调度、放置、可见性与生命周期。纯搬移，外部 API 不变。
 8. **减少动效测试**：把“是否播放尘埃”的判定抽成纯函数（输入 effect + reducedMotion），补测试。
 
 ## 5. 设置层打磨
