@@ -39,4 +39,17 @@ public class GlyphSizeRandomTests
 
         Assert.True(factors >= 2, $"Expected at least two distinct factors, got {factors}.");
     }
+
+    [Theory]
+    [InlineData(28.123, 28.1)]
+    [InlineData(7, 8)]
+    [InlineData(201, 200)]
+    public void QuantizeFontSize_ClampsAndRoundsToFiveHundredths(double fontSize, double expected)
+    {
+        var quantized = GlyphSizeRandom.QuantizeFontSize(fontSize);
+
+        Assert.Equal(expected, quantized, 6);
+        var steps = quantized / 0.05;
+        Assert.Equal(Math.Round(steps), steps, 6);
+    }
 }

@@ -125,6 +125,61 @@ public class LineLayoutTests
         AssertContentCornersInside(plan);
     }
 
+    [StaFact]
+    public void PerUnitSizes_AreDeterministicAndVary()
+    {
+        var style = CreateStyle() with { GlyphSizeVariation = 0.3, GlyphSizeSeed = 1234 };
+        var animation = CreateAnimation();
+
+        var first = BuildLinePlan(CreateLine("一二三四五六七八"), style, animation)
+            .Glyphs.Select(glyph => glyph.Bitmap.PixelHeight)
+            .ToArray();
+        var second = BuildLinePlan(CreateLine("一二三四五六七八"), style, animation)
+            .Glyphs.Select(glyph => glyph.Bitmap.PixelHeight)
+            .ToArray();
+
+        Assert.Equal(first, second);
+        Assert.True(
+            first.Distinct().Count() >= 2,
+            $"Expected at least two distinct heights, got [{string.Join(", ", first)}].");
+    }
+
+    [StaFact]
+    public void PerUnitSizes_AreVerticallyCentered()
+    {
+        var style = CreateStyle() with { GlyphSizeVariation = 0.3, GlyphSizeSeed = 1234 };
+        var plan = BuildLinePlan(CreateLine("一二三四五六七八"), style, CreateAnimation());
+
+        var center = plan.Glyphs[0].Top + plan.Glyphs[0].Bitmap.Height / 2;
+        foreach (var glyph in plan.Glyphs)
+        {
+            Assert.Equal(center, glyph.Top + glyph.Bitmap.Height / 2, 0.01);
+        }
+    }
+
+    [StaFact]
+    public void PerUnitSizes_KeepLongLineInsideContent()
+    {
+        var style = CreateStyle() with { GlyphSizeVariation = 0.3, GlyphSizeSeed = 1234 };
+        var plan = BuildLinePlan(
+            CreateLine(new string('你', 24)),
+            style,
+            CreateAnimation(perspective3D: true, floatAmplitude: 6, shakeAmplitude: 2),
+            motionAllowed: true);
+
+        Assert.Equal(24, plan.Glyphs.Count);
+        AssertContentCornersInside(plan);
+    }
+
+    [StaFact]
+    public void WholeLineMode_DoesNotVaryGlyphHeights()
+    {
+        var plan = BuildLinePlan(CreateLine("你好世界你好"), CreateStyle(), CreateAnimation());
+
+        var heights = plan.Glyphs.Select(glyph => glyph.Bitmap.PixelHeight).Distinct().ToArray();
+        Assert.Single(heights);
+    }
+
     private static void AssertContentCornersInside(LineLayoutPlan plan)
     {
         var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);

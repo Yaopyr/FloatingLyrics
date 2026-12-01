@@ -90,8 +90,8 @@ public int GlyphSizeSeed { get; init; }
 
 `LineLayoutBuilder.Build`：
 
-- 对第 `i` 个渲染单元（中文单字、英文单词），用 `GlyphSizeSeed` 与 `i` 生成确定性随机 `u ∈ [-1,1]`（简单 splitmix 哈希，不分配 `Random`）；`factor = 1 + u * GlyphSizeVariation`，量化到 0.05 步长。
-- 先夹 DIP 字号：`dipFont = Clamp(style.FontSize * factor, 8, 200)`；烘焙字号 = `dipFont * textureScale`。夹取发生在乘纹理倍率之前，与 `LineStyleFactory` 的整句模式一致，避免 3D 下把 160 号字压到 100。
+- 对第 `i` 个渲染单元（中文单字、英文单词），用 `GlyphSizeSeed` 与 `i` 生成确定性随机 `u ∈ [-1,1]`（简单 splitmix 哈希，不分配 `Random`）；`factor = 1 + u * GlyphSizeVariation`。
+- 先夹 DIP 字号：`dipFont = Clamp(style.FontSize * factor, 8, 200)`；再把最终 DIP 字号量化到 0.05 步长（glyph cache 键以最终字号为准）。烘焙字号 = `dipFont * textureScale`。夹取发生在乘纹理倍率之前，与 `LineStyleFactory` 的整句模式一致，避免 3D 下把 160 号字压到 100。
 - 行高取所有字形 bitmap 高度的最大值；每个字形在行高内**垂直居中**（`top = planeMarginY + jitterY[i] + (maxHeight - height[i]) / 2`），避免大小字统一顶对齐。
 - 译文仍使用基础字号，不参与逐字随机。
 - 随机字号模式在整句生命周期内固定；`Prepare` 的二次缩放只改 `style.FontSize`，保留 `GlyphSizeSeed`，因此重建后逐字大小模式不变。

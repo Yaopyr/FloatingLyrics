@@ -76,14 +76,21 @@ public static class LineLayoutBuilder
         var advanceWidths = new double[unitCount];
         var baseHeights = new double[unitCount];
         var totalAdvance = 0.0;
+        var variation = Math.Clamp(style.GlyphSizeVariation, 0, 0.3);
 
         for (var i = 0; i < unitCount; i++)
         {
             var unit = line.Units[i];
+            // Each unit is baked at its own deterministic size; quantization
+            // keeps the value stable so the bitmap cache key recomputes exactly.
+            var factor = variation > 0
+                ? GlyphSizeRandom.Factor(style.GlyphSizeSeed, i, variation)
+                : 1;
+            var dipFont = GlyphSizeRandom.QuantizeFontSize(style.FontSize * factor);
             var glyphStyle = CreateGlyphStyle(
                 style,
                 GetUnitColor(style, i),
-                style.FontSize * textureScale,
+                dipFont * textureScale,
                 style.Weight,
                 dpi);
             var metrics = measurer.Measure(unit.Text, glyphStyle);
@@ -214,7 +221,7 @@ public static class LineLayoutBuilder
                 i,
                 glyphBitmaps[i],
                 planeMarginX + cursor + spaceWidths[i] + jitterX[i],
-                planeMarginY + jitterY[i],
+                planeMarginY + jitterY[i] + (glyphHeight - baseHeights[i]) / 2,
                 restingRotations[i]);
             cursor += advanceWidths[i];
         }

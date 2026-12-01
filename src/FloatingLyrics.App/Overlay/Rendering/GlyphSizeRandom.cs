@@ -9,6 +9,17 @@ public static class GlyphSizeRandom
 {
     private const double Step = 0.05;
 
+    private const double MinFontSize = 8;
+
+    private const double MaxFontSize = 200;
+
+    /// <summary>
+    /// Final DIP font size for one glyph: clamped to the legible range and
+    /// quantized to 0.05 so the value doubles as a stable bitmap cache key.
+    /// </summary>
+    public static double QuantizeFontSize(double fontSize) =>
+        Math.Clamp(Math.Round(fontSize / Step) * Step, MinFontSize, MaxFontSize);
+
     public static double Factor(int seed, int index, double variation)
     {
         if (variation <= 0)

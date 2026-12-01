@@ -172,11 +172,12 @@ git commit -m "feat(appearance): add whole-line and per-unit size variation mode
 **Files:**
 - Modify: `src/FloatingLyrics.App/Overlay/OverlayManager.cs:657-680`（`Prepare` 设置稳定 seed）
 - Modify: `src/FloatingLyrics.App/Overlay/Rendering/LineLayoutBuilder.cs:80-101,128-132,209-220`
-- Test: `tests/FloatingLyrics.App.Tests/Overlay/LineLayoutTests.cs`
+- Modify: `src/FloatingLyrics.App/Overlay/Rendering/GlyphSizeRandom.cs`（新增最终字号量化）
+- Test: `tests/FloatingLyrics.App.Tests/Overlay/LineLayoutTests.cs`、`tests/FloatingLyrics.App.Tests/Overlay/GlyphSizeRandomTests.cs`
 
 **Interfaces:**
 - Consumes：`LineStyle.GlyphSizeVariation`、`LineStyle.GlyphSizeSeed`、`GlyphSizeRandom.Factor`。
-- Produces：`LineLayoutPlan` 中每个字形的 bitmap 按自己的字号烘焙，`GlyphPlacement.Top` 垂直居中；同一句重建后逐字大小模式稳定。
+- Produces：`GlyphSizeRandom.QuantizeFontSize(double fontSize) -> double`（夹取 8–200 后量化到 0.05）；`LineLayoutPlan` 中每个字形的 bitmap 按自己的字号烘焙，`GlyphPlacement.Top` 垂直居中；同一句重建后逐字大小模式稳定。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -185,6 +186,9 @@ git commit -m "feat(appearance): add whole-line and per-unit size variation mode
 - `PerUnitSizes_AreVerticallyCentered`：所有 `glyph.Top + glyph.Bitmap.Height / 2` 相等（容差 0.01）。
 - `PerUnitSizes_KeepLongLineInsideContent`：长行 + `GlyphSizeVariation=0.3` 构建后 `AssertContentCornersInside(plan)`。
 - `WholeLineMode_DoesNotVaryGlyphHeights`：`GlyphSizeVariation=0` 时所有 `Bitmap.PixelHeight` 相同。
+
+`GlyphSizeRandomTests` 新增：
+- `QuantizeFontSize_RoundsToFiveHundredths`：`28.123 -> 28.1`（或最近 0.05）、`7 -> 8`、`201 -> 200`。
 
 - [ ] **Step 2: 运行并确认失败**
 
@@ -201,7 +205,7 @@ style = style with { GlyphSizeSeed = HashCode.Combine(lineIndex, line.Start.Tick
 
 `LineLayoutBuilder.Build` 的字形循环：
 - `factor = variation > 0 ? GlyphSizeRandom.Factor(style.GlyphSizeSeed, i, variation) : 1`。
-- `dipFont = Clamp(style.FontSize * factor, 8, 200)`；`glyphStyle` 使用 `dipFont * textureScale`。
+- `dipFont = GlyphSizeRandom.QuantizeFontSize(style.FontSize * factor)`；`glyphStyle` 使用 `dipFont * textureScale`。
 - 保留现有 `spaceWidth/advance/bitmap` 计算与 `baseHeights[i] = bitmap.Height`。
 - 循环后 `glyphHeight = max(padding*2, max(baseHeights))`；填充 `GlyphPlacement` 时 `top = planeMarginY + jitterY[i] + (glyphHeight - baseHeights[i]) / 2`。
 - 译文仍使用基础字号。
