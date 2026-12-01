@@ -22,10 +22,10 @@ public static class LineLayoutBuilder
     // Vertical gap between wrapped rows, in DIP.
     private const double WrapGap = 4;
 
-    // Wrapped rows are deliberately staggered. The maximum shift is 28 DIP;
+    // Wrapped rows are deliberately staggered. The maximum shift is 32 DIP;
     // the two rows always land on opposite sides with at least 12 DIP each, so
     // they can never line up.
-    private const double RowShift = 28;
+    private const double RowShift = 32;
     private const double MinRowShift = 12;
 
     // The window keeps this transparent border around the projected content so

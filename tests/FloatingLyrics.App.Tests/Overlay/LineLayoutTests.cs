@@ -371,8 +371,10 @@ public class LineLayoutTests
         var firstRowLeft = rows[0].Min(glyph => glyph.Left);
         var secondRowLeft = rows[1].Min(glyph => glyph.Left);
 
-        // Opposite sides with at least 12 DIP each, so the rows never align.
-        Assert.True(Math.Abs(firstRowLeft - secondRowLeft) >= 2 * 12 - 1e-6);
+        // Opposite sides with at least 12 DIP each and at most 32 DIP each.
+        var separation = Math.Abs(firstRowLeft - secondRowLeft);
+        Assert.True(separation >= 2 * 12 - 1e-6);
+        Assert.True(separation <= 2 * 32 + 1e-6);
     }
 
     private static void AssertContentCornersInside(LineLayoutPlan plan)
