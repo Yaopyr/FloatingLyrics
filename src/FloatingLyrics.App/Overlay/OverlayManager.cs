@@ -663,6 +663,16 @@ public sealed partial class OverlayManager : IDisposable
     {
         var config = _config.Current;
         var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
+
+        // The configured maximum applies to the visible lyric, not to the
+        // transparent window padding that exists for exit motion. It is also
+        // the wrap width: long lines grow into rows instead of shrinking every
+        // glyph below a readable size.
+        var maxWidth = monitor.WorkArea.Width * config.Layout.MaxWidthRatio;
+        var paddingPixels = (int)Math.Round(WindowPadding * dpiScale);
+        var contentLimit = LineFit.ContentLimit(maxWidth, monitor.WorkArea.Width, paddingPixels);
+        var maxContentWidthDip = contentLimit / dpiScale;
+
         var animation = CreateAnimationSettings(config);
         var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
             ? new TranslationStyle(TranslationScale, TranslationOpacity)
@@ -681,15 +691,12 @@ public sealed partial class OverlayManager : IDisposable
             translation,
             _measurer,
             _random,
-            SystemParameters.ClientAreaAnimation);
+            SystemParameters.ClientAreaAnimation,
+            maxContentWidthDip);
 
-        // The configured maximum applies to the visible lyric, not to the
-        // transparent window padding that exists for exit motion. Counting the
-        // padding here used to shrink every long line by an extra ~240 dp.
-        // The cap keeps the padded surface inside the monitor at high ratios.
-        var maxWidth = monitor.WorkArea.Width * config.Layout.MaxWidthRatio;
-        var paddingPixels = (int)Math.Round(WindowPadding * dpiScale);
-        var contentLimit = LineFit.ContentLimit(maxWidth, monitor.WorkArea.Width, paddingPixels);
+        // Wrapping usually removes the overflow; this second pass only shrinks
+        // the residual introduced by 3D projection, rounding or a single unit
+        // that is wider than the row.
         var originalFontSize = style.FontSize;
         var contentWidth = plan.ContentSize.Width * dpiScale;
         var ratio = LineFit.FitScale(contentWidth, contentLimit, MinFontScale);
@@ -704,7 +711,8 @@ public sealed partial class OverlayManager : IDisposable
                 translation,
                 _measurer,
                 _random,
-                SystemParameters.ClientAreaAnimation);
+                SystemParameters.ClientAreaAnimation,
+                maxContentWidthDip);
 
             // Glyph spacing does not scale perfectly linearly, so a very long
             // line can still overflow after the proportional rebuild. Follow
@@ -731,7 +739,8 @@ public sealed partial class OverlayManager : IDisposable
                         translation,
                         _measurer,
                         _random,
-                        SystemParameters.ClientAreaAnimation);
+                        SystemParameters.ClientAreaAnimation,
+                        maxContentWidthDip);
                 }
             }
         }

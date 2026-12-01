@@ -305,6 +305,29 @@ public class LineLayoutTests
         Assert.Equal(large.Length, small.Length);
     }
 
+    [Fact]
+    public void LongLine_WrapsAtTheConfiguredWidthInsteadOfShrinking()
+    {
+        var text = new string('歌', 20);
+        var line = CreateLine(text);
+        var style = CreateStyle();
+        var animation = CreateAnimation(perspective3D: false);
+
+        var single = BuildLinePlan(line, style, animation);
+        var wrapped = BuildLinePlan(line, style, animation, maxContentWidthDip: 200);
+
+        // The wrapped line keeps the base glyph sizes and grows vertically.
+        Assert.Equal(
+            single.Glyphs.Max(glyph => glyph.Bitmap.PixelHeight),
+            wrapped.Glyphs.Max(glyph => glyph.Bitmap.PixelHeight));
+        Assert.True(wrapped.LayoutHeight > single.LayoutHeight);
+        Assert.True(wrapped.Glyphs.Select(glyph => glyph.Top).Distinct().Count() > 1);
+
+        // The visible content stays within the requested width (plus the
+        // fixed safety margin); it no longer overflows or shrinks the glyphs.
+        Assert.InRange(wrapped.ContentSize.Width, 0, 200 + 4);
+    }
+
     private static void AssertContentCornersInside(LineLayoutPlan plan)
     {
         var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);
@@ -352,7 +375,8 @@ public class LineLayoutTests
         LineStyle style,
         AnimationSettings animation,
         TranslationStyle? translation = null,
-        bool motionAllowed = false) =>
+        bool motionAllowed = false,
+        double maxContentWidthDip = 0) =>
         LineLayoutBuilder.Build(
             line,
             style,
@@ -361,7 +385,8 @@ public class LineLayoutTests
             translation,
             new TextMeasurer(),
             new Random(1234),
-            motionAllowed);
+            motionAllowed,
+            maxContentWidthDip);
 
     private static LyricLine CreateLine(string text, string? translation = null) => new(
         TimeSpan.Zero,

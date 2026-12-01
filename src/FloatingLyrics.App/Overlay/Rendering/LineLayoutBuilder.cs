@@ -19,6 +19,9 @@ public static class LineLayoutBuilder
 {
     private const double TranslationGap = 6;
 
+    // Vertical gap between wrapped rows, in DIP.
+    private const double WrapGap = 4;
+
     // The window keeps this transparent border around the projected content so
     // the anti-aliased edge of the perspective plane is never clipped.
     private const double Safety = 4;
@@ -46,7 +49,8 @@ public static class LineLayoutBuilder
         TranslationStyle? translation,
         TextMeasurer measurer,
         Random random,
-        bool motionAllowed)
+        bool motionAllowed,
+        double maxContentWidthDip = 0)
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(style);
@@ -75,7 +79,6 @@ public static class LineLayoutBuilder
         var spaceWidths = new double[unitCount];
         var advanceWidths = new double[unitCount];
         var baseHeights = new double[unitCount];
-        var totalAdvance = 0.0;
         var variation = Math.Clamp(style.GlyphSizeVariation, 0, 0.3);
 
         for (var i = 0; i < unitCount; i++)
@@ -109,7 +112,6 @@ public static class LineLayoutBuilder
             // Size the image by its device pixels over the bake DPI so one
             // texel maps to one screen pixel.
             baseHeights[i] = bitmap.Height;
-            totalAdvance += advanceWidths[i];
         }
 
         var pose = animation.Perspective3D
@@ -143,7 +145,36 @@ public static class LineLayoutBuilder
             glyphHeight = Math.Max(glyphHeight, height);
         }
 
-        var translationTop = glyphHeight + TranslationGap * textureScale;
+        // A long line is wrapped into rows at the configured visible width
+        // instead of shrinking the whole line until every glyph is tiny. The
+        // limit includes the fixed safety margin; the bitmap padding is removed
+        // from the row width because layout width includes it.
+        var maxLayoutWidth = maxContentWidthDip > 0
+            ? Math.Max(1, (maxContentWidthDip - Safety * 2) * textureScale)
+            : double.PositiveInfinity;
+        var maxRowAdvance = Math.Max(1, maxLayoutWidth - padding * 2);
+        var rowIndexes = new int[unitCount];
+        var rowCursors = new double[unitCount];
+        var rowCount = 0;
+        var rowCursor = 0.0;
+        var maxRowWidth = 0.0;
+        for (var i = 0; i < unitCount; i++)
+        {
+            if (rowCursor > 0 && rowCursor + advanceWidths[i] > maxRowAdvance)
+            {
+                rowCount++;
+                rowCursor = 0;
+            }
+
+            rowIndexes[i] = rowCount;
+            rowCursors[i] = rowCursor;
+            rowCursor += advanceWidths[i];
+            maxRowWidth = Math.Max(maxRowWidth, rowCursor);
+        }
+
+        var rowStride = glyphHeight + WrapGap * textureScale;
+        var textHeight = rowCount * rowStride + glyphHeight;
+        var translationTop = textHeight + TranslationGap * textureScale;
         BitmapSource? translationBitmap = null;
         var translationWidth = 0.0;
         var translationOpacity = 0.0;
@@ -165,10 +196,10 @@ public static class LineLayoutBuilder
             translationOpacity = Math.Clamp(translation.Opacity, 0, 1);
         }
 
-        var layoutWidth = Math.Max(totalAdvance + padding * 2, translationWidth);
+        var layoutWidth = Math.Max(maxRowWidth + padding * 2, translationWidth);
         var layoutHeight = translationBitmap is not null
             ? translationTop + translationBitmap.Height
-            : glyphHeight;
+            : textHeight;
 
         // The plane is the texture behind the 3D quad, so it must cover the
         // exit animations; otherwise the texture clips them. This margin belongs
@@ -231,13 +262,12 @@ public static class LineLayoutBuilder
             contentProjected.Height / textureScale + Safety * 2);
 
         var glyphs = new GlyphPlacement[unitCount];
-        var cursor = 0.0;
         for (var i = 0; i < unitCount; i++)
         {
             // Per-character sizes are centered on the line's tallest glyph; the
             // uniform sizes of WholeLine/Off keep the old top alignment so
             // mixed-height units do not shift vertically.
-            var top = planeMarginY + jitterY[i];
+            var top = planeMarginY + rowIndexes[i] * rowStride + jitterY[i];
             if (variation > 0)
             {
                 top += (glyphHeight - baseHeights[i]) / 2;
@@ -246,10 +276,9 @@ public static class LineLayoutBuilder
             glyphs[i] = new GlyphPlacement(
                 i,
                 glyphBitmaps[i],
-                planeMarginX + cursor + spaceWidths[i] + jitterX[i],
+                planeMarginX + rowCursors[i] + spaceWidths[i] + jitterX[i],
                 top,
                 restingRotations[i]);
-            cursor += advanceWidths[i];
         }
 
         var translationLeft = translationBitmap is not null
