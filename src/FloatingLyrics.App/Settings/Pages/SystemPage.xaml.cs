@@ -64,7 +64,7 @@ public partial class SystemPage : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _config.Changed += OnConfigChanged;
-        LoadFromConfig();
+        LoadFromConfig(force: true);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -79,10 +79,15 @@ public partial class SystemPage : UserControl
             return;
         }
 
-        LoadFromConfig();
+        LoadFromConfig(force: false);
     }
 
-    private void LoadFromConfig()
+    /// <summary>
+    /// Reloads the controls from the configuration. A non-forced load keeps
+    /// hotkey boxes the user already edited (dirty) so an unrelated change on
+    /// another page cannot discard their input.
+    /// </summary>
+    private void LoadFromConfig(bool force)
     {
         var system = _config.Current.System;
 
@@ -90,12 +95,23 @@ public partial class SystemPage : UserControl
         try
         {
             AutoStartSwitch.IsOn = AutoStart.IsEnabled();
-            ToggleHotkeyBox.Combination = system.ToggleHotkey;
-            PauseHotkeyBox.Combination = system.PauseHotkey;
-            SettingsHotkeyBox.Combination = system.SettingsHotkey;
-            ToggleHotkeyBox.HasError = false;
-            PauseHotkeyBox.HasError = false;
-            SettingsHotkeyBox.HasError = false;
+            if (force || !ToggleHotkeyBox.IsDirty)
+            {
+                ToggleHotkeyBox.Combination = system.ToggleHotkey;
+                ToggleHotkeyBox.HasError = false;
+            }
+
+            if (force || !PauseHotkeyBox.IsDirty)
+            {
+                PauseHotkeyBox.Combination = system.PauseHotkey;
+                PauseHotkeyBox.HasError = false;
+            }
+
+            if (force || !SettingsHotkeyBox.IsDirty)
+            {
+                SettingsHotkeyBox.Combination = system.SettingsHotkey;
+                SettingsHotkeyBox.HasError = false;
+            }
         }
         finally
         {
@@ -162,7 +178,7 @@ public partial class SystemPage : UserControl
             // registration cannot leave the running app inconsistent.
             var current = _config.Current.System;
             _hotkeys.TryRegister(current.ToggleHotkey, current.PauseHotkey, current.SettingsHotkey);
-            LoadFromConfig();
+            LoadFromConfig(force: true);
 
             var details = string.Join(
                 "；",
@@ -187,7 +203,7 @@ public partial class SystemPage : UserControl
             _applying = false;
         }
 
-        LoadFromConfig();
+        LoadFromConfig(force: true);
         SetStatus("热键已保存并生效", SuccessBrush);
         _onSaved();
     }
@@ -274,7 +290,7 @@ public partial class SystemPage : UserControl
             AutoStart.SetEnabled(false);
         }
 
-        LoadFromConfig();
+        LoadFromConfig(force: true);
         SetStatus("已恢复默认设置", SuccessBrush);
         _onSaved();
     }

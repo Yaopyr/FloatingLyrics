@@ -153,6 +153,7 @@
                                         Maximum="1000"
                                         Unit="ms"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="旧句淡出时长"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
@@ -175,6 +176,7 @@
                                         Maximum="60"
                                         Unit="°"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="偏航角上限"
                                         IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
                                         ValueChanged="OnSliderChanged" />
@@ -186,6 +188,7 @@
                                         Maximum="40"
                                         Unit="°"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="俯仰角上限"
                                         IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
                                         ValueChanged="OnSliderChanged" />
@@ -208,6 +211,7 @@
                                         Maximum="100"
                                         Unit="%"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="透视强度"
                                         IsEnabled="{Binding IsOn, ElementName=Perspective3DSwitch}"
                                         ValueChanged="OnSliderChanged" />

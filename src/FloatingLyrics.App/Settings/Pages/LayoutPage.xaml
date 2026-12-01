@@ -13,6 +13,7 @@
                                         Maximum="5"
                                         Unit="句"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="同屏句数"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
@@ -23,6 +24,7 @@
                                         Maximum="200"
                                         Unit="px"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="屏幕边距"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
@@ -33,6 +35,7 @@
                                         Maximum="100"
                                         Unit="px"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="歌词间距"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
@@ -43,6 +46,7 @@
                                         Maximum="100"
                                         Unit="%"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="最大宽度比例"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>

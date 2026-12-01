@@ -19,6 +19,7 @@
                                         Maximum="160"
                                         Unit="px"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="字号"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
@@ -35,6 +36,7 @@
                                         Maximum="100"
                                         Unit="%"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="整体透明度"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
@@ -93,6 +95,7 @@
                                         Maximum="100"
                                         Unit="%"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="光晕强度"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
@@ -103,6 +106,7 @@
                                         Maximum="30"
                                         Unit="%"
                                         ValueFormat="0"
+                                        Step="1"
                                         AccessibleName="逐句字号随机幅度"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>

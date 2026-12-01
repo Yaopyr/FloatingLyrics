@@ -36,6 +36,8 @@ public partial class HotkeyBox : UserControl
         typeof(HotkeyBox),
         new PropertyMetadata(string.Empty, OnAccessibleNameChanged));
 
+    private readonly HotkeyEditState _editState = new();
+
     public HotkeyBox()
     {
         InitializeComponent();
@@ -43,6 +45,12 @@ public partial class HotkeyBox : UserControl
     }
 
     public event EventHandler<string>? CombinationChanged;
+
+    /// <summary>
+    /// True after the user captured a new chord and before an external
+    /// assignment (save/reload/reset) supersedes it.
+    /// </summary>
+    public bool IsDirty => _editState.IsDirty;
 
     public string Combination
     {
@@ -62,8 +70,16 @@ public partial class HotkeyBox : UserControl
         set => SetValue(AccessibleNameProperty, value);
     }
 
-    private static void OnCombinationChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
-        ((HotkeyBox)d).RefreshDisplay();
+    private static void OnCombinationChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var box = (HotkeyBox)d;
+
+        // Any value pushed in from outside (config load, save, reset) is not a
+        // pending user edit. SetCombination marks user edits afterwards so this
+        // handler cannot clear the flag that the edit just set.
+        box._editState.SetExternalValue();
+        box.RefreshDisplay();
+    }
 
     private static void OnHasErrorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -234,6 +250,7 @@ public partial class HotkeyBox : UserControl
         }
 
         SetCurrentValue(CombinationProperty, value);
+        _editState.MarkEdited();
         CombinationChanged?.Invoke(this, value);
     }
 

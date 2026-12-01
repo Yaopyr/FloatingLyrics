@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -13,8 +12,8 @@ namespace FloatingLyrics.App.Settings.Controls;
 
 /// <summary>
 /// Colour picker with twelve presets, a live preview and a #RRGGBB field.
-/// Invalid text reverts to the current colour instead of committing, so the
-/// bound value always stays a valid RGB colour.
+/// Invalid text is flagged with a red outline and a hint instead of being
+/// committed, so the bound value always stays a valid RGB colour.
 /// </summary>
 public partial class ColorSwatchPicker : UserControl
 {
@@ -49,6 +48,12 @@ public partial class ColorSwatchPicker : UserControl
         typeof(ColorSwatchPicker),
         new PropertyMetadata(string.Empty, OnAccessibleNameChanged));
 
+    public static readonly DependencyProperty HasErrorProperty = DependencyProperty.Register(
+        nameof(HasError),
+        typeof(bool),
+        typeof(ColorSwatchPicker),
+        new PropertyMetadata(false, OnHasErrorChanged));
+
     private readonly List<Button> _swatchButtons = [];
 
     public ColorSwatchPicker()
@@ -72,6 +77,12 @@ public partial class ColorSwatchPicker : UserControl
         set => SetValue(AccessibleNameProperty, value);
     }
 
+    public bool HasError
+    {
+        get => (bool)GetValue(HasErrorProperty);
+        set => SetValue(HasErrorProperty, value);
+    }
+
     private static void OnSelectedColorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var picker = (ColorSwatchPicker)d;
@@ -82,12 +93,27 @@ public partial class ColorSwatchPicker : UserControl
     private static void OnAccessibleNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         AutomationProperties.SetName(d, e.NewValue as string ?? string.Empty);
 
+    private static void OnHasErrorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var picker = (ColorSwatchPicker)d;
+        var visibility = (bool)e.NewValue ? Visibility.Visible : Visibility.Collapsed;
+        if (picker.ErrorBorder is not null)
+        {
+            picker.ErrorBorder.Visibility = visibility;
+        }
+
+        if (picker.ErrorHint is not null)
+        {
+            picker.ErrorHint.Visibility = visibility;
+        }
+    }
+
     private void BuildSwatches()
     {
         var style = (Style)Resources["PickerSwatch"];
         foreach (var hex in Presets)
         {
-            if (!TryParseHex(hex, out var color))
+            if (!ColorHex.TryParse(hex, out var color))
             {
                 continue;
             }
@@ -112,8 +138,9 @@ public partial class ColorSwatchPicker : UserControl
 
     private void OnSwatchClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { CommandParameter: string hex } && TryParseHex(hex, out var color))
+        if (sender is Button { CommandParameter: string hex } && ColorHex.TryParse(hex, out var color))
         {
+            SetCurrentValue(HasErrorProperty, false);
             SetCurrentValue(SelectedColorProperty, color);
         }
     }
@@ -130,7 +157,7 @@ public partial class ColorSwatchPicker : UserControl
         brush.Freeze();
         Preview.Background = brush;
 
-        var hex = ToHex(color);
+        var hex = ColorHex.ToHex(color);
         if (!HexInput.IsKeyboardFocusWithin)
         {
             HexInput.Text = hex;
@@ -155,48 +182,25 @@ public partial class ColorSwatchPicker : UserControl
         }
         else if (e.Key == Key.Escape)
         {
-            HexInput.Text = ToHex(SelectedColor);
+            SetCurrentValue(HasErrorProperty, false);
+            HexInput.Text = ColorHex.ToHex(SelectedColor);
             e.Handled = true;
         }
     }
 
     private void CommitHex()
     {
-        if (TryParseHex(HexInput.Text, out var color))
+        if (ColorHex.TryParse(HexInput.Text, out var color))
         {
+            SetCurrentValue(HasErrorProperty, false);
             SetCurrentValue(SelectedColorProperty, color);
-            HexInput.Text = ToHex(color);
+            HexInput.Text = ColorHex.ToHex(color);
         }
         else
         {
-            // Invalid input never replaces the current colour.
-            HexInput.Text = ToHex(SelectedColor);
+            // Invalid input never replaces the current colour; the typed text
+            // stays visible so the user can fix it.
+            SetCurrentValue(HasErrorProperty, true);
         }
-    }
-
-    private static string ToHex(Color color) => $"#{color.R:X2}{color.G:X2}{color.B:X2}";
-
-    private static bool TryParseHex(string? text, out Color color)
-    {
-        color = default;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return false;
-        }
-
-        var value = text.Trim();
-        if (value.StartsWith('#'))
-        {
-            value = value[1..];
-        }
-
-        if (value.Length != 6
-            || !int.TryParse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
-        {
-            return false;
-        }
-
-        color = Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-        return true;
     }
 }

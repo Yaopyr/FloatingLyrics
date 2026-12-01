@@ -86,7 +86,26 @@
                          AutomationProperties.Name="颜色值，格式 #RRGGBB"
                          LostKeyboardFocus="OnHexLostFocus"
                          KeyDown="OnHexKeyDown" />
+
+                <!-- Separate outline because the DarkTextBox template overrides
+                     its own BorderBrush on hover/focus. -->
+                <Border x:Name="ErrorBorder"
+                        Grid.Column="1"
+                        Margin="9,-1,-1,-1"
+                        CornerRadius="{DynamicResource CornerRadiusControl}"
+                        BorderBrush="{DynamicResource BrushError}"
+                        BorderThickness="1"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed" />
             </Grid>
+
+            <TextBlock x:Name="ErrorHint"
+                       Text="请输入 #RRGGBB 格式的颜色值。"
+                       Margin="0,6,0,0"
+                       Foreground="{DynamicResource BrushError}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed" />
 
             <WrapPanel x:Name="SwatchPanel" Margin="0,10,0,0" />
         </StackPanel>

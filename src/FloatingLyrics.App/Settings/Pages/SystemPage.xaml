@@ -13,6 +13,9 @@
                                            AccessibleName="开机自动启动"
                                            IsOnChanged="OnAutoStartChanged" />
                 </controls:SettingRow>
+                <TextBlock Text="全屏时歌词保持置顶：仅支持无边框/窗口化全屏，独占全屏无法覆盖。"
+                           Style="{DynamicResource SettingHint}"
+                           Margin="0,10,0,0" />
             </StackPanel>
         </controls:SettingCard>
 
@@ -50,7 +53,7 @@
                 <TextBlock Text="格式示例：Ctrl+Alt+L（修饰键 Ctrl/Alt/Shift/Win + 一个按键）。留空表示不启用该热键；与其它程序冲突时会保留原热键。"
                            Style="{DynamicResource SettingHint}"
                            Margin="0,10,0,0" />
-                <TextBlock Text="仅支持无边框/窗口化全屏，独占全屏无法覆盖；默认热键为空，可用托盘菜单隐藏。"
+                <TextBlock Text="默认热键为空，可用托盘菜单隐藏。"
                            Style="{DynamicResource SettingHint}"
                            Margin="0,6,0,0"
                            TextWrapping="Wrap" />

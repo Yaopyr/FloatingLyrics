@@ -9,6 +9,7 @@
         <ResourceDictionary Source="Controls/SettingCard.xaml" />
         <ResourceDictionary Source="Controls/SettingRow.xaml" />
         <ResourceDictionary Source="Controls/Expander.xaml" />
+        <ResourceDictionary Source="Controls/ToggleSwitch.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
     <!-- Dark acrylic palette shared by the settings shell and its pages. -->

@@ -49,6 +49,12 @@ public partial class SliderRow : UserControl
         typeof(SliderRow),
         new PropertyMetadata("0.##", OnValueFormatChanged));
 
+    public static readonly DependencyProperty StepProperty = DependencyProperty.Register(
+        nameof(Step),
+        typeof(double),
+        typeof(SliderRow),
+        new PropertyMetadata(0d, OnStepChanged));
+
     public static readonly DependencyProperty AccessibleNameProperty = DependencyProperty.Register(
         nameof(AccessibleName),
         typeof(string),
@@ -97,6 +103,12 @@ public partial class SliderRow : UserControl
     {
         get => (string)GetValue(ValueFormatProperty);
         set => SetValue(ValueFormatProperty, value);
+    }
+
+    public double Step
+    {
+        get => (double)GetValue(StepProperty);
+        set => SetValue(StepProperty, value);
     }
 
     public string AccessibleName
@@ -174,6 +186,9 @@ public partial class SliderRow : UserControl
     private static void OnValueFormatChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((SliderRow)d).UpdateText();
 
+    private static void OnStepChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((SliderRow)d).ApplyStep();
+
     private static void OnAccessibleNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var row = (SliderRow)d;
@@ -206,11 +221,35 @@ public partial class SliderRow : UserControl
         Slider.Maximum = upper;
         Slider.Minimum = lower;
 
-        var range = Math.Max(upper - lower, 1e-6);
+        ApplyStep();
+        CoerceValue(ValueProperty);
+    }
+
+    /// <summary>
+    /// A positive <see cref="Step"/> makes the slider snap to whole steps;
+    /// otherwise the track stays continuous. Stored values are not re-snapped
+    /// here, only new drags and text commits go through the step.
+    /// </summary>
+    private void ApplyStep()
+    {
+        if (Slider is null)
+        {
+            return;
+        }
+
+        if (Step > 0)
+        {
+            Slider.IsSnapToTickEnabled = true;
+            Slider.TickFrequency = Step;
+            Slider.SmallChange = Step;
+            Slider.LargeChange = Step * 10;
+            return;
+        }
+
+        Slider.IsSnapToTickEnabled = false;
+        var range = Math.Max(Math.Max(Minimum, Maximum) - Math.Min(Minimum, Maximum), 1e-6);
         Slider.SmallChange = range / 100;
         Slider.LargeChange = range / 10;
-
-        CoerceValue(ValueProperty);
     }
 
     private void ApplyUnit()
@@ -228,7 +267,7 @@ public partial class SliderRow : UserControl
             return;
         }
 
-        SetCurrentValue(ValueProperty, e.NewValue);
+        SetCurrentValue(ValueProperty, SliderStep.Round(e.NewValue, Step));
     }
 
     private void UpdateText()
@@ -306,7 +345,7 @@ public partial class SliderRow : UserControl
         _inputDirty = false;
         if (TryParse(ValueInput.Text, out var value))
         {
-            SetCurrentValue(ValueProperty, value);
+            SetCurrentValue(ValueProperty, SliderStep.Snap(value, Minimum, Maximum, Step));
         }
 
         UpdateText();

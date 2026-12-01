@@ -1,18 +1,18 @@
 using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using KeyEventArgs = System.Windows.Input.KeyEventArgs;
-using UserControl = System.Windows.Controls.UserControl;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 
 namespace FloatingLyrics.App.Settings.Controls;
 
 /// <summary>
-/// Fluent pill switch. Exposes a two-way <see cref="IsOn"/> property and a
-/// bubbling <see cref="IsOnChanged"/> routed event. Space or Enter toggles the
-/// switch while it holds keyboard focus.
+/// Fluent pill switch built on <see cref="ToggleButton"/>. <see cref="IsOn"/>
+/// mirrors <see cref="ToggleButton.IsChecked"/> and a bubbling
+/// <see cref="IsOnChanged"/> routed event reports each real change once.
+/// Pressing inside and releasing outside the control does not toggle.
 /// </summary>
-public partial class ToggleSwitch : UserControl
+public class ToggleSwitch : ToggleButton
 {
     public static readonly DependencyProperty IsOnProperty = DependencyProperty.Register(
         nameof(IsOn),
@@ -35,10 +35,9 @@ public partial class ToggleSwitch : UserControl
         typeof(ToggleSwitch),
         new PropertyMetadata(string.Empty, OnAccessibleNameChanged));
 
-    public ToggleSwitch()
-    {
-        InitializeComponent();
-    }
+    private bool _syncing;
+    private bool _pressed;
+    private bool _suppressClick;
 
     public event RoutedPropertyChangedEventHandler<bool> IsOnChanged
     {
@@ -61,44 +60,103 @@ public partial class ToggleSwitch : UserControl
     private static void OnIsOnPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var control = (ToggleSwitch)d;
+        var value = (bool)e.NewValue;
+
+        if (!control._syncing)
+        {
+            control._syncing = true;
+            try
+            {
+                control.SetCurrentValue(IsCheckedProperty, value);
+            }
+            finally
+            {
+                control._syncing = false;
+            }
+        }
+
         control.RaiseEvent(new RoutedPropertyChangedEventArgs<bool>(
             (bool)e.OldValue,
-            (bool)e.NewValue,
+            value,
             IsOnChangedEvent));
     }
 
-    private static void OnAccessibleNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-    {
+    private static void OnAccessibleNameChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         AutomationProperties.SetName(d, e.NewValue as string ?? string.Empty);
+
+    protected override void OnChecked(RoutedEventArgs e)
+    {
+        base.OnChecked(e);
+        SyncIsOnFromChecked();
     }
 
-    private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    protected override void OnUnchecked(RoutedEventArgs e)
     {
-        Focus();
-        e.Handled = true;
+        base.OnUnchecked(e);
+        SyncIsOnFromChecked();
     }
 
-    private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    /// <summary>
+    /// Mirrors a click/keyboard toggle back into <see cref="IsOn"/> so the
+    /// routed event fires once; programmatic IsOn changes are already syncing.
+    /// </summary>
+    private void SyncIsOnFromChecked()
     {
-        Toggle();
-        e.Handled = true;
-    }
-
-    private void OnKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key is Key.Space or Key.Enter)
+        if (_syncing)
         {
-            Toggle();
-            e.Handled = true;
+            return;
+        }
+
+        var value = IsChecked == true;
+        if (IsOn == value)
+        {
+            return;
+        }
+
+        _syncing = true;
+        try
+        {
+            SetCurrentValue(IsOnProperty, value);
+        }
+        finally
+        {
+            _syncing = false;
         }
     }
 
-    private void Toggle()
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        if (IsEnabled)
+        _pressed = true;
+        base.OnMouseLeftButtonDown(e);
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        _suppressClick = !_pressed || !IsMouseOver;
+        _pressed = false;
+        try
         {
-            // SetCurrentValue keeps a consumer binding intact.
-            SetCurrentValue(IsOnProperty, !IsOn);
+            base.OnMouseLeftButtonUp(e);
         }
+        finally
+        {
+            _suppressClick = false;
+        }
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        _pressed = false;
+        base.OnLostMouseCapture(e);
+    }
+
+    protected override void OnClick()
+    {
+        if (_suppressClick)
+        {
+            return;
+        }
+
+        base.OnClick();
     }
 }
