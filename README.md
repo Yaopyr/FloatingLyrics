@@ -16,7 +16,7 @@ FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取官方网易云�
 - **可组合入场动画**：弹性缩放、旋转翻转、随机方向飞入、随机彩色与光晕。
 - **可选退场动画**：淡出、逐字散开、整行上浮、缩小、逐字反向、化作尘埃飘散。
 - **任务栏小组件**：封面、上一曲、播放/暂停、下一曲和只读进度；不抢焦点、不进 Alt+Tab、不覆盖通知区域。
-- **亚克力设置界面**：深色半透明，侧边栏分区；修改即时保存，支持实时预览。
+- **Fluent 设置界面**：WinUI3 风格侧边栏与卡片分组、开关/滑杆/色板/热键录制；修改即时保存，支持实时预览，关闭设置后内存回落。
 - **多显示器与 DPI**：按显示器工作区和 DPI 放置歌词。
 - **检查更新**：每天最多检查一次 GitHub Releases；发现新版时通过系统通知提示，点击通知打开 Release 页面。
 - **绿色便携**：单个自包含 exe，无需安装 .NET 运行时。
@@ -48,7 +48,7 @@ FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取官方网易云�
 
 ```powershell
 dotnet build FloatingLyrics.sln -c Release
-dotnet test tests/FloatingLyrics.Core.Tests/FloatingLyrics.Core.Tests.csproj -c Debug
+dotnet test FloatingLyrics.sln -c Debug
 ```
 
 生成单文件、自包含的 Windows x64 版本：
@@ -64,7 +64,9 @@ dotnet publish src/FloatingLyrics.App/FloatingLyrics.App.csproj `
 
 产物位于 `artifacts/publish/FloatingLyrics.exe`。
 
-单文件压缩关闭后，exe 体积约为 190MB（开启压缩时约 78MB）。这是有意的取舍：压缩需要程序启动时把打包的运行时和程序集解压到临时目录，既增加启动耗时，也让进程的私有内存更难压到 100MB 以内；关闭压缩后运行时直接从可执行文件映射，启动更快、内存更稳定。产物仍然是单个自包含 exe。
+单文件压缩关闭后，exe 体积约为 190MB（开启压缩时约 78MB）。这是有意的取舍：同一渲染负载的探针实测，开启压缩会多占约 55MB 私有内存；关闭压缩后运行时直接从可执行文件映射，内存更稳定。产物仍然是单个自包含 exe。
+
+1.4 重写了歌词渲染层：不再使用 WPF 的逐行视觉树与 3D 视口，改为直接向 Win32 分层窗口的 DIB 合成。播放 3D 透视歌词时，任务管理器「内存」约为 80MB（1.3.x 约 300MB），CPU 占用也低于 1.3.x。`tools/measure-memory.ps1` 可复现该测量。
 
 可以把发布目录里的 exe 复制到任意位置运行；配置和日志仍写入 `%APPDATA%\FloatingLyrics\`。
 
@@ -86,9 +88,12 @@ src/
   FloatingLyrics.Core/       纯逻辑：歌词解析、切分、时轴、调度、落点、透视数学、配置
   FloatingLyrics.App/        WPF：SMTC、透明歌词窗、渲染动画、设置、托盘、任务栏小组件
 tests/
-  FloatingLyrics.Core.Tests/ xUnit 单元测试
+  FloatingLyrics.Core.Tests/ xUnit 单元测试（核心逻辑）
+  FloatingLyrics.App.Tests/  xUnit 单元测试（渲染、动画、设置重置）
 tools/
   FloatingLyrics.Probe/      开发期诊断：SMTC / 搜索 / 歌词接口
+  FloatingLyrics.RenderProbe/ 开发期原型：渲染内存与帧耗时测量
+  measure-memory.ps1         播放时内存采样脚本
 ```
 
 ## 隐私
