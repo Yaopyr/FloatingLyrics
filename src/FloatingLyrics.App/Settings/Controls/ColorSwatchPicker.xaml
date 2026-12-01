@@ -4,7 +4,8 @@
              xmlns:local="clr-namespace:FloatingLyrics.App.Settings.Controls"
              FontFamily="Microsoft YaHei UI, Segoe UI"
              Focusable="False"
-             Background="Transparent">
+             Background="Transparent"
+             PreviewKeyDown="OnPickerKeyDown">
     <UserControl.Resources>
         <Style x:Key="PickerSwatch" TargetType="Button">
             <Setter Property="Width" Value="26" />
@@ -58,6 +59,65 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- The preview colour block doubles as the popup toggle. -->
+        <Style x:Key="PickerPreview" TargetType="Button">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="ClickMode" Value="Press" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Swatch"
+                                    CornerRadius="{DynamicResource CornerRadiusControl}"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{DynamicResource BrushStrokeStrong}"
+                                    BorderThickness="1" />
+                            <Border HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom"
+                                    Margin="0,0,3,3"
+                                    Padding="3,0"
+                                    CornerRadius="3"
+                                    Background="#CC0F1115"
+                                    IsHitTestVisible="False">
+                                <TextBlock Text="调色"
+                                           FontSize="9"
+                                           Foreground="{DynamicResource BrushText}" />
+                            </Border>
+                            <Border x:Name="HoverRing"
+                                    Margin="-2"
+                                    CornerRadius="8"
+                                    BorderBrush="{DynamicResource BrushAccent}"
+                                    BorderThickness="2"
+                                    Visibility="Collapsed"
+                                    IsHitTestVisible="False" />
+                            <Border x:Name="FocusRing"
+                                    Margin="-4"
+                                    CornerRadius="10"
+                                    BorderBrush="{DynamicResource BrushText}"
+                                    BorderThickness="1"
+                                    Visibility="Collapsed"
+                                    IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Swatch" Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+                                <Setter TargetName="HoverRing" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <UserControl.Content>
@@ -68,14 +128,12 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Border x:Name="Preview"
-                        Width="38"
-                        Height="30"
-                        CornerRadius="{DynamicResource CornerRadiusControl}"
-                        BorderBrush="{DynamicResource BrushStrokeStrong}"
-                        BorderThickness="1"
+                <Button x:Name="PreviewButton"
+                        Style="{StaticResource PickerPreview}"
                         VerticalAlignment="Center"
-                        AutomationProperties.Name="当前颜色" />
+                        ToolTip="调色"
+                        AutomationProperties.Name="打开取色器"
+                        Click="OnPreviewClick" />
 
                 <TextBox x:Name="HexInput"
                          Grid.Column="1"
@@ -108,6 +166,48 @@
                        Visibility="Collapsed" />
 
             <WrapPanel x:Name="SwatchPanel" Margin="0,10,0,0" />
+
+            <Popup x:Name="PickerPopup"
+                   StaysOpen="False"
+                   AllowsTransparency="True"
+                   Placement="Bottom"
+                   PlacementTarget="{Binding ElementName=PreviewButton}"
+                   PopupAnimation="Fade"
+                   Opened="OnPickerPopupOpened"
+                   Closed="OnPickerPopupClosed">
+                <Border Margin="0,6,0,0"
+                        Padding="12"
+                        Background="{DynamicResource BrushPopup}"
+                        BorderBrush="{DynamicResource BrushStroke}"
+                        BorderThickness="1"
+                        CornerRadius="{DynamicResource CornerRadiusCard}"
+                        PreviewKeyDown="OnPickerKeyDown"
+                        AutomationProperties.Name="颜色取色器">
+                    <StackPanel>
+                        <local:HsvColorPicker x:Name="HsvPicker"
+                                              ColorPreviewed="OnHsvColorPreviewed" />
+
+                        <Border Margin="0,8,0,0"
+                                Padding="8,5"
+                                Background="{DynamicResource BrushCard}"
+                                CornerRadius="{DynamicResource CornerRadiusControl}">
+                            <TextBlock x:Name="PopupHex"
+                                       Text="#FFFFFF"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource BrushText}"
+                                       AutomationProperties.Name="当前颜色值" />
+                        </Border>
+
+                        <Button x:Name="DoneButton"
+                                Content="完成"
+                                Style="{DynamicResource GhostButton}"
+                                HorizontalAlignment="Right"
+                                Margin="0,10,0,0"
+                                Click="OnDoneClick"
+                                AutomationProperties.Name="完成颜色选择" />
+                    </StackPanel>
+                </Border>
+            </Popup>
         </StackPanel>
     </UserControl.Content>
 </UserControl>

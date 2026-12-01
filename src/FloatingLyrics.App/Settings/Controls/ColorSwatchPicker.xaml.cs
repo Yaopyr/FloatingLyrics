@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Button = System.Windows.Controls.Button;
 using Color = System.Windows.Media.Color;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -11,12 +12,17 @@ using UserControl = System.Windows.Controls.UserControl;
 namespace FloatingLyrics.App.Settings.Controls;
 
 /// <summary>
-/// Colour picker with twelve presets, a live preview and a #RRGGBB field.
-/// Invalid text is flagged with a red outline and a hint instead of being
-/// committed, so the bound value always stays a valid RGB colour.
+/// Colour picker with twelve presets, a #RRGGBB field and a popup hosting the
+/// in-app HSV picker. Dragging inside the popup only previews; the value is
+/// committed after a short debounce, on close, or immediately for presets and
+/// valid hex input. Invalid text is flagged with a red outline and a hint
+/// instead of being committed, so the bound value always stays a valid colour.
 /// </summary>
 public partial class ColorSwatchPicker : UserControl
 {
+    private const int CommitDelayMilliseconds = 150;
+    private const int OutsideClickGuardMilliseconds = 250;
+
     private static readonly string[] Presets =
     [
         "#FFFFFF",
@@ -55,12 +61,35 @@ public partial class ColorSwatchPicker : UserControl
         new PropertyMetadata(false, OnHasErrorChanged));
 
     private readonly List<Button> _swatchButtons = [];
+    private readonly DispatcherTimer _commitTimer;
+    private Color _pendingColor;
+    private Color _openedColor;
+    private CloseReason _closeReason = CloseReason.Outside;
+    private DateTime _ignoreToggleUntil;
 
     public ColorSwatchPicker()
     {
         InitializeComponent();
+        _commitTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(CommitDelayMilliseconds),
+        };
+        _commitTimer.Tick += OnCommitTimerTick;
+        IsEnabledChanged += OnIsEnabledChanged;
         BuildSwatches();
         SyncUi();
+    }
+
+    private enum CloseReason
+    {
+        /// <summary>Click outside the popup, window close or navigation.</summary>
+        Outside,
+        /// <summary>The preview button, "完成" or a preset.</summary>
+        User,
+        /// <summary>Escape; the colour from before opening is restored.</summary>
+        Cancel,
+        /// <summary>The control was disabled; pending input is discarded.</summary>
+        Disabled,
     }
 
     public event EventHandler<Color>? ColorChanged;
@@ -119,13 +148,10 @@ public partial class ColorSwatchPicker : UserControl
                 continue;
             }
 
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-
             var button = new Button
             {
                 Style = style,
-                Background = brush,
+                Background = CreateBrush(color),
                 CommandParameter = hex,
                 ToolTip = hex,
             };
@@ -141,8 +167,7 @@ public partial class ColorSwatchPicker : UserControl
     {
         if (sender is Button { CommandParameter: string hex } && ColorHex.TryParse(hex, out var color))
         {
-            SetCurrentValue(HasErrorProperty, false);
-            SetCurrentValue(SelectedColorProperty, color);
+            ApplyColor(color);
 
             // Clicking the already-selected swatch does not raise the DP change,
             // so refresh the text/error state explicitly after invalid input.
@@ -150,17 +175,155 @@ public partial class ColorSwatchPicker : UserControl
         }
     }
 
+    private void OnPreviewClick(object sender, RoutedEventArgs e)
+    {
+        // A StaysOpen=false popup closes on the same mouse press; ignore the
+        // paired click so it does not immediately reopen.
+        if (DateTime.UtcNow < _ignoreToggleUntil)
+        {
+            _ignoreToggleUntil = default;
+            return;
+        }
+
+        if (!IsEnabled)
+        {
+            return;
+        }
+
+        if (PickerPopup.IsOpen)
+        {
+            ClosePopup(CloseReason.User);
+        }
+        else
+        {
+            OpenPopup();
+        }
+    }
+
+    private void OpenPopup()
+    {
+        _openedColor = SelectedColor;
+        _pendingColor = SelectedColor;
+        HsvPicker.SetColor(SelectedColor);
+        PopupHex.Text = ColorHex.ToHex(SelectedColor);
+        PickerPopup.IsOpen = true;
+    }
+
+    private void OnPickerPopupOpened(object? sender, EventArgs e)
+    {
+        // Wait for the popup's visual tree so keyboard focus lands on the
+        // saturation/value surface instead of the popup root.
+        Dispatcher.BeginInvoke(
+            new Action(HsvPicker.FocusColorSurface),
+            DispatcherPriority.Input);
+    }
+
+    private void OnPickerPopupClosed(object? sender, EventArgs e)
+    {
+        var reason = _closeReason;
+        _closeReason = CloseReason.Outside;
+        _commitTimer.Stop();
+
+        if (reason == CloseReason.Outside)
+        {
+            _ignoreToggleUntil = DateTime.UtcNow.AddMilliseconds(OutsideClickGuardMilliseconds);
+        }
+
+        if (reason == CloseReason.Cancel)
+        {
+            RestoreOpenedColor();
+            return;
+        }
+
+        if (reason != CloseReason.Disabled)
+        {
+            CommitPending();
+        }
+    }
+
+    private void OnDoneClick(object sender, RoutedEventArgs e) => ClosePopup(CloseReason.User);
+
+    private void OnPickerKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !PickerPopup.IsOpen)
+        {
+            return;
+        }
+
+        ClosePopup(CloseReason.Cancel);
+        e.Handled = true;
+    }
+
+    private void ClosePopup(CloseReason reason)
+    {
+        _closeReason = reason;
+        _commitTimer.Stop();
+        PickerPopup.IsOpen = false;
+    }
+
+    private void OnHsvColorPreviewed(object? sender, Color color)
+    {
+        _pendingColor = color;
+        PreviewButton.Background = CreateBrush(color);
+
+        var hex = ColorHex.ToHex(color);
+        PopupHex.Text = hex;
+        if (!HexInput.IsKeyboardFocusWithin)
+        {
+            HexInput.Text = hex;
+        }
+
+        _commitTimer.Stop();
+        _commitTimer.Start();
+    }
+
+    private void OnCommitTimerTick(object? sender, EventArgs e)
+    {
+        _commitTimer.Stop();
+        CommitPending();
+    }
+
+    private void CommitPending()
+    {
+        if (_pendingColor != SelectedColor)
+        {
+            SetCurrentValue(SelectedColorProperty, _pendingColor);
+        }
+    }
+
+    private void RestoreOpenedColor()
+    {
+        _pendingColor = _openedColor;
+        if (SelectedColor != _openedColor)
+        {
+            SetCurrentValue(SelectedColorProperty, _openedColor);
+        }
+
+        SyncUi();
+    }
+
+    private void OnIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is false && PickerPopup is not null && PickerPopup.IsOpen)
+        {
+            ClosePopup(CloseReason.Disabled);
+        }
+    }
+
     private void SyncUi()
     {
-        if (Preview is null)
+        if (PreviewButton is null)
         {
             return;
         }
 
         var color = SelectedColor;
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        Preview.Background = brush;
+        PreviewButton.Background = CreateBrush(color);
+
+        _pendingColor = color;
+        _commitTimer.Stop();
+        HsvPicker.SetColor(color);
+        PopupHex.Text = ColorHex.ToHex(color);
 
         var hex = ColorHex.ToHex(color);
         if (!HexInput.IsKeyboardFocusWithin)
@@ -197,8 +360,7 @@ public partial class ColorSwatchPicker : UserControl
     {
         if (ColorHex.TryParse(HexInput.Text, out var color))
         {
-            SetCurrentValue(HasErrorProperty, false);
-            SetCurrentValue(SelectedColorProperty, color);
+            ApplyColor(color);
             HexInput.Text = ColorHex.ToHex(color);
         }
         else
@@ -207,5 +369,26 @@ public partial class ColorSwatchPicker : UserControl
             // stays visible so the user can fix it.
             SetCurrentValue(HasErrorProperty, true);
         }
+    }
+
+    /// <summary>Commits a colour coming from a preset or the hex field.</summary>
+    private void ApplyColor(Color color)
+    {
+        _commitTimer.Stop();
+        _pendingColor = color;
+        SetCurrentValue(HasErrorProperty, false);
+        SetCurrentValue(SelectedColorProperty, color);
+
+        // The dependency property may already hold this value, in which case
+        // SyncUi did not run; refresh the picker and hex display directly.
+        HsvPicker.SetColor(color);
+        PopupHex.Text = ColorHex.ToHex(color);
+    }
+
+    private static SolidColorBrush CreateBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 }
