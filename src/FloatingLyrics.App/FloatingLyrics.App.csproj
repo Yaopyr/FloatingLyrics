@@ -22,4 +22,8 @@
     <Resource Include="app.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="FloatingLyrics.App.Tests" />
+  </ItemGroup>
+
 </Project>

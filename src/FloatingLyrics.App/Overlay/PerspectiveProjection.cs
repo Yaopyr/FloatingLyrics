@@ -9,7 +9,9 @@ internal static class PerspectiveProjection
 {
     /// <summary>
     /// Builds the plane transform. <paramref name="width"/> / <paramref name="height"/>
-    /// locate the rotation pivot at the content center, while
+    /// describe the plane, while <paramref name="pivotX"/> / <paramref name="pivotY"/>
+    /// locate the point the rotations turn around, so a line can tilt around a
+    /// seeded off-center point instead of its content center.
     /// <paramref name="perspectiveWidth"/> sets the perspective distance so an
     /// oversized texture margin does not dilute the content's tilt.
     /// <paramref name="depthWidth"/> / <paramref name="depthHeight"/> describe
@@ -22,10 +24,10 @@ internal static class PerspectiveProjection
         double perspectiveWidth,
         double depthWidth,
         double depthHeight,
-        PerspectivePose pose)
+        PerspectivePose pose,
+        double pivotX,
+        double pivotY)
     {
-        var cx = width / 2;
-        var cy = height / 2;
         var distance = Math.Max(
             1,
             perspectiveWidth * PerspectiveLayout.PerspectiveDistanceFactor(pose.PerspectiveStrength));
@@ -36,11 +38,11 @@ internal static class PerspectiveProjection
         distance = Math.Max(distance, maxDepth * 1.15);
 
         var matrix = Matrix3D.Identity;
-        matrix.Append(Translation(-cx, -cy, 0));
+        matrix.Append(Translation(-pivotX, -pivotY, 0));
         matrix.Append(Rotation(new Vector3D(1, 0, 0), pose.PitchDegrees));
         matrix.Append(Rotation(new Vector3D(0, 1, 0), pose.YawDegrees));
         matrix.Append(Rotation(new Vector3D(0, 0, 1), pose.RollDegrees));
-        matrix.Append(Translation(cx, cy, 0));
+        matrix.Append(Translation(pivotX, pivotY, 0));
 
         // Perspective must be composed after the rotations: a flat plane at
         // z = 0 only gains foreshortening once the rotation gives it depth.
@@ -48,6 +50,18 @@ internal static class PerspectiveProjection
         perspective.M34 = -1.0 / distance;
         matrix.Append(perspective);
         return matrix;
+    }
+
+    /// <summary>
+    /// Seeded pivot for one line: a stable point inside the central 20%–80%
+    /// band of the plane, so the line never spins around an extreme edge.
+    /// </summary>
+    public static (double X, double Y) ResolvePivot(int seed, double width, double height)
+    {
+        var random = new Random(seed);
+        return (
+            width * (0.2 + random.NextDouble() * 0.6),
+            height * (0.2 + random.NextDouble() * 0.6));
     }
 
     public static Rect ProjectBounds(Matrix3D matrix, Rect bounds)

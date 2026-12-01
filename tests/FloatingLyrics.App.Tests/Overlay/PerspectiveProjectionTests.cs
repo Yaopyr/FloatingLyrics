@@ -1,0 +1,88 @@
+using System.Windows;
+using System.Windows.Media.Media3D;
+using FloatingLyrics.App.Overlay;
+using FloatingLyrics.Core.Lyrics;
+
+namespace FloatingLyrics.App.Tests.Overlay;
+
+/// <summary>
+/// Locks down the plane transform: the rotation happens around an arbitrary
+/// pivot so a line can tilt around a point other than its content center.
+/// </summary>
+public class PerspectiveProjectionTests
+{
+    [Fact]
+    public void Matrix_KeepsThePivotFixed()
+    {
+        var pose = new PerspectivePose(35, -20, 12, 0.7);
+        const double pivotX = 41;
+        const double pivotY = 17;
+
+        var matrix = PerspectiveProjection.CreateMatrix(
+            300, 120, 300, 420, 260, pose, pivotX, pivotY);
+
+        var projected = Project(matrix, pivotX, pivotY);
+        Assert.Equal(pivotX, projected.X, 6);
+        Assert.Equal(pivotY, projected.Y, 6);
+    }
+
+    [Fact]
+    public void OffCenterPivot_MovesAProjectedCorner()
+    {
+        var pose = new PerspectivePose(-24, 15, 8, 0.6);
+        const double width = 300;
+        const double height = 120;
+
+        var centered = PerspectiveProjection.CreateMatrix(
+            width, height, width, 420, 260, pose, width / 2, height / 2);
+        var offCenter = PerspectiveProjection.CreateMatrix(
+            width, height, width, 420, 260, pose, 30, 20);
+
+        var centeredCorner = Project(centered, 0, 0);
+        var offCenterCorner = Project(offCenter, 0, 0);
+
+        Assert.True(
+            Math.Abs(centeredCorner.X - offCenterCorner.X) > 1e-3
+            || Math.Abs(centeredCorner.Y - offCenterCorner.Y) > 1e-3,
+            $"Expected different projections, got ({centeredCorner.X}, {centeredCorner.Y}) "
+            + $"and ({offCenterCorner.X}, {offCenterCorner.Y}).");
+    }
+
+    [Fact]
+    public void ZeroPose_IsIdentity()
+    {
+        var matrix = PerspectiveProjection.CreateMatrix(
+            200, 100, 200, 300, 180, default, 53, 17);
+
+        var projected = Project(matrix, 10, 20);
+        Assert.Equal(10, projected.X, 6);
+        Assert.Equal(20, projected.Y, 6);
+    }
+
+    [Fact]
+    public void ResolvePivot_IsStableAndInsideTheCentralBand()
+    {
+        const double width = 400;
+        const double height = 120;
+
+        var first = PerspectiveProjection.ResolvePivot(7, width, height);
+        var second = PerspectiveProjection.ResolvePivot(7, width, height);
+
+        Assert.Equal(first.X, second.X);
+        Assert.Equal(first.Y, second.Y);
+        Assert.InRange(first.X, width * 0.2, width * 0.8);
+        Assert.InRange(first.Y, height * 0.2, height * 0.8);
+
+        var other = PerspectiveProjection.ResolvePivot(8, width, height);
+        Assert.True(
+            other.X != first.X || other.Y != first.Y,
+            "Different seeds should resolve different pivots.");
+    }
+
+    private static Point Project(Matrix3D matrix, double x, double y)
+    {
+        var projected = matrix.Transform(new Point4D(x, y, 0, 1));
+        var w = Math.Abs(projected.W) < 1e-9 ? 1 : projected.W;
+        return new Point(projected.X / w, projected.Y / w);
+    }
+}

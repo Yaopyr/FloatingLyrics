@@ -180,10 +180,29 @@ public static class LineLayoutBuilder
         var motionMarginY = motionAllowed
             ? floatMargin + shakeMargin + 4 * textureScale + layoutHeight * 0.012
             : 0;
-        var planeMarginX = motionMarginX + exitMarginX;
-        var planeMarginY = motionMarginY + exitMarginY;
+
+        // The rotations turn around a seeded off-center pivot, so the content
+        // sweeps further than a center rotation would: reserve the pivot-to-edge
+        // distance scaled by the rotation sines on both axes.
+        var (pivotX, pivotY) = animation.Perspective3D
+            ? PerspectiveProjection.ResolvePivot(style.GlyphSizeSeed, layoutWidth, layoutHeight)
+            : (layoutWidth / 2, layoutHeight / 2);
+        var radians = Math.PI / 180;
+        var yaw = Math.Abs(Math.Sin(pose.YawDegrees * radians));
+        var pitch = Math.Abs(Math.Sin(pose.PitchDegrees * radians));
+        var roll = Math.Abs(Math.Sin(pose.RollDegrees * radians));
+        var maxPivotX = Math.Max(pivotX, layoutWidth - pivotX);
+        var maxPivotY = Math.Max(pivotY, layoutHeight - pivotY);
+        var pivotMarginX = maxPivotX * (yaw + roll);
+        var pivotMarginY = maxPivotY * (pitch + roll);
+
+        var planeMarginX = motionMarginX + exitMarginX + pivotMarginX;
+        var planeMarginY = motionMarginY + exitMarginY + pivotMarginY;
         var planeWidth = layoutWidth + planeMarginX * 2;
         var planeHeight = layoutHeight + planeMarginY * 2;
+
+        var contentMarginX = motionMarginX + pivotMarginX;
+        var contentMarginY = motionMarginY + pivotMarginY;
 
         // Content bounds exclude the exit margin (it only feeds the viewport) so
         // exit motion can extend into the window padding. In 3D the projected
@@ -191,10 +210,10 @@ public static class LineLayoutBuilder
         // margin back out before projecting.
         var contentBounds = animation.Perspective3D
             ? new Rect(
-                -motionMarginX,
-                -motionMarginY,
-                layoutWidth + motionMarginX * 2,
-                layoutHeight + motionMarginY * 2)
+                -contentMarginX,
+                -contentMarginY,
+                layoutWidth + contentMarginX * 2,
+                layoutHeight + contentMarginY * 2)
             : new Rect(0, 0, planeWidth, planeHeight);
         var projection = animation.Perspective3D
             ? PerspectiveProjection.CreateMatrix(
@@ -203,7 +222,9 @@ public static class LineLayoutBuilder
                 layoutWidth,
                 planeWidth,
                 planeHeight,
-                pose)
+                pose,
+                pivotX,
+                pivotY)
             : Matrix3D.Identity;
         var contentProjected = PerspectiveProjection.ProjectBounds(projection, contentBounds);
 

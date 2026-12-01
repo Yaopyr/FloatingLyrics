@@ -102,6 +102,39 @@ public class LineLayoutTests
     }
 
     [StaFact]
+    public void RandomPivot_KeepsProjectedContentInside()
+    {
+        // The strongest pose still has to fit: every line tilts around its own
+        // seeded pivot, so the layout has to widen the content bounds per pivot.
+        var animation = CreateAnimation(perspective3D: true) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+            PerspectiveRollMax = 20,
+        };
+
+        var centers = new List<Point>();
+        foreach (var seed in new[] { 1, 2, 3, 4, 5 })
+        {
+            var style = CreateStyle() with { GlyphSizeSeed = seed };
+            var plan = BuildLinePlan(CreateLine("你好世界"), style, animation, motionAllowed: true);
+            AssertContentCornersInside(plan);
+
+            // The seeded pivot has to reach the matrix: tilting around
+            // different pivots moves the layout center to different spots.
+            centers.Add(MapPlanePoint(
+                plan.PlaneToWindow,
+                new Point(
+                    plan.PlaneMarginX + plan.LayoutWidth / 2,
+                    plan.PlaneMarginY + plan.LayoutHeight / 2)));
+        }
+
+        Assert.True(
+            centers.Distinct().Count() > 1,
+            "Expected the projected center to differ for different pivots.");
+    }
+
+    [StaFact]
     public void TranslationWiderThanTheLine_WidensContentSize()
     {
         const string translation = "a much wider translation than the two glyph line";
