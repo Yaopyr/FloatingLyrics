@@ -117,6 +117,23 @@ public class ConfigStoreTests
     }
 
     [Fact]
+    public void Store_LegacyJsonMissingFontSizeVariationMode_DefaultsToWholeLine()
+    {
+        var dir = Directory.CreateTempSubdirectory("fl-config-");
+        var path = Path.Combine(dir.FullName, "config.json");
+        var store = new ConfigStore(path);
+        File.WriteAllText(path, """
+            {
+              "appearance": { "fontSize": 28, "fontSizeVariation": 0.2 }
+            }
+            """);
+
+        var loaded = store.Load();
+
+        Assert.Equal(FontSizeVariationMode.WholeLine, loaded.Appearance.FontSizeVariationMode);
+    }
+
+    [Fact]
     public void Store_BackupNameUsesTimestampFormat()
     {
         var dir = Directory.CreateTempSubdirectory("fl-config-");

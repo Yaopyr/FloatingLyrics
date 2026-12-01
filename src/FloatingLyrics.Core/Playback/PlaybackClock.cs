@@ -2,7 +2,12 @@ namespace FloatingLyrics.Core.Playback;
 
 public sealed class PlaybackClock
 {
-    private static readonly TimeSpan DriftCorrectionThreshold = TimeSpan.FromMilliseconds(250);
+    // Asymmetric correction: a reported position ahead of the predicted clock is
+    // pulled back quickly, but a position slightly behind is tolerated because
+    // players commonly report rounded/stale positions. Making both directions
+    // 250 ms re-anchored on every sample and produced a sawtooth slow-down.
+    private static readonly TimeSpan ForwardCorrectionThreshold = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan BackwardCorrectionThreshold = TimeSpan.FromMilliseconds(600);
     private static readonly TimeSpan SeekThreshold = TimeSpan.FromSeconds(1.5);
 
     private TimeSpan _duration;
@@ -63,11 +68,17 @@ public sealed class PlaybackClock
             && position > TimeSpan.Zero
             && deviation > SeekThreshold;
 
+        // Correct only when the reported position is meaningfully ahead
+        // (forward) or far enough behind (backward); the seek check above still
+        // uses the absolute deviation.
+        var driftCorrection = position - reference > ForwardCorrectionThreshold
+            || reference - position > BackwardCorrectionThreshold;
+
         if (firstTimelineSample
             || !_hasAnchor
             || seek
             || snapshot.IsPlaying != _isPlaying
-            || deviation > DriftCorrectionThreshold)
+            || driftCorrection)
         {
             _anchorPosition = position;
             _anchorTime = now;

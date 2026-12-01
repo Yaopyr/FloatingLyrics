@@ -672,7 +672,7 @@ public sealed partial class OverlayManager : IDisposable
 
         // The per-unit size pattern is keyed on the line, so relayouts (style
         // refresh, width fit) keep the same glyph sizes for the same line.
-        style = style with { GlyphSizeSeed = HashCode.Combine(lineIndex, line.Start.Ticks) };
+        style = style with { GlyphSizeSeed = GlyphSizeRandom.SeedForLine(lineIndex, line.Start.Ticks) };
         var plan = LineLayoutBuilder.Build(
             line,
             style,

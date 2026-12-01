@@ -20,6 +20,21 @@ public static class GlyphSizeRandom
     public static double QuantizeFontSize(double fontSize) =>
         Math.Clamp(Math.Round(fontSize / Step) * Step, MinFontSize, MaxFontSize);
 
+    /// <summary>
+    /// Stable per-line seed. A line is identified by its index plus start time
+    /// so adjacent lines never share their glyph-size pattern; the splitmix/FNV
+    /// hash keeps the value identical across runs and avoids
+    /// <see cref="HashCode"/>'s randomized-per-process output.
+    /// </summary>
+    public static int SeedForLine(int lineIndex, long startTicks)
+    {
+        var hash = 2166136261u;
+        hash = Mix(hash ^ unchecked((uint)lineIndex));
+        hash = Mix(hash ^ unchecked((uint)startTicks));
+        hash = Mix(hash ^ unchecked((uint)(startTicks >> 32)));
+        return unchecked((int)hash);
+    }
+
     public static double Factor(int seed, int index, double variation)
     {
         if (variation <= 0)
@@ -27,12 +42,20 @@ public static class GlyphSizeRandom
             return 1;
         }
 
+        var factor = 1 + (Unit(seed, index) * 2 - 1) * variation;
+        return Math.Clamp(factor, 1 - variation, 1 + variation);
+    }
+
+    /// <summary>
+    /// Deterministic unit value in [0, 1) for one (seed, index) pair. Shared by
+    /// the size factor and the perspective pivot so both use one hash.
+    /// </summary>
+    public static double Unit(int seed, int index)
+    {
         var hash = Mix(unchecked((uint)seed) ^ unchecked((uint)index * 0x9E3779B9u));
+
         // 24-bit mantissa keeps the unit value well inside double precision.
-        var u = (hash >> 8) / (double)(1 << 24) * 2 - 1;
-        var factor = 1 + u * variation;
-        var quantized = Math.Round(factor / Step) * Step;
-        return Math.Clamp(quantized, 1 - variation, 1 + variation);
+        return (hash >> 8) / (double)(1 << 24);
     }
 
     // splitmix-style integer avalanche: cheap, allocation-free and stable

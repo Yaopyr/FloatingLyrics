@@ -226,6 +226,85 @@ public class LineLayoutTests
         Assert.Single(heights);
     }
 
+    [StaFact]
+    public void WholeLineMode_MixedHeightsKeepTopAlignment()
+    {
+        // Mixed CJK/Latin text has different bitmap heights, but with no
+        // per-character variation the glyphs must keep the old top alignment
+        // (no vertical centering offset).
+        var plan = BuildLinePlan(CreateLine("你好 Ab"), CreateStyle(), CreateAnimation());
+
+        var top = plan.Glyphs[0].Top;
+        foreach (var glyph in plan.Glyphs)
+        {
+            Assert.Equal(top, glyph.Top, 6);
+        }
+    }
+
+    [StaFact]
+    public void ProjectedGlyphCorners_StayInsideContentSize()
+    {
+        // Independent of AssertContentCornersInside: project every actual glyph
+        // rect (bitmap corners), not just the layout rect.
+        var animation = CreateAnimation(perspective3D: true, floatAmplitude: 6, shakeAmplitude: 2);
+
+        foreach (var seed in new[] { 1, 2, 3, 4, 5 })
+        {
+            var style = CreateStyle() with { GlyphSizeVariation = 0.3, GlyphSizeSeed = seed };
+            var plan = BuildLinePlan(CreateLine("你好世界"), style, animation, motionAllowed: true);
+
+            foreach (var glyph in plan.Glyphs)
+            {
+                var right = glyph.Left + glyph.Bitmap.Width;
+                var bottom = glyph.Top + glyph.Bitmap.Height;
+                Point[] corners =
+                [
+                    new(glyph.Left, glyph.Top),
+                    new(right, glyph.Top),
+                    new(right, bottom),
+                    new(glyph.Left, bottom),
+                ];
+
+                foreach (var corner in corners)
+                {
+                    var projected = plan.PlaneToWindow.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+                    Assert.True(
+                        projected.W > 0,
+                        $"Seed {seed}: glyph corner ({corner.X}, {corner.Y}) fell behind the eye.");
+
+                    var x = projected.X / projected.W;
+                    var y = projected.Y / projected.W;
+                    Assert.InRange(x, -1e-3, plan.ContentSize.Width + 1e-3);
+                    Assert.InRange(y, -1e-3, plan.ContentSize.Height + 1e-3);
+                }
+            }
+        }
+    }
+
+    [StaFact]
+    public void SeedDrivenSizePattern_SurvivesFontSizeRebuild()
+    {
+        // Prepare() can rebuild a line at a smaller base font for width fit; the
+        // seeded size pattern must keep the same relative ordering of glyph
+        // heights so a relay-out does not reshuffle the per-character sizes.
+        const string text = "一二三四五六七八";
+        var style = CreateStyle() with { GlyphSizeVariation = 0.3, GlyphSizeSeed = 2024 };
+        var animation = CreateAnimation();
+
+        var large = BuildLinePlan(CreateLine(text), style, animation)
+            .Glyphs.Select(glyph => glyph.Bitmap.PixelHeight)
+            .ToArray();
+        var small = BuildLinePlan(CreateLine(text), style with { FontSize = 22 }, animation)
+            .Glyphs.Select(glyph => glyph.Bitmap.PixelHeight)
+            .ToArray();
+
+        // Pixel rounding can swap near-ties, but the extremes of the seeded
+        // pattern must stay on the same glyphs.
+        Assert.Equal(Array.IndexOf(large, large.Max()), Array.IndexOf(small, small.Max()));
+        Assert.Equal(Array.IndexOf(large, large.Min()), Array.IndexOf(small, small.Min()));
+        Assert.Equal(large.Length, small.Length);
+    }
+
     private static void AssertContentCornersInside(LineLayoutPlan plan)
     {
         var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);

@@ -82,16 +82,22 @@ public sealed class LineStyleFactory
         var glyphSizeVariation = 0.0;
         switch (appearance.FontSizeVariationMode)
         {
+            case FontSizeVariationMode.PerCharacter:
+                glyphSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
+                break;
+            case FontSizeVariationMode.Off:
+                // No variation: keep the configured size exactly.
+                break;
             case FontSizeVariationMode.WholeLine:
+            default:
+                // WholeLine, and any unknown value Normalize could not repair,
+                // keep the safe one-factor-per-line behavior.
                 if (appearance.FontSizeVariation > 0)
                 {
                     var factor = 1 + (random.NextDouble() * 2 - 1) * appearance.FontSizeVariation;
                     fontSize = Math.Clamp(fontSize * factor, 8, 200);
                 }
 
-                break;
-            case FontSizeVariationMode.PerCharacter:
-                glyphSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
                 break;
         }
 

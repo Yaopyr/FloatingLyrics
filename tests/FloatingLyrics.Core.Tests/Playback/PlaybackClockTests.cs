@@ -72,14 +72,40 @@ public class PlaybackClockTests
     }
 
     [Fact]
-    public void Clock_CorrectsSmallDriftAfterTightenedThreshold()
+    public void Clock_CorrectsSmallForwardDriftAfterTightenedThreshold()
     {
         var clock = new PlaybackClock();
         clock.TrackSong(TimeSpan.FromMinutes(4));
         clock.Update(Snapshot(10, 240, true, Start), Start);
 
+        // Predicted 11s; reported 300ms ahead, above the 250ms forward threshold.
+        Assert.False(clock.Update(Snapshot(11.3, 240, true, Start.AddSeconds(1)), Start.AddSeconds(1)));
+        Assert.Equal(TimeSpan.FromSeconds(11.3), clock.GetPosition(Start.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void Clock_IgnoresSmallBackwardDrift()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.FromMinutes(4));
+        clock.Update(Snapshot(10, 240, true, Start), Start);
+
+        // Predicted 11s; reported 300ms behind, below the relaxed 600ms backward
+        // threshold, so the clock keeps its own estimate.
         Assert.False(clock.Update(Snapshot(10.7, 240, true, Start.AddSeconds(1)), Start.AddSeconds(1)));
-        Assert.Equal(TimeSpan.FromSeconds(10.7), clock.GetPosition(Start.AddSeconds(1)));
+        Assert.Equal(TimeSpan.FromSeconds(11), clock.GetPosition(Start.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void Clock_CorrectsBackwardDriftAboveTheBackwardThreshold()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.FromMinutes(4));
+        clock.Update(Snapshot(10, 240, true, Start), Start);
+
+        // Predicted 11s; reported 700ms behind, above the 600ms backward threshold.
+        Assert.False(clock.Update(Snapshot(10.3, 240, true, Start.AddSeconds(1)), Start.AddSeconds(1)));
+        Assert.Equal(TimeSpan.FromSeconds(10.3), clock.GetPosition(Start.AddSeconds(1)));
     }
 
     [Fact]

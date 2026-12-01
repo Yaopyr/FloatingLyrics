@@ -53,6 +53,30 @@ public class PlaybackPositionTests
     }
 
     [Fact]
+    public void Project_ZeroAge_KeepsReported()
+    {
+        var projected = PlaybackPosition.Project(
+            TimeSpan.FromSeconds(10),
+            isPlaying: true,
+            Start,
+            Start);
+
+        Assert.Equal(TimeSpan.FromSeconds(10), projected);
+    }
+
+    [Fact]
+    public void Project_AgeExactlyThreeSeconds_StillProjects()
+    {
+        var projected = PlaybackPosition.Project(
+            TimeSpan.FromSeconds(10),
+            isPlaying: true,
+            Start,
+            Start.AddSeconds(3));
+
+        Assert.Equal(TimeSpan.FromSeconds(13), projected);
+    }
+
+    [Fact]
     public void Project_StaleUpdate_KeepsReported()
     {
         var projected = PlaybackPosition.Project(

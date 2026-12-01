@@ -5,13 +5,11 @@ namespace FloatingLyrics.App.Tests.Overlay;
 public class GlyphSizeRandomTests
 {
     [Fact]
-    public void Factor_IsInRangeAndQuantizedToFivePercentSteps()
+    public void Factor_IsInRange()
     {
         var factor = GlyphSizeRandom.Factor(1234, 0, 0.3);
 
         Assert.InRange(factor, 0.7, 1.3);
-        var steps = factor / 0.05;
-        Assert.Equal(Math.Round(steps), steps, 6);
     }
 
     [Fact]
@@ -38,6 +36,35 @@ public class GlyphSizeRandomTests
             .Count();
 
         Assert.True(factors >= 2, $"Expected at least two distinct factors, got {factors}.");
+    }
+
+    [Fact]
+    public void SeedForLine_IsDeterministic()
+    {
+        Assert.Equal(
+            GlyphSizeRandom.SeedForLine(3, 123456789L),
+            GlyphSizeRandom.SeedForLine(3, 123456789L));
+    }
+
+    [Fact]
+    public void SeedForLine_DiffersForDifferentInputs()
+    {
+        Assert.NotEqual(
+            GlyphSizeRandom.SeedForLine(0, 100L),
+            GlyphSizeRandom.SeedForLine(1, 100L));
+        Assert.NotEqual(
+            GlyphSizeRandom.SeedForLine(0, 100L),
+            GlyphSizeRandom.SeedForLine(0, 200L));
+    }
+
+    [Fact]
+    public void Unit_IsDeterministicAndInUnitRange()
+    {
+        var first = GlyphSizeRandom.Unit(42, 5);
+        var second = GlyphSizeRandom.Unit(42, 5);
+
+        Assert.Equal(first, second);
+        Assert.InRange(first, 0, 1);
     }
 
     [Theory]

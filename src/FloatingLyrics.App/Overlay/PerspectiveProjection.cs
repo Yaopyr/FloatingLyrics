@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media.Media3D;
+using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Lyrics;
 using Point = System.Windows.Point;
 
@@ -9,9 +10,10 @@ internal static class PerspectiveProjection
 {
     /// <summary>
     /// Builds the plane transform. <paramref name="width"/> / <paramref name="height"/>
-    /// describe the plane, while <paramref name="pivotX"/> / <paramref name="pivotY"/>
-    /// locate the point the rotations turn around, so a line can tilt around a
-    /// seeded off-center point instead of its content center.
+    /// are retained for call-site symmetry with the plane rect, but no longer
+    /// drive the rotation: <paramref name="pivotX"/> / <paramref name="pivotY"/>
+    /// now determine the rotation center, so a line can tilt around a seeded
+    /// off-center point instead of its content center.
     /// <paramref name="perspectiveWidth"/> sets the perspective distance so an
     /// oversized texture margin does not dilute the content's tilt.
     /// <paramref name="depthWidth"/> / <paramref name="depthHeight"/> describe
@@ -56,13 +58,10 @@ internal static class PerspectiveProjection
     /// Seeded pivot for one line: a stable point inside the central 20%–80%
     /// band of the plane, so the line never spins around an extreme edge.
     /// </summary>
-    public static (double X, double Y) ResolvePivot(int seed, double width, double height)
-    {
-        var random = new Random(seed);
-        return (
-            width * (0.2 + random.NextDouble() * 0.6),
-            height * (0.2 + random.NextDouble() * 0.6));
-    }
+    public static (double X, double Y) ResolvePivot(int seed, double width, double height) =>
+        (
+            width * (0.2 + GlyphSizeRandom.Unit(seed, 0) * 0.6),
+            height * (0.2 + GlyphSizeRandom.Unit(seed, 1) * 0.6));
 
     public static Rect ProjectBounds(Matrix3D matrix, Rect bounds)
     {

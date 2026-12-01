@@ -86,7 +86,12 @@ public static class LineLayoutBuilder
             var factor = variation > 0
                 ? GlyphSizeRandom.Factor(style.GlyphSizeSeed, i, variation)
                 : 1;
-            var dipFont = GlyphSizeRandom.QuantizeFontSize(style.FontSize * factor);
+
+            // Only PerCharacter quantizes the per-unit font; WholeLine/Off keep
+            // the exact configured size (as in 1.4.2).
+            var dipFont = variation > 0
+                ? GlyphSizeRandom.QuantizeFontSize(style.FontSize * factor)
+                : style.FontSize;
             var glyphStyle = CreateGlyphStyle(
                 style,
                 GetUnitColor(style, i),
@@ -229,11 +234,20 @@ public static class LineLayoutBuilder
         var cursor = 0.0;
         for (var i = 0; i < unitCount; i++)
         {
+            // Per-character sizes are centered on the line's tallest glyph; the
+            // uniform sizes of WholeLine/Off keep the old top alignment so
+            // mixed-height units do not shift vertically.
+            var top = planeMarginY + jitterY[i];
+            if (variation > 0)
+            {
+                top += (glyphHeight - baseHeights[i]) / 2;
+            }
+
             glyphs[i] = new GlyphPlacement(
                 i,
                 glyphBitmaps[i],
                 planeMarginX + cursor + spaceWidths[i] + jitterX[i],
-                planeMarginY + jitterY[i] + (glyphHeight - baseHeights[i]) / 2,
+                top,
                 restingRotations[i]);
             cursor += advanceWidths[i];
         }

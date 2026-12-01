@@ -89,6 +89,88 @@ public class PerspectiveProjectionTests
     }
 
     [Fact]
+    public void MaxPose_OffCenterPivot_ProjectsAnActualGlyphRectInsideTheBounds()
+    {
+        // Project a real glyph-sized rect (not just the content rect) through the
+        // max pose with an off-center pivot: every corner stays in front of the
+        // eye and inside the projected content bounds.
+        var pose = new PerspectivePose(60, -40, 20, 1);
+        const double width = 320;
+        const double height = 96;
+        const double exitMargin = 112;
+
+        var matrix = PerspectiveProjection.CreateMatrix(
+            width,
+            height,
+            width,
+            width + exitMargin * 2,
+            height + exitMargin * 2,
+            pose,
+            width * 0.2,
+            height * 0.8);
+
+        var content = new Rect(0, 0, width, height);
+        var bounds = PerspectiveProjection.ProjectBounds(matrix, content);
+
+        var glyph = new Rect(40, 10, 64, 64);
+        Point[] corners = [glyph.TopLeft, glyph.TopRight, glyph.BottomRight, glyph.BottomLeft];
+        foreach (var corner in corners)
+        {
+            var projected = matrix.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+            Assert.True(projected.W > 0, $"Glyph corner ({corner.X}, {corner.Y}) fell behind the eye.");
+
+            var x = projected.X / projected.W;
+            var y = projected.Y / projected.W;
+            Assert.True(double.IsFinite(x) && double.IsFinite(y));
+            Assert.InRange(x, bounds.Left - 1e-3, bounds.Right + 1e-3);
+            Assert.InRange(y, bounds.Top - 1e-3, bounds.Bottom + 1e-3);
+        }
+    }
+
+    [Fact]
+    public void OffCenterPivots_DoNotInflateTheProjectedContentSize()
+    {
+        // Moving the pivot only rotates around a different point; it must not be
+        // answered with extra texture margin, so the projected content size stays
+        // close to the centered-pivot size.
+        var pose = new PerspectivePose(15, -10, 4, 0.6);
+        const double width = 320;
+        const double height = 96;
+        const double exitMargin = 112;
+        var content = new Rect(0, 0, width, height);
+
+        Matrix3D Build(double pivotX, double pivotY) => PerspectiveProjection.CreateMatrix(
+            width,
+            height,
+            width,
+            width + exitMargin * 2,
+            height + exitMargin * 2,
+            pose,
+            pivotX,
+            pivotY);
+
+        var centered = PerspectiveProjection.ProjectBounds(Build(width / 2, height / 2), content);
+        (double X, double Y)[] offCenters =
+        [
+            (width * 0.2, height * 0.8),
+            (width * 0.8, height * 0.2),
+            (width * 0.35, height * 0.35),
+        ];
+
+        foreach (var (pivotX, pivotY) in offCenters)
+        {
+            var bounds = PerspectiveProjection.ProjectBounds(Build(pivotX, pivotY), content);
+
+            Assert.True(
+                Math.Abs(bounds.Width - centered.Width) < width * 0.25,
+                $"Width changed from {centered.Width} to {bounds.Width} for pivot ({pivotX}, {pivotY}).");
+            Assert.True(
+                Math.Abs(bounds.Height - centered.Height) < height * 0.25,
+                $"Height changed from {centered.Height} to {bounds.Height} for pivot ({pivotX}, {pivotY}).");
+        }
+    }
+
+    [Fact]
     public void ZeroPose_IsIdentity()
     {
         var matrix = PerspectiveProjection.CreateMatrix(
