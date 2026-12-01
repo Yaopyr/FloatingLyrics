@@ -149,8 +149,10 @@ public partial class AppearancePage : UserControl
             ColorModeRow.SelectedValue = appearance.ColorMode;
             PaletteRow.SelectedValue = appearance.Palette;
             SingleColorPicker.SelectedColor = ParseColor(appearance.SingleColor, Colors.White);
+            SingleColorPicker.IsEnabled = appearance.ColorMode == ColorMode.SingleColor;
             OutlineEnabledSwitch.IsOn = appearance.OutlineEnabled;
             OutlineColorPicker.SelectedColor = ParseColor(appearance.OutlineColor, Colors.Blue);
+            OutlineColorPicker.IsEnabled = appearance.OutlineEnabled;
             OutlineThicknessRow.Value = appearance.OutlineThickness;
             GlowRow.Value = appearance.GlowStrength * 100.0;
             VariationRow.Value = appearance.FontSizeVariation * 100.0;
@@ -235,6 +237,9 @@ public partial class AppearancePage : UserControl
         {
             VariationRow.IsEnabled = mode != FontSizeVariationMode.Off;
         }
+
+        SingleColorPicker.IsEnabled = colorMode is ColorMode.SingleColor;
+        OutlineColorPicker.IsEnabled = OutlineEnabledSwitch.IsOn;
 
         _onSaved();
     }
