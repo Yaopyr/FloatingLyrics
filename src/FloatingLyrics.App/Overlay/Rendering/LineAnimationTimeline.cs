@@ -564,6 +564,11 @@ public sealed class LineAnimationTimeline
             Scale = frame.Scale * (1 + (glyph.Scale - 1) * move),
             Rotation = frame.Rotation + glyph.Rotation * move,
             Opacity = frame.Opacity * (1 - fade),
+
+            // Scatter and reverse use the old per-glyph transform group, where
+            // the displacement is translated before the scale and rotation, so
+            // the offset must shrink and rotate with the glyph.
+            TransformOffset = true,
         };
     }
 

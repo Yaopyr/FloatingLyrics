@@ -56,6 +56,8 @@ public partial class SliderRow : UserControl
         new PropertyMetadata(string.Empty, OnAccessibleNameChanged));
 
     private bool _syncing;
+    private bool _updatingText;
+    private bool _inputDirty;
 
     public SliderRow()
     {
@@ -236,7 +238,18 @@ public partial class SliderRow : UserControl
             return;
         }
 
-        ValueInput.Text = FormatValue(Value);
+        // Programmatic text refresh is not a user edit, so it must not mark
+        // the input dirty; the formatted value is also the new baseline.
+        _updatingText = true;
+        try
+        {
+            ValueInput.Text = FormatValue(Value);
+            _inputDirty = false;
+        }
+        finally
+        {
+            _updatingText = false;
+        }
     }
 
     private string FormatValue(double value)
@@ -252,6 +265,16 @@ public partial class SliderRow : UserControl
         }
     }
 
+    private void OnValueInputTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_updatingText || _syncing)
+        {
+            return;
+        }
+
+        _inputDirty = true;
+    }
+
     private void OnValueInputLostFocus(object sender, RoutedEventArgs e) => CommitInput();
 
     private void OnValueInputKeyDown(object sender, KeyEventArgs e)
@@ -263,19 +286,30 @@ public partial class SliderRow : UserControl
         }
         else if (e.Key == Key.Escape)
         {
-            ValueInput.Text = FormatValue(Value);
+            UpdateText();
             e.Handled = true;
         }
     }
 
+    /// <summary>
+    /// Commits the numeric box only when the user actually edited it. Merely
+    /// tabbing through must not round the stored value to the displayed
+    /// precision (27.4 shown as "27" stays 27.4 in the config).
+    /// </summary>
     private void CommitInput()
     {
+        if (!_inputDirty)
+        {
+            return;
+        }
+
+        _inputDirty = false;
         if (TryParse(ValueInput.Text, out var value))
         {
             SetCurrentValue(ValueProperty, value);
         }
 
-        ValueInput.Text = FormatValue(Value);
+        UpdateText();
     }
 
     private static bool TryParse(string text, out double value)

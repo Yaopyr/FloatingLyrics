@@ -72,7 +72,7 @@
                                         ValueChanged="OnSyncOffsetChanged" />
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="跟随任意播放器"
+                <controls:SettingRow Label="跟随任意播放器（实验性）"
                                      Hint="开启后会尝试匹配任何正在播放的媒体，可能误匹配非网易云音乐的内容。"
                                      Margin="0,12,0,0">
                     <controls:ToggleSwitch x:Name="FollowAnyPlayerSwitch"

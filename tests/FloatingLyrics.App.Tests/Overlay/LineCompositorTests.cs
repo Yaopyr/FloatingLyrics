@@ -134,6 +134,85 @@ public class LineCompositorTests
     }
 
     [StaFact]
+    public void ExitOffset_IsAppliedBeforeScaleAndRotation()
+    {
+        // Scatter/reverse use the old transform group { move, scale, rotate },
+        // so a corner maps to Rotate(Scale(p - centre + offset)) + centre. The
+        // 55px displacement is shrunk by 0.55 and rotated by 30 degrees instead
+        // of travelling 55px at the resting scale.
+        var frame = new GlyphFrame(
+            Scale: 0.55,
+            Rotation: 30,
+            OffsetX: 55,
+            OffsetY: 0,
+            Opacity: 1,
+            Visible: true,
+            TransformOffset: true);
+        var quad = GlyphQuad.Project(
+            Matrix3D.Identity,
+            new Rect(10, 20, 4, 2),
+            frame,
+            new Size(40, 40),
+            CreateLine(),
+            dpiScale: 1);
+
+        var radians = 30 * Math.PI / 180;
+        var cos = Math.Cos(radians);
+        var sin = Math.Sin(radians);
+        (double X, double Y)[] points = [(10, 20), (14, 20), (14, 22), (10, 22)];
+        for (var i = 0; i < points.Length; i++)
+        {
+            var px = (points[i].X - 12 + 55) * 0.55;
+            var py = (points[i].Y - 21) * 0.55;
+            AssertCorner(quad.Corners[i], 12 + px * cos - py * sin, 21 + px * sin + py * cos);
+        }
+    }
+
+    [StaFact]
+    public void FlyInOffset_StaysAfterTheScaleAndRotation()
+    {
+        // The pop fly-in translates the finished rotated glyph, so the offset
+        // is added last and is not scaled or rotated.
+        var frame = new GlyphFrame(
+            Scale: 0.5,
+            Rotation: 0,
+            OffsetX: 10,
+            OffsetY: 20,
+            Opacity: 1,
+            Visible: true);
+        var quad = GlyphQuad.Project(
+            Matrix3D.Identity,
+            new Rect(10, 20, 4, 2),
+            frame,
+            new Size(40, 40),
+            CreateLine(),
+            dpiScale: 1);
+
+        AssertCorner(quad.Corners[0], 21, 40.5);
+    }
+
+    [StaFact]
+    public void QuadBehindTheCamera_IsInvalid()
+    {
+        // M14 = -0.01 makes W = 1 - x/100, so a glyph past x = 100 lands behind
+        // the camera and must be culled rather than divided by a negative W.
+        var projection = new Matrix3D(
+            1, 0, 0, -0.01,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1);
+        var quad = GlyphQuad.Project(
+            projection,
+            new Rect(200, 0, 4, 2),
+            new GlyphFrame(Scale: 1, Rotation: 0, OffsetX: 0, OffsetY: 0, Opacity: 1, Visible: true),
+            new Size(400, 20),
+            CreateLine(),
+            dpiScale: 1);
+
+        Assert.False(quad.IsValid);
+    }
+
+    [StaFact]
     public void OverlappingGlyphs_ReceiveTheLayerOpacityOnce()
     {
         var bitmap = CreateBitmap(4, 4, white: true);

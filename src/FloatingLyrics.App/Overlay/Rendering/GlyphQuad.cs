@@ -11,9 +11,11 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// bitmap order: top-left, top-right, bottom-right, bottom-left.
 /// <see cref="Opacity"/> is the glyph-level opacity only (pop, scatter or the
 /// translation fade); the line exit fade and the style opacity are applied once
-/// over the whole buffer by the compositor.
+/// over the whole buffer by the compositor. <see cref="IsValid"/> is false when
+/// any corner lands at or behind the camera (W &lt;= 0), so the quad cannot be
+/// drawn.
 /// </summary>
-public readonly record struct GlyphQuad(Point[] Corners, double Opacity)
+public readonly record struct GlyphQuad(Point[] Corners, double Opacity, bool IsValid = true)
 {
     /// <summary>
     /// Applies the glyph transform about the glyph centre, the line transform
@@ -54,22 +56,40 @@ public readonly record struct GlyphQuad(Point[] Corners, double Opacity)
         var lineCos = Math.Cos(lineRadians);
         var lineSin = Math.Sin(lineRadians);
 
+        var valid = true;
         var corners = new Point[4];
         corners[0] = ProjectCorner(glyphBounds.Left, glyphBounds.Top);
         corners[1] = ProjectCorner(glyphBounds.Right, glyphBounds.Top);
         corners[2] = ProjectCorner(glyphBounds.Right, glyphBounds.Bottom);
         corners[3] = ProjectCorner(glyphBounds.Left, glyphBounds.Bottom);
 
-        return new GlyphQuad(corners, frame.Opacity);
+        return new GlyphQuad(corners, frame.Opacity, valid);
 
         Point ProjectCorner(double x, double y)
         {
-            // Glyph-local: scale and rotate around the glyph centre, then add
-            // the pop/shake/exit displacement, which is already in plane units.
-            var localX = (x - glyphCentreX) * frame.Scale;
-            var localY = (y - glyphCentreY) * frame.Scale;
-            var planeX = glyphCentreX + localX * glyphCos - localY * glyphSin + frame.OffsetX;
-            var planeY = glyphCentreY + localX * glyphSin + localY * glyphCos + frame.OffsetY;
+            double localX;
+            double localY;
+            double planeX;
+            double planeY;
+            if (frame.TransformOffset)
+            {
+                // Scatter/reverse: the old transform group translates the glyph
+                // first, then scales and rotates it about the centre, so the
+                // displacement shrinks and rotates with the glyph.
+                localX = (x - glyphCentreX + frame.OffsetX) * frame.Scale;
+                localY = (y - glyphCentreY + frame.OffsetY) * frame.Scale;
+                planeX = glyphCentreX + localX * glyphCos - localY * glyphSin;
+                planeY = glyphCentreY + localX * glyphSin + localY * glyphCos;
+            }
+            else
+            {
+                // Pop fly-in and ambient motion: scale and rotate around the
+                // glyph centre, then add the displacement last.
+                localX = (x - glyphCentreX) * frame.Scale;
+                localY = (y - glyphCentreY) * frame.Scale;
+                planeX = glyphCentreX + localX * glyphCos - localY * glyphSin + frame.OffsetX;
+                planeY = glyphCentreY + localX * glyphSin + localY * glyphCos + frame.OffsetY;
+            }
 
             // Line: the motion layer rotates first, then translates, then the
             // exit shrink scales the translated result before moving back to the
@@ -82,7 +102,15 @@ public readonly record struct GlyphQuad(Point[] Corners, double Opacity)
             planeY = layoutCentreY + rotatedY * line.LineScale;
 
             var projected = projection.Transform(new Point4D(planeX, planeY, 0, 1));
-            var w = Math.Abs(projected.W) < 1e-9 ? 1e-9 : projected.W;
+            if (!(projected.W > 0))
+            {
+                // Behind the camera (or exactly on the eye plane): the quad is
+                // not drawable, so flag it rather than dividing by a signed W.
+                valid = false;
+                return new Point(0, 0);
+            }
+
+            var w = projected.W < 1e-9 ? 1e-9 : projected.W;
             return new Point(projected.X / w * dpiScale, projected.Y / w * dpiScale);
         }
     }

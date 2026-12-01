@@ -188,8 +188,10 @@ public sealed class LineCompositor
     {
         var quad = GlyphQuad.Project(planeToWindow, bounds, frame, planeSize, line, dpiScale);
         var opacity = Math.Clamp(quad.Opacity, 0, 1);
-        if (!(opacity > 0))
+        if (!quad.IsValid || !(opacity > 0))
         {
+            // A corner at or behind the camera cannot be projected, so skip the
+            // glyph instead of dividing by a negative W.
             return;
         }
 

@@ -28,6 +28,7 @@
                          Style="{DynamicResource DarkTextBox}"
                          TextAlignment="Right"
                          AutomationProperties.Name="数值输入"
+                         TextChanged="OnValueInputTextChanged"
                          LostFocus="OnValueInputLostFocus"
                          KeyDown="OnValueInputKeyDown" />
                 <TextBlock x:Name="UnitText"

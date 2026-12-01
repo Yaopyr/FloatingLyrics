@@ -261,6 +261,7 @@ public class LineAnimationTimelineTests
                 glyph.Rotation - plan.Glyphs[i].RestingRotation,
                 -30,
                 30);
+            Assert.True(glyph.TransformOffset);
         }
 
         // Stagger can delay the last glyph by at most 80 ms plus the 40 ms tail.
@@ -284,7 +285,30 @@ public class LineAnimationTimelineTests
             Assert.Equal(0.7, glyph.Scale, 9);
             Assert.Equal(-8 * plan.TextureScale, glyph.OffsetY, 9);
             Assert.Equal(plan.Glyphs[i].RestingRotation, glyph.Rotation, 9);
+            Assert.True(glyph.TransformOffset);
         }
+    }
+
+    [StaFact]
+    public void ReverseExit_StaggersGlyphsFromTheLastToTheFirst()
+    {
+        // 3 glyphs over 300 ms give step = 300 / (3 * 2) = 50 ms. The last
+        // glyph starts first (delay 0), the first glyph last (delay 100 ms), so
+        // mid-exit the line is ordered and the first glyph has not started.
+        var plan = CreatePlan(3);
+        var timeline = CreateTimeline(plan);
+        for (var i = 0; i < plan.Glyphs.Count; i++)
+        {
+            timeline.Pop(i, false, Zero);
+        }
+
+        timeline.BeginExit(ExitEffect.ReversePerCharacter, 300, Zero);
+        var mid = timeline.Sample(TimeSpan.FromMilliseconds(60), 0);
+
+        Assert.Equal(1, mid.Glyphs[0].Opacity, 9);
+        Assert.True(mid.Glyphs[2].Opacity < 1);
+        Assert.True(mid.Glyphs[0].Opacity > mid.Glyphs[1].Opacity);
+        Assert.True(mid.Glyphs[1].Opacity > mid.Glyphs[2].Opacity);
     }
 
     [StaFact]

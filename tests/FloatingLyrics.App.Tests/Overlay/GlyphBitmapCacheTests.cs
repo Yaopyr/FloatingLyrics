@@ -92,6 +92,41 @@ public class GlyphBitmapCacheTests
         Assert.Equal(0, cache.EstimatedBytes);
     }
 
+    [StaFact]
+    public void Lru_EvictsTheLeastRecentlyUsedEntry()
+    {
+        // Same glyph with different colours keeps every entry the same size but
+        // gives distinct cache keys, so the byte budget maps to an entry count.
+        var red = CreateStyle() with { Color = Colors.Red };
+        var green = CreateStyle() with { Color = Colors.Green };
+        var blue = CreateStyle() with { Color = Colors.Blue };
+        var yellow = CreateStyle() with { Color = Colors.Yellow };
+
+        var probe = new GlyphBitmapCache(long.MaxValue);
+        probe.Get("A", red);
+        var entryBytes = probe.EstimatedBytes;
+        Assert.True(entryBytes > 0);
+
+        var cache = new GlyphBitmapCache(entryBytes * 3);
+        var a = cache.Get("A", red);
+        var b = cache.Get("A", green);
+        var c = cache.Get("A", blue);
+        Assert.Equal(entryBytes * 3, cache.EstimatedBytes);
+
+        // Touch A so B becomes the least recently used entry.
+        Assert.Same(a, cache.Get("A", red));
+
+        var d = cache.Get("A", yellow);
+        Assert.Equal(entryBytes * 3, cache.EstimatedBytes);
+
+        // A, C and D survived; B was evicted and is baked again.
+        Assert.Same(a, cache.Get("A", red));
+        Assert.Same(c, cache.Get("A", blue));
+        Assert.Same(d, cache.Get("A", yellow));
+        Assert.Equal(entryBytes * 3, cache.EstimatedBytes);
+        Assert.NotSame(b, cache.Get("A", green));
+    }
+
     private static GlyphStyle CreateStyle() => new(
         "Segoe UI",
         96,

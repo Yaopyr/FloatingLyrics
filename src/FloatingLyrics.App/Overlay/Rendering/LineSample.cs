@@ -5,6 +5,11 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// add the pop fly-in, the ambient shake and the exit scatter displacement;
 /// <see cref="Scale"/> multiplies the pop scale with the exit scale, and
 /// <see cref="Rotation"/> is the resting rotation plus both contributions.
+/// <see cref="TransformOffset"/> selects the displacement order: when true the
+/// offset is applied before the scale and rotation (the old scatter/reverse
+/// per-glyph transform group, so the displacement shrinks and rotates with the
+/// glyph); when false it is applied last (the pop fly-in, whose translation
+/// sits outside the rotation).
 /// </summary>
 public readonly record struct GlyphFrame(
     double Scale,
@@ -12,7 +17,8 @@ public readonly record struct GlyphFrame(
     double OffsetX,
     double OffsetY,
     double Opacity,
-    bool Visible);
+    bool Visible,
+    bool TransformOffset = false);
 
 /// <summary>
 /// One frame of a lyric line produced by <see cref="LineAnimationTimeline"/>.

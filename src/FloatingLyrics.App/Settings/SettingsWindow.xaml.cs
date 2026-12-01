@@ -311,7 +311,7 @@ public sealed partial class SettingsWindow : Window, IDisposable
         var index = NavList.SelectedIndex;
         var section = index switch
         {
-            0 => "歌词同步",
+            0 => "播放",
             1 => "外观",
             2 => "动效",
             3 => "布局",

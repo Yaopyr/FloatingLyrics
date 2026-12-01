@@ -18,7 +18,7 @@
                                           HorizontalAlignment="Stretch"
                                           Cursor="Hand"
                                           FocusVisualStyle="{x:Null}"
-                                          AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                                          AutomationProperties.Name="{Binding (AutomationProperties.Name), RelativeSource={RelativeSource AncestorType={x:Type controls:Expander}}}"
                                           IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">

@@ -23,6 +23,7 @@ public partial class LayoutPage : UserControl
     private readonly List<ToggleSwitch> _monitorSwitches = [];
     private bool _loading = true;
     private bool _applying;
+    private LayoutSnapshot _snapshot;
 
     public LayoutPage(ConfigService config, MonitorService monitors, Action onSaved)
     {
@@ -52,6 +53,14 @@ public partial class LayoutPage : UserControl
     private void OnConfigChanged(AppConfig config)
     {
         if (_loading || _applying)
+        {
+            return;
+        }
+
+        // Other pages raise the same event for their own sliders. Rebuilding
+        // here would recreate the monitor toggles and steal focus, so only
+        // react when a setting this page owns actually changed.
+        if (CaptureSnapshot().Equals(_snapshot))
         {
             return;
         }
@@ -91,11 +100,25 @@ public partial class LayoutPage : UserControl
             AvoidOverlapSwitch.IsOn = layout.AvoidOverlap;
             ShowTaskbarWidgetSwitch.IsOn = _config.Current.System.ShowTaskbarWidget;
             RebuildMonitors();
+            _snapshot = CaptureSnapshot();
         }
         finally
         {
             _loading = false;
         }
+    }
+
+    private LayoutSnapshot CaptureSnapshot()
+    {
+        var layout = _config.Current.Layout;
+        return new LayoutSnapshot(
+            layout.MaxVisibleLines,
+            layout.Margin,
+            layout.Gap,
+            layout.MaxWidthRatio,
+            layout.AvoidOverlap,
+            string.Join('\u001F', layout.Monitors),
+            _config.Current.System.ShowTaskbarWidget);
     }
 
     private void RebuildMonitors()
@@ -187,6 +210,8 @@ public partial class LayoutPage : UserControl
             _applying = false;
         }
 
+        // This page's own write must not look like an external layout change.
+        _snapshot = CaptureSnapshot();
         _onSaved();
     }
 
@@ -219,4 +244,14 @@ public partial class LayoutPage : UserControl
 
         ApplyFromControls();
     }
+
+    /// <summary>Value snapshot of the fields this page owns, for change scoping.</summary>
+    private readonly record struct LayoutSnapshot(
+        int MaxVisibleLines,
+        double Margin,
+        double Gap,
+        double MaxWidthRatio,
+        bool AvoidOverlap,
+        string Monitors,
+        bool TaskbarWidget);
 }
