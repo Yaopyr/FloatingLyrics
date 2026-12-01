@@ -4,7 +4,7 @@
 
 **Goal:** 增加可选的逐字/整句随机字号、修正歌词播放同步，并让 3D 透视每句使用随机旋转中心。
 
-**Architecture:** 配置层新增 `FontSizeVariationMode`；`LineStyle` 携带逐字随机种子，`LineLayoutBuilder` 按渲染单元烘焙不同字号并居中；`SmtcPlaybackWatcher` 用 `LastUpdatedTime` 投影位置，歌词引擎改用采样时刻锚定；`PerspectiveProjection` 接受随机 pivot，布局层扩大纹理/内容边界防止裁切。
+**Architecture:** 配置层新增 `FontSizeVariationMode`；`LineStyle` 携带逐字随机种子，`LineLayoutBuilder` 按渲染单元烘焙不同字号并在逐字模式居中；`SmtcPlaybackWatcher` 用 `LastUpdatedTime` 投影位置，歌词引擎改用采样时刻锚定；`PerspectiveProjection` 接受随机 pivot，窗口尺寸继续由投影包围盒计算。
 
 **Tech Stack:** .NET 10 / WPF / Win32 / xUnit
 
@@ -16,7 +16,7 @@
 - 不新增依赖、不做音频采集/节拍分析。
 - 动效、3D、退场、尘埃、翻译、描边光晕除本计划的字号与 pivot 变化外不得改变。
 - 逐字作用于现有渲染单元：中文单字、英文单词；不拆英文字母。
-- 字号随机范围 0–0.3；逐字字号量化到 0.05 步长；DIP 字号先夹取 8–200 再乘 3D 纹理倍率。
+- 字号随机范围 0–0.3；最终 DIP 字号量化到 0.05 步长；DIP 字号先夹取 8–200 再乘 3D 纹理倍率。
 - 同步偏移保留现有符号：正数 = 歌词提前，负数 = 延后；新配置默认 0，已有配置不迁移。
 - 随机 pivot 仅 3D 开启时生效，每句固定，归一化范围 0.2–0.8。
 - 现有 275 项测试必须继续通过；新增测试覆盖纯逻辑。
@@ -61,9 +61,12 @@
 ```
 `PlaybackClockTests` 新增：
 ```csharp
-[Fact] Clock_CorrectsSmallDriftAfterTightenedThreshold()
-    // Update(10s, Start); Update(10.7s, Start+1s) -> GetPosition(Start+1s)=10.7s
-    // Update 返回 false（不是 seek）
+[Fact] Clock_CorrectsSmallForwardDriftAfterTightenedThreshold()
+    // Update(10s, Start); Update(11.3s, Start+1s) -> GetPosition(Start+1s)=11.3s, Update=false
+[Fact] Clock_IgnoresSmallBackwardDrift()
+    // Update(10s, Start); Update(10.7s, Start+1s) -> GetPosition(Start+1s)=11s (no re-anchor)
+[Fact] Clock_CorrectsBackwardDriftAboveTheBackwardThreshold()
+    // Update(10s, Start); Update(10.3s, Start+1s) -> GetPosition(Start+1s)=10.3s, Update=false
 ```
 更新 `AppConfigTests`：`Assert.Equal(0, c.Lyrics.SyncOffsetSeconds)`。
 更新 `SettingsResetScopesTests:34`：重置后偏移为 `0`。
@@ -77,7 +80,7 @@ Expected: FAIL（类型不存在 / 默认值仍为 0.5）。
 
 `PlaybackPosition.Project`：非播放、`lastUpdatedTime == default`、`sampledAt <= lastUpdatedTime` 或年龄 >3s 时返回 `reportedPosition`；否则返回 `reportedPosition + (sampledAt - lastUpdatedTime)`。
 
-`PlaybackClock.DriftCorrectionThreshold` 改为 `TimeSpan.FromMilliseconds(250)`（`SeekThreshold` 保持 1.5s）。
+`PlaybackClock` 改为非对称修正：前向偏差 >250ms 时重锚，后向偏差 >600ms 时重锚；`SeekThreshold` 保持 1.5s。
 
 `SmtcPlaybackWatcher.CaptureAsync`：
 - 读取 timeline/playback 后记录 `var sampledAt = DateTimeOffset.Now;`。
@@ -127,7 +130,7 @@ git commit -m "fix(playback): anchor lyrics at the SMTC sample time"
 - 非法枚举值 `Normalize()` 后回退 `WholeLine`。
 
 `GlyphSizeRandomTests`：
-- `Factor(1234, 0, 0.3)` 在 `[0.7, 1.3]` 内，且是 0.05 的整数倍。
+- `Factor(1234, 0, 0.3)` 在 `[0.7, 1.3]` 内；相同输入返回相同值；`variation=0` 返回 1。
 - 相同 `(seed,index,variation)` 返回相同值。
 - `Factor(..., 0)` 返回 1。
 - 同一 seed 的不同 index 至少有两个不同值。
@@ -146,7 +149,7 @@ Expected: FAIL（类型/属性不存在）。
 
 `AppConfig.cs` 增加枚举与字段；`Clone` 复制；`Normalize` 用 `Enum.IsDefined` 回退 `WholeLine`。
 
-`GlyphSizeRandom.Factor`：`variation <= 0` 返回 1；用 splitmix 哈希从 `(seed,index)` 得到 `u ∈ [-1,1]`，`factor = Clamp(Round((1 + u*variation)/0.05)*0.05, 1-variation, 1+variation)`。
+`GlyphSizeRandom.Factor`：`variation <= 0` 返回 1；用 splitmix 哈希从 `(seed,index)` 得到 `u ∈ [-1,1]`，`factor = Clamp(1 + u*variation, 1-variation, 1+variation)`；不在这里量化，最终 DIP 字号由 `QuantizeFontSize` 量化。
 
 `LineStyleFactory`：
 - `PerCharacter`：不应用整句字号因子，`GlyphSizeVariation = Clamp(FontSizeVariation,0,0.3)`；`GlyphSizeSeed` 由 `Prepare` 设置，工厂保持 0。
@@ -177,7 +180,7 @@ git commit -m "feat(appearance): add whole-line and per-unit size variation mode
 
 **Interfaces:**
 - Consumes：`LineStyle.GlyphSizeVariation`、`LineStyle.GlyphSizeSeed`、`GlyphSizeRandom.Factor`。
-- Produces：`GlyphSizeRandom.QuantizeFontSize(double fontSize) -> double`（夹取 8–200 后量化到 0.05）；`LineLayoutPlan` 中每个字形的 bitmap 按自己的字号烘焙，`GlyphPlacement.Top` 垂直居中；同一句重建后逐字大小模式稳定。
+- Produces：`GlyphSizeRandom.QuantizeFontSize(double fontSize) -> double`（夹取 8–200 后量化到 0.05）；`LineLayoutPlan` 中每个字形的 bitmap 按自己的字号烘焙，逐字模式下 `GlyphPlacement.Top` 垂直居中；同一句重建后逐字大小模式稳定。
 
 - [ ] **Step 1: 写失败测试**
 
@@ -207,7 +210,7 @@ style = style with { GlyphSizeSeed = HashCode.Combine(lineIndex, line.Start.Tick
 - `factor = variation > 0 ? GlyphSizeRandom.Factor(style.GlyphSizeSeed, i, variation) : 1`。
 - `dipFont = GlyphSizeRandom.QuantizeFontSize(style.FontSize * factor)`；`glyphStyle` 使用 `dipFont * textureScale`。
 - 保留现有 `spaceWidth/advance/bitmap` 计算与 `baseHeights[i] = bitmap.Height`。
-- 循环后 `glyphHeight = max(padding*2, max(baseHeights))`；填充 `GlyphPlacement` 时 `top = planeMarginY + jitterY[i] + (glyphHeight - baseHeights[i]) / 2`。
+- 循环后 `glyphHeight = max(padding*2, max(baseHeights))`；仅在 `variation > 0` 时填充 `top = planeMarginY + jitterY[i] + (glyphHeight - baseHeights[i]) / 2`，否则保持 `planeMarginY + jitterY[i]`（整句/关闭模式与 1.4.2 顶对齐一致）。
 - 译文仍使用基础字号。
 
 - [ ] **Step 4: 运行测试**
@@ -293,7 +296,8 @@ git commit -m "feat(settings): choose whole-line or per-unit size variation"
 - `ResolvePivot_IsStableAndInsideTheCentralBand`：同一 seed/尺寸返回同一 pivot；x/y 在 20%–80% 内；不同 seed 至少一个坐标不同。
 
 `LineLayoutTests`（`[StaFact]`）：
-- `RandomPivot_KeepsProjectedContentInside`：3D + 最大偏航/俯仰/滚转 + 多个固定 seed 构建，`AssertContentCornersInside(plan)` 全部通过。
+- `RandomPivot_KeepsProjectedContentInside`：3D + 最大偏航/俯仰/滚转 + 多个固定 seed 构建；把每个实际字形位图的四角经 `PlaneToWindow` 投影，断言 `W>0` 且落在 `[0, ContentSize]` 内（不依赖 `AssertContentCornersInside`）。
+- `RandomPivot_ReachesTheProjectionMatrix`：同一行、同一 pose/抖动（两次 `new Random(1234)`），仅 `GlyphSizeSeed` 不同，比较四个布局角的投影，至少一个不同。
 
 - [ ] **Step 2: 运行并确认失败**
 
@@ -306,10 +310,9 @@ Expected: FAIL（签名不存在/编译失败）。
 
 `LineLayoutBuilder`：
 - 3D 时 `var (pivotX, pivotY) = PerspectiveProjection.ResolvePivot(style.GlyphSizeSeed, layoutWidth, layoutHeight)`；否则为中心。
-- `ResolvePivot` 用 seed 派生局部 `Random`，返回 `layoutWidth * (0.2 + r*0.6), layoutHeight * (0.2 + r*0.6)`；同一 seed 稳定。
-- `pivotMarginX = Math.Max(pivotX, layoutWidth - pivotX) * (Abs(Sin(yaw)) + Abs(Sin(roll)))`，`pivotMarginY = Math.Max(pivotY, layoutHeight - pivotY) * (Abs(Sin(pitch)) + Abs(Sin(roll)))`（角度转弧度）。
-- 把 `pivotMarginX/Y` 加到 `planeMarginX/Y`；3D 的 `contentBounds` 也按 `motionMargin + pivotMargin` 扩大。
-- `CreateMatrix` 传入随机 pivot；`ProjectBounds` 继续用扩大后的 `contentBounds`。
+- `ResolvePivot` 复用 `GlyphSizeRandom.Unit(seed, 0/1)` 的确定性哈希，返回 `layoutWidth * (0.2 + u*0.6), layoutHeight * (0.2 + u*0.6)`；同一 seed 稳定且不分配 `Random`。
+- **不要**为随机 pivot 增加 `pivotMargin` 或扩大 `planeMargin`/`contentBounds`：`contentBounds` 已包含所有字形，其投影包围盒覆盖旋转后的内部点；额外余量只会放大 `ContentSize`、缩小宽行字号并稀释透视。
+- `CreateMatrix` 传入随机 pivot；`ProjectBounds` 继续使用原 `contentBounds`。
 - `FloatingLyrics.App.csproj` 增加：
 ```xml
 <ItemGroup>

@@ -39,7 +39,7 @@
 ### 3.2 播放同步
 
 - **A. 只修正采样时刻（最小）**：歌词引擎改用 `sample.SampledAt` 锚定，消除最多 500ms 的处理延迟。
-- **B. A + SMTC 时间线投影 + 收紧漂移阈值（采用）**：再使用 `TimelineProperties.LastUpdatedTime` 把播放器上报的位置补到采样时刻，并把漂移修正阈值从 800ms 收紧到 250ms。能同时覆盖“播放器上报滞后”和“应用时钟漂移”。
+- **B. A + SMTC 时间线投影 + 非对称漂移修正（采用）**：再使用 `TimelineProperties.LastUpdatedTime` 把播放器上报的位置补到采样时刻，并把漂移修正从 800ms 改为非对称：向前 250ms、向后 600ms。前向快速追上慢时钟，后向留出 500ms 轮询/取整噪声的容差，避免每 500ms 回拨造成锯齿。
 - C. 音频/节拍对齐：已按用户要求搁置。
 
 采用 B。
@@ -92,7 +92,7 @@ public int GlyphSizeSeed { get; init; }
 
 - 对第 `i` 个渲染单元（中文单字、英文单词），用 `GlyphSizeSeed` 与 `i` 生成确定性随机 `u ∈ [-1,1]`（简单 splitmix 哈希，不分配 `Random`）；`factor = 1 + u * GlyphSizeVariation`。
 - 先夹 DIP 字号：`dipFont = Clamp(style.FontSize * factor, 8, 200)`；再把最终 DIP 字号量化到 0.05 步长（glyph cache 键以最终字号为准）。烘焙字号 = `dipFont * textureScale`。夹取发生在乘纹理倍率之前，与 `LineStyleFactory` 的整句模式一致，避免 3D 下把 160 号字压到 100。
-- 行高取所有字形 bitmap 高度的最大值；每个字形在行高内**垂直居中**（`top = planeMarginY + jitterY[i] + (maxHeight - height[i]) / 2`），避免大小字统一顶对齐。
+- 行高取所有字形 bitmap 高度的最大值；仅在逐字随机模式（variation > 0）下，每个字形在行高内**垂直居中**（`top = planeMarginY + jitterY[i] + (maxHeight - height[i]) / 2`）；整句/关闭模式保持原来的顶对齐，避免改变 1.4.2 的垂直位置。
 - 译文仍使用基础字号，不参与逐字随机。
 - 随机字号模式在整句生命周期内固定；`Prepare` 的二次缩放只改 `style.FontSize`，保留 `GlyphSizeSeed`，因此重建后逐字大小模式不变。
 - 长句适配继续使用 `LineFit`；`ContentSize` 由逐字排版结果决定。
@@ -121,7 +121,7 @@ public int GlyphSizeSeed { get; init; }
    - 时间差在 `(0, 3s]` 内时返回 `reported + (sampledAt - lastUpdated)`；
    - 超过 3s 视为陈旧数据，返回 `reported`。
 3. `SmtcPlaybackWatcher.CaptureAsync` 在读取 timeline 后，用 `PlaybackPosition.Project(timeline.Position, playing, timeline.LastUpdatedTime, sampledAt)` 修正位置，并让 `PlaybackSample.Position` 使用该值、`SampledAt` 使用同一个采样时刻。
-4. `PlaybackClock.DriftCorrectionThreshold` 从 800ms 收紧到 250ms；`SeekThreshold` 保持 1.5s。
+4. `PlaybackClock` 改为非对称修正：前向偏差 >250ms 时重锚，后向偏差 >600ms 时重锚；`SeekThreshold` 保持 1.5s。这样不会对 500ms 采样/取整噪声每拍回拨，同时仍能追赶慢时钟。
 5. 新配置 `SyncOffsetSeconds` 默认 0；设置页保留现有符号语义（**正数 = 歌词提前、负数 = 延后**），提示改为“默认自动同步；如仍提前/滞后，正数提前、负数延后”。已有配置里的 0.5 会保留，因此修复后这 0.5 会让歌词提前约 0.5s；想完全自动可把偏移调到 0。
 
 这样歌词与任务栏进度共用同一套“采样时刻 + 时间线投影”的时钟；暂停、恢复、拖动进度继续走现有 seek 判定。
@@ -142,7 +142,7 @@ public int GlyphSizeSeed { get; init; }
 
 边界：
 
-- 随机 pivot 会让投影后的内容相对中心偏移；需要扩大 plane 的 motion/exit 边距或按 pose 计算 `pivotShift`，保证旋转后的内容仍在纹理和窗口内。
+- 随机 pivot 让投影后的内容相对中心偏移，但**不需要额外扩大 plane/content 边距**：`contentBounds` 矩形已经包含所有字形，投影其四角得到的包围盒覆盖旋转后的全部内部点；窗口尺寸继续由该投影包围盒计算。额外加 pivot margin 只会放大 `ContentSize`、经 `FitScale` 缩小宽行字号并稀释透视。
 - 新增测试：随机 pivot 下所有投影角点仍在 `ContentSize` 内；中心 pivot 与旧行为一致；相同 seed 产生相同 pivot。
 
 ### 4.6 版本
@@ -165,8 +165,8 @@ public int GlyphSizeSeed { get; init; }
 |---|---|
 | 逐字字号增加 glyph cache 条目 | 字号量化到 0.05 步长；保留 8MB 预算与淘汰 |
 | 逐字随机让长句排版不稳定 | 使用固定 seed；`Prepare` 缩放保留 seed；测试逐字模式下的 fit |
-| 随机 pivot 把内容推出窗口 | 计算/扩大 plane margin；投影角点测试 + 手工检查 |
-| 收紧漂移阈值导致回跳 | 修正量只来自真实采样；250ms 阈值 + 逐曲手工验证 |
+| 随机 pivot 把内容推出窗口 | 投影包围盒 + 实际字形角点测试；不额外加 pivot margin |
+| 漂移修正导致回跳 | 前向 250ms / 后向 600ms 非对称修正；逐曲手工验证 |
 | 旧 0.5s 偏移用户仍觉得不同步 | 保留手动偏移；设置页说明正数提前；想自动可调到 0 |
 | 任务栏进度与歌词时钟不一致 | 两者共用 `SampledAt` 锚定；watcher 统一投影 |
 
@@ -174,7 +174,7 @@ public int GlyphSizeSeed { get; init; }
 
 1. 播放同步修复（`PlaybackPosition`、watcher、LyricEngine、PlaybackClock 阈值、默认偏移）。
 2. 配置枚举与 `LineStyle`/`LineStyleFactory` 逐字字号数据。
-3. `LineLayoutBuilder` 逐字排版、量化与居中。
+3. `LineLayoutBuilder` 逐字排版、最终字号量化与逐字居中。
 4. 设置页模式选择与滑杆禁用。
 5. `PerspectiveProjection` 随机 pivot 与边界处理。
 6. 测试、10 分钟验收、1.5.0 发布。
