@@ -22,9 +22,11 @@ public static class LineLayoutBuilder
     // Vertical gap between wrapped rows, in DIP.
     private const double WrapGap = 4;
 
-    // Maximum horizontal shift of a wrapped row, in DIP. Rows keep a coherent
-    // offset instead of aligning their left edges exactly.
-    private const double RowShift = 8;
+    // Wrapped rows are deliberately staggered. The maximum shift is 16 DIP;
+    // the two rows always land on opposite sides with at least 8 DIP each, so
+    // they can never line up.
+    private const double RowShift = 16;
+    private const double MinRowShift = 8;
 
     // The window keeps this transparent border around the projected content so
     // the anti-aliased edge of the perspective plane is never clipped.
@@ -163,6 +165,7 @@ public static class LineLayoutBuilder
         var rowCursors = new double[unitCount];
         var rowOffsets = new double[rows.Count];
         var rowShiftPixels = rows.Count > 1 ? RowShift * textureScale : 0;
+        var rowDirection = GlyphSizeRandom.Unit(style.GlyphSizeSeed, 5000) < 0.5 ? -1 : 1;
         var maxRowWidth = 0.0;
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
@@ -175,10 +178,14 @@ public static class LineLayoutBuilder
                 cursor += advanceWidths[i];
             }
 
-            // Each wrapped row gets a stable, coherent left/right nudge so the
-            // rows do not look like a rigid left-aligned block.
-            rowOffsets[rowIndex] = (GlyphSizeRandom.Unit(style.GlyphSizeSeed, 4096 + rowIndex) * 2 - 1)
-                * rowShiftPixels;
+            // The rows alternate sides and each keeps a minimum magnitude, so
+            // two wrapped rows are guaranteed to be visibly staggered instead
+            // of accidentally landing at the same x.
+            var magnitude = MinRowShift
+                + GlyphSizeRandom.Unit(style.GlyphSizeSeed, 4096 + rowIndex) * (RowShift - MinRowShift);
+            rowOffsets[rowIndex] = rows.Count > 1
+                ? (rowIndex % 2 == 0 ? -rowDirection : rowDirection) * magnitude * textureScale
+                : 0;
             maxRowWidth = Math.Max(maxRowWidth, cursor);
         }
 

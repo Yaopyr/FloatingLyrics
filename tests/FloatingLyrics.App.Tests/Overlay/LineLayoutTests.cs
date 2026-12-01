@@ -344,15 +344,20 @@ public class LineLayoutTests
         Assert.True(plan.Glyphs.Select(glyph => glyph.Top).Distinct().Count() <= 2);
     }
 
-    [Fact]
-    public void WrappedRows_AreShiftedHorizontally()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void WrappedRows_AreShiftedHorizontally(int seed)
     {
         var line = CreateLine(new string('歌', 20));
         var animation = CreateAnimation(perspective3D: false);
+        var style = CreateStyle() with { GlyphSizeSeed = seed };
 
         var plan = BuildLinePlan(
             line,
-            CreateStyle(),
+            style,
             animation,
             maxContentWidthDip: 200,
             maxRows: 2);
@@ -365,7 +370,9 @@ public class LineLayoutTests
 
         var firstRowLeft = rows[0].Min(glyph => glyph.Left);
         var secondRowLeft = rows[1].Min(glyph => glyph.Left);
-        Assert.True(Math.Abs(firstRowLeft - secondRowLeft) > 0.1);
+
+        // Opposite sides with at least 8 DIP each, so the rows never align.
+        Assert.True(Math.Abs(firstRowLeft - secondRowLeft) >= 2 * 8 - 1e-6);
     }
 
     private static void AssertContentCornersInside(LineLayoutPlan plan)
