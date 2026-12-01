@@ -170,7 +170,7 @@
             <Popup x:Name="PickerPopup"
                    StaysOpen="False"
                    AllowsTransparency="True"
-                   Placement="Bottom"
+                   Placement="Custom"
                    PlacementTarget="{Binding ElementName=PreviewButton}"
                    PopupAnimation="Fade"
                    Opened="OnPickerPopupOpened"

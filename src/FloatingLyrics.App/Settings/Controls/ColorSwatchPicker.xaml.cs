@@ -1,12 +1,15 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Button = System.Windows.Controls.Button;
 using Color = System.Windows.Media.Color;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using Point = System.Windows.Point;
+using Size = System.Windows.Size;
 using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Controls;
@@ -75,6 +78,7 @@ public partial class ColorSwatchPicker : UserControl
             Interval = TimeSpan.FromMilliseconds(CommitDelayMilliseconds),
         };
         _commitTimer.Tick += OnCommitTimerTick;
+        PickerPopup.CustomPopupPlacementCallback = PlacePopup;
         IsEnabledChanged += OnIsEnabledChanged;
         BuildSwatches();
         SyncUi();
@@ -208,6 +212,24 @@ public partial class ColorSwatchPicker : UserControl
         PopupHex.Text = ColorHex.ToHex(SelectedColor);
         PickerPopup.IsOpen = true;
     }
+
+    /// <summary>
+    /// Tries below the colour button first, then above it. WPF picks the
+    /// placement with the most visible area, so the picker stays on screen
+    /// when the colour row is near the bottom edge.
+    /// </summary>
+    private static CustomPopupPlacement[] PlacePopup(
+        Size popupSize,
+        Size targetSize,
+        Point offset) =>
+    [
+        new CustomPopupPlacement(
+            new Point(0, targetSize.Height + 6),
+            PopupPrimaryAxis.Horizontal),
+        new CustomPopupPlacement(
+            new Point(0, -popupSize.Height - 6),
+            PopupPrimaryAxis.Horizontal),
+    ];
 
     private void OnPickerPopupOpened(object? sender, EventArgs e)
     {
