@@ -46,7 +46,7 @@ public class AppConfigTests
         Assert.True(c.Layout.AvoidOverlap);
         Assert.Empty(c.Layout.Monitors);
 
-        Assert.Equal(0.5, c.Lyrics.SyncOffsetSeconds);
+        Assert.Equal(0, c.Lyrics.SyncOffsetSeconds);
         Assert.Equal(LyricSplitMode.Character, c.Lyrics.SplitMode);
 
         Assert.False(c.System.FollowAnyPlayer);

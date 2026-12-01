@@ -31,7 +31,7 @@ public class SettingsResetScopesTests
 
         SettingsResetScopes.ResetPlayback(config);
 
-        Assert.Equal(0.5, config.Lyrics.SyncOffsetSeconds);
+        Assert.Equal(0, config.Lyrics.SyncOffsetSeconds);
         Assert.False(config.System.FollowAnyPlayer);
         Assert.Equal(LyricSplitMode.Word, config.Lyrics.SplitMode);
         Assert.True(config.Lyrics.ShowTranslation);

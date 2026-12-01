@@ -2,7 +2,7 @@ namespace FloatingLyrics.Core.Playback;
 
 public sealed class PlaybackClock
 {
-    private static readonly TimeSpan DriftCorrectionThreshold = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan DriftCorrectionThreshold = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan SeekThreshold = TimeSpan.FromSeconds(1.5);
 
     private TimeSpan _duration;

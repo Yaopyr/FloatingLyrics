@@ -62,7 +62,7 @@
         <controls:SettingCard Header="同步偏移">
             <StackPanel>
                 <controls:SettingRow Label="同步偏移"
-                                     Hint="偏移为正值时歌词提前显示，负值时延后显示。">
+                                     Hint="默认自动同步；偏移为正值时歌词提前，负值时延后。">
                     <controls:SliderRow x:Name="SyncOffsetRow"
                                         Minimum="-5"
                                         Maximum="5"

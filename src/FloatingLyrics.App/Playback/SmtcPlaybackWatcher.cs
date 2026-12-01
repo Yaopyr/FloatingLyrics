@@ -1,5 +1,6 @@
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.Core.Netease;
+using FloatingLyrics.Core.Playback;
 using Windows.Foundation;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
@@ -188,6 +189,13 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
         var timeline = session.GetTimelineProperties();
         var playback = session.GetPlaybackInfo();
 
+        // The taskbar progress already anchors on this timestamp; the lyrics clock
+        // must use the same instant so both clocks agree.
+        var sampledAt = DateTimeOffset.Now;
+        var playing = playback.PlaybackStatus
+            == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        var position = ResolvePosition(timeline, playing, sampledAt);
+
         var title = media.Title ?? string.Empty;
         var artist = media.Artist ?? string.Empty;
         var duration = Clamp(timeline.EndTime);
@@ -208,9 +216,9 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
             title,
             artist,
             duration,
-            Clamp(timeline.Position),
-            playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
-            DateTimeOffset.Now,
+            position,
+            playing,
+            sampledAt,
             sourceId,
             new PlaybackCapabilities(
                 controls?.IsPreviousEnabled == true,
@@ -403,6 +411,36 @@ public sealed class SmtcPlaybackWatcher(bool followAnyPlayer = false) : IPlaybac
             // A faulty subscriber must not stop the polling loop.
             AppLog.Error("Playback sample handler failed.", ex);
         }
+    }
+
+    /// <summary>
+    /// Projects the reported position forward to <paramref name="sampledAt"/>, since
+    /// <c>timeline.Position</c> is only valid as of <c>timeline.LastUpdatedTime</c>.
+    /// </summary>
+    private static TimeSpan ResolvePosition(
+        GlobalSystemMediaTransportControlsSessionTimelineProperties timeline,
+        bool isPlaying,
+        DateTimeOffset sampledAt)
+    {
+        var reported = Clamp(timeline.Position);
+
+        // NetEase often exposes an empty timeline; PlaybackClock free-runs from its
+        // own anchor rather than trusting a meaningless 0/0 sample.
+        if (timeline.Position == TimeSpan.Zero && timeline.EndTime == TimeSpan.Zero)
+        {
+            return reported;
+        }
+
+        var lastUpdated = timeline.LastUpdatedTime;
+        if (lastUpdated == default)
+        {
+            return reported;
+        }
+
+        // WinRT projects the timeline timestamp as a UTC DateTimeOffset; normalize
+        // anyway so the sample age is timezone independent.
+        var updatedAt = lastUpdated.ToUniversalTime();
+        return PlaybackPosition.Project(reported, isPlaying, updatedAt, sampledAt);
     }
 
     private static TimeSpan Clamp(TimeSpan value) => value < TimeSpan.Zero ? TimeSpan.Zero : value;

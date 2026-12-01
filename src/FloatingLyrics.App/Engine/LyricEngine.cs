@@ -283,7 +283,7 @@ public sealed class LyricEngine : IDisposable
         // synchronously, and its seek must not fall back to position zero.
         _clock.Update(
             new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt),
-            DateTimeOffset.Now);
+            sample.SampledAt);
 
         _overlay.ClearAll();
         BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey!);
@@ -420,7 +420,7 @@ public sealed class LyricEngine : IDisposable
     {
         var now = DateTimeOffset.Now;
         var snapshot = new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt);
-        var clockSeek = _clock.Update(snapshot, now);
+        var clockSeek = _clock.Update(snapshot, sample.SampledAt);
 
         // Paused frames (user pause or a paused player) must not advance, pop or
         // reset anything; sparse SMTC sampling can also report a false seek there.

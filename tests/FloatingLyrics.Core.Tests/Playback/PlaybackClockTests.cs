@@ -72,6 +72,17 @@ public class PlaybackClockTests
     }
 
     [Fact]
+    public void Clock_CorrectsSmallDriftAfterTightenedThreshold()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.FromMinutes(4));
+        clock.Update(Snapshot(10, 240, true, Start), Start);
+
+        Assert.False(clock.Update(Snapshot(10.7, 240, true, Start.AddSeconds(1)), Start.AddSeconds(1)));
+        Assert.Equal(TimeSpan.FromSeconds(10.7), clock.GetPosition(Start.AddSeconds(1)));
+    }
+
+    [Fact]
     public void Clock_MissingDuration_StillAdvances()
     {
         var clock = new PlaybackClock();

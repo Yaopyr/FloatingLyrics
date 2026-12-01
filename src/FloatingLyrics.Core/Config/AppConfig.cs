@@ -148,7 +148,7 @@ public sealed class LyricConfig
 {
     public bool ShowTranslation { get; set; }
 
-    public double SyncOffsetSeconds { get; set; } = 0.5;
+    public double SyncOffsetSeconds { get; set; }
 
     public LyricSplitMode SplitMode { get; set; } = LyricSplitMode.Character;
 }
