@@ -153,25 +153,25 @@ public static class LineLayoutBuilder
             ? Math.Max(1, (maxContentWidthDip - Safety * 2) * textureScale)
             : double.PositiveInfinity;
         var maxRowAdvance = Math.Max(1, maxLayoutWidth - padding * 2);
+        var rows = LineWrap.Balance(advanceWidths, maxRowAdvance);
         var rowIndexes = new int[unitCount];
         var rowCursors = new double[unitCount];
-        var rowCount = 0;
-        var rowCursor = 0.0;
         var maxRowWidth = 0.0;
-        for (var i = 0; i < unitCount; i++)
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            if (rowCursor > 0 && rowCursor + advanceWidths[i] > maxRowAdvance)
+            var row = rows[rowIndex];
+            var cursor = 0.0;
+            for (var i = row.Start; i < row.End; i++)
             {
-                rowCount++;
-                rowCursor = 0;
+                rowIndexes[i] = rowIndex;
+                rowCursors[i] = cursor;
+                cursor += advanceWidths[i];
             }
 
-            rowIndexes[i] = rowCount;
-            rowCursors[i] = rowCursor;
-            rowCursor += advanceWidths[i];
-            maxRowWidth = Math.Max(maxRowWidth, rowCursor);
+            maxRowWidth = Math.Max(maxRowWidth, cursor);
         }
 
+        var rowCount = Math.Max(0, rows.Count - 1);
         var rowStride = glyphHeight + WrapGap * textureScale;
         var textHeight = rowCount * rowStride + glyphHeight;
         var translationTop = textHeight + TranslationGap * textureScale;
