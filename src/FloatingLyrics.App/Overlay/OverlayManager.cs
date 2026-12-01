@@ -22,7 +22,7 @@ namespace FloatingLyrics.App.Overlay;
 /// is active a separate one-second timer re-asserts every live surface's topmost
 /// position without activating or revealing anything.
 /// </summary>
-public sealed class OverlayManager : IDisposable
+public sealed partial class OverlayManager : IDisposable
 {
     private const double WindowPadding = 120;
     private const double MinFontScale = 0.5;
@@ -681,12 +681,28 @@ public sealed class OverlayManager : IDisposable
 
         var maxWidth = monitor.WorkArea.Width * config.Layout.MaxWidthRatio;
         var surfaceWidth = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
-        if (maxWidth > 0 && surfaceWidth > maxWidth)
+        var originalFontSize = style.FontSize;
+        var ratio = LineFit.FitScale(surfaceWidth, maxWidth, MinFontScale);
+        if (ratio < 1.0)
         {
-            var ratio = Math.Clamp(maxWidth / surfaceWidth, MinFontScale, 1.0);
-            if (ratio < 1.0)
+            style = style with { FontSize = originalFontSize * ratio };
+            plan = LineLayoutBuilder.Build(
+                line,
+                style,
+                _cache,
+                animation,
+                translation,
+                _measurer,
+                _random,
+                SystemParameters.ClientAreaAnimation);
+
+            // Glyph spacing does not scale perfectly linearly, so a very long
+            // line can still overflow after the proportional rebuild. Fall back
+            // once to the minimum scale and stop; there is no layout loop.
+            var rebuiltWidth = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
+            if (rebuiltWidth > maxWidth)
             {
-                style = style with { FontSize = style.FontSize * ratio };
+                style = style with { FontSize = originalFontSize * MinFontScale };
                 plan = LineLayoutBuilder.Build(
                     line,
                     style,
@@ -1048,189 +1064,6 @@ public sealed class OverlayManager : IDisposable
         }
     }
 
-    /// <summary>
-    /// Starts one line exit. Every configured effect maps to its pure timeline
-    /// animation; dust snapshots the last composited frame and hands it to a
-    /// dedicated particle surface. The fading entry reserves the line's anchor
-    /// until both the line (or dust) surface is gone.
-    /// </summary>
-    private void BeginFade(VisibleLine line, bool animate)
-    {
-        var fadeMs = _config.Current.Animation.FadeOutMs;
-        if (_disposed || !animate || fadeMs <= 0)
-        {
-            line.Surface.Close();
-            return;
-        }
-
-        if (_fading.ContainsKey(line))
-        {
-            return;
-        }
-
-        var effect = NextExitEffect();
-
-        // Only one dust dissolve can run at a time; the old code also prepared a
-        // dust window per line, but the design budgets a single global buffer.
-        if (effect == ExitEffect.Dust
-            && _fading.Values.Any(fading => fading.Dust is not null))
-        {
-            effect = ExitEffect.Fade;
-        }
-
-        var fading = new FadingLine(line, line.Anchor);
-
-        // The old dust exit collapsed the line's children immediately when
-        // system animations were off and never showed the particle window.
-        if (effect == ExitEffect.Dust && !SystemParameters.ClientAreaAnimation)
-        {
-            line.Surface.Close();
-            return;
-        }
-
-        _fading[line] = fading;
-
-        if (effect == ExitEffect.Dust && TryStartDust(fading, fadeMs))
-        {
-            return;
-        }
-
-        line.Timeline.BeginExit(
-            effect == ExitEffect.Dust ? ExitEffect.Fade : effect,
-            fadeMs,
-            _clock.Now);
-    }
-
-    /// <summary>Picks one of the selected exit effects at random per line.</summary>
-    private ExitEffect NextExitEffect()
-    {
-        var effects = _config.Current.Animation.ExitEffects;
-        return effects is { Count: > 0 }
-            ? effects[_random.Next(effects.Count)]
-            : _config.Current.Animation.ExitEffect;
-    }
-
-    /// <summary>
-    /// Snapshots the last full-opacity DIB frame into one reusable buffer,
-    /// starts the particle dissolve on a second layered surface cropped to the
-    /// ink plus the old travel padding and closes the line surface immediately.
-    /// Returns false when the exit must fall back to a plain fade.
-    /// </summary>
-    private bool TryStartDust(FadingLine fading, int fadeMs)
-    {
-        var line = fading.Line;
-        var dpr = Math.Clamp(line.DpiScale, 1, 2);
-        var paddingPixels = (int)Math.Ceiling(DustCropPaddingDip * dpr);
-
-        // The line surface draws straight into its DIB, so the snapshot is one
-        // copy into the shared dust buffer; the buffer is released when the
-        // dissolve closes. The line surface can still close immediately and no
-        // per-line managed frame stays alive.
-        var snapshotWidth = line.Surface.PixelWidth;
-        var snapshotHeight = line.Surface.PixelHeight;
-        var snapshotLength = snapshotWidth * snapshotHeight * 4;
-        var linePixels = line.Surface.FrameBuffer;
-        if (snapshotWidth < 2 || snapshotHeight < 2 || linePixels.Length < snapshotLength)
-        {
-            return false;
-        }
-
-        var snapshot = _dustSnapshot;
-        if (snapshot is null || snapshot.Length < snapshotLength)
-        {
-            snapshot = new byte[snapshotLength];
-            _dustSnapshot = snapshot;
-        }
-
-        linePixels[..snapshotLength].CopyTo(snapshot);
-
-        var glyphWidths = line.MotionMode == MotionMode.PerCharacter
-            ? line.Plan.Glyphs.Select(glyph => glyph.Bitmap.Width).ToList()
-            : null;
-        var dust = DustExit.Create(
-            snapshot,
-            snapshotWidth,
-            snapshotHeight,
-            dpr,
-            paddingPixels,
-            _random.Next(),
-            glyphWidths);
-        if (dust.ParticleCount == 0)
-        {
-            dust.Dispose();
-            return false;
-        }
-
-        LineRenderSurface dustSurface;
-        try
-        {
-            dustSurface = new LineRenderSurface(
-                dust.PixelWidth,
-                dust.PixelHeight,
-                new Win32LayerPresenter(dust.PixelWidth, dust.PixelHeight));
-        }
-        catch (Win32Exception ex)
-        {
-            dust.Dispose();
-            AppLog.Error(
-                $"Dust surface creation failed (Win32 error {ex.NativeErrorCode}); falling back to fade.",
-                ex);
-            return false;
-        }
-
-        dustSurface.PlaceAt(new PixelRect(
-            line.Anchor.X + dust.OffsetX,
-            line.Anchor.Y + dust.OffsetY,
-            dust.PixelWidth,
-            dust.PixelHeight));
-
-        var now = _clock.Now;
-        line.Timeline.BeginExit(ExitEffect.Dust, fadeMs, now);
-        var baseline = line.Timeline.Sample(now, 0);
-
-        fading.Dust = dust;
-        fading.DustSurface = dustSurface;
-        fading.DustStart = now;
-        fading.DustDpr = dpr;
-        fading.DustPerCharacter = glyphWidths is not null;
-        fading.TextureScale = line.Plan.TextureScale > 0 ? line.Plan.TextureScale : 1;
-        fading.GlyphBaseX = baseline.Glyphs.Select(glyph => glyph.OffsetX).ToArray();
-        fading.GlyphBaseY = baseline.Glyphs.Select(glyph => glyph.OffsetY).ToArray();
-        fading.LineBaseX = baseline.LineOffsetX;
-        fading.LineBaseY = baseline.LineOffsetY;
-        fading.GlyphShiftX = new double[Math.Max(1, baseline.Glyphs.Length)];
-        fading.GlyphShiftY = new double[Math.Max(1, baseline.Glyphs.Length)];
-
-        try
-        {
-            dust.Render(0, dustSurface.FrameBuffer, dust.PixelWidth, dust.PixelHeight);
-            dustSurface.Present(line.StyleOpacity, frameVersion: 0);
-            if (_userVisible)
-            {
-                dustSurface.Show();
-            }
-        }
-        catch (Exception ex)
-        {
-            // A transient Win32 failure must only drop this exit; the anchor is
-            // released by the caller's frame cleanup.
-            var win32 = ex as Win32Exception;
-            AppLog.Error(
-                $"Dust rendering failed (Win32 error {win32?.NativeErrorCode.ToString(CultureInfo.InvariantCulture) ?? "none"}); dropping the dust surface.",
-                ex);
-            dustSurface.Close();
-            dust.Dispose();
-            fading.Dust = null;
-            fading.DustSurface = null;
-            return false;
-        }
-
-        // The old dust exit collapsed every line child at dust start; closing
-        // the line surface here keeps the snapshot the only live copy.
-        line.Surface.Close();
-        return true;
-    }
-
     private void ShowUnitsStatically(VisibleLine visible, int count)
     {
         var now = _clock.Now;
@@ -1241,234 +1074,6 @@ public sealed class OverlayManager : IDisposable
         }
 
         visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, limit);
-    }
-
-    private static void RenderLine(
-        VisibleLine line,
-        TimeSpan now,
-        double deltaSeconds)
-    {
-        var sample = line.Timeline.Sample(now, deltaSeconds);
-
-        // The style opacity and the exit fade belong to the whole layer and are
-        // applied exactly once by the presenter through SourceConstantAlpha. The
-        // compositor must receive a neutral layer opacity, otherwise the fade
-        // would be applied a second time and become (1 - t²)². The sample is
-        // reused, so the exit factor is saved before the neutral value is set.
-        var exitOpacity = sample.Opacity;
-        sample.Opacity = 1;
-        line.Compositor.Render(
-            line.Surface.FrameBuffer,
-            line.Surface.PixelWidth * 4,
-            line.Plan,
-            sample,
-            line.DpiScale,
-            1,
-            line.OffsetX,
-            line.OffsetY);
-        line.Surface.Present(
-            line.StyleOpacity * exitOpacity,
-            line.Timeline.FrameVersion);
-    }
-
-    private bool TryRenderLine(
-        VisibleLine line,
-        TimeSpan now,
-        double deltaSeconds)
-    {
-        try
-        {
-            RenderLine(line, now, deltaSeconds);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            // A transient Win32 failure (topology change, session switch) must
-            // only drop this line, never escape the DispatcherTimer callback.
-            var win32 = ex as Win32Exception;
-            AppLog.Error(
-                $"Line rendering failed (Win32 error {win32?.NativeErrorCode.ToString(CultureInfo.InvariantCulture) ?? "none"}); closing the surface.",
-                ex);
-            line.Surface.Close();
-            return false;
-        }
-    }
-
-    private void OnFrameTick(TimeSpan now, double deltaSeconds)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _frameLines.Clear();
-        foreach (var line in _lines.Values)
-        {
-            _frameLines.Add(line);
-        }
-
-        foreach (var line in _frameLines)
-        {
-            // A line whose animation is at rest and whose pixels are already on
-            // screen needs neither a sample nor a composite this frame.
-            if (!line.Timeline.HasActiveFrame
-                && !line.Surface.NeedsPresent(line.Timeline.FrameVersion))
-            {
-                continue;
-            }
-
-            if (!TryRenderLine(line, now, deltaSeconds))
-            {
-                _lines.Remove(line.LineIndex);
-            }
-        }
-
-        if (_previewLine is not null
-            && (_previewLine.Timeline.HasActiveFrame
-                || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
-            && !TryRenderLine(_previewLine, now, deltaSeconds))
-        {
-            _previewLine = null;
-        }
-
-        if (_fading.Count > 0)
-        {
-            _frameFading.Clear();
-            foreach (var fading in _fading.Values)
-            {
-                _frameFading.Add(fading);
-            }
-
-            foreach (var fading in _frameFading)
-            {
-                if (fading.Dust is not null)
-                {
-                    if (!TryRenderDust(fading, now, deltaSeconds))
-                    {
-                        _fading.Remove(fading.Line);
-                        CloseFading(fading);
-                    }
-
-                    continue;
-                }
-
-                var line = fading.Line;
-                if (!TryRenderLine(line, now, deltaSeconds)
-                    || line.Timeline.ExitCompleted(now))
-                {
-                    _fading.Remove(line);
-                    CloseFading(fading);
-                }
-            }
-        }
-
-        LogGlyphCacheUsage();
-        UpdateClockState();
-    }
-
-    /// <summary>
-    /// Writes the cache's byte estimate at most once a minute, so memory probes
-    /// can attribute the overlay footprint without per-frame log noise.
-    /// </summary>
-    private void LogGlyphCacheUsage()
-    {
-        var now = DateTime.UtcNow;
-        if (now - _lastGlyphCacheLogUtc < GlyphCacheLogInterval)
-        {
-            return;
-        }
-
-        _lastGlyphCacheLogUtc = now;
-        AppLog.Info(
-            $"Glyph cache estimate {_cache.EstimatedBytes / (1024.0 * 1024.0):F1} MB of {_cache.BudgetBytes / (1024 * 1024)} MB budget.");
-    }
-
-    /// <summary>
-    /// Advances one dust dissolve, following the line's live ambient motion and
-    /// presenting the particle buffer through its own layered surface. Returns
-    /// false when the dissolve is over or the surface failed.
-    /// </summary>
-    private bool TryRenderDust(FadingLine fading, TimeSpan now, double deltaSeconds)
-    {
-        var dust = fading.Dust;
-        var surface = fading.DustSurface;
-        if (dust is null || surface is null)
-        {
-            return false;
-        }
-
-        var elapsed = Math.Max(0, (now - fading.DustStart).TotalSeconds);
-
-        // Dust keeps the ambient float/shake running, exactly like the old
-        // exit. Sampling here advances the timeline's capped motion step and
-        // yields the per-glyph offsets the particles follow.
-        var sample = fading.Line.Timeline.Sample(now, deltaSeconds);
-        FillDustShift(fading, sample);
-
-        try
-        {
-            dust.Render(
-                elapsed,
-                surface.FrameBuffer,
-                dust.PixelWidth,
-                dust.PixelHeight,
-                fading.GlyphShiftX,
-                fading.GlyphShiftY);
-            surface.Present(fading.Line.StyleOpacity, frameVersion: 0);
-        }
-        catch (Exception ex)
-        {
-            var win32 = ex as Win32Exception;
-            AppLog.Error(
-                $"Dust rendering failed (Win32 error {win32?.NativeErrorCode.ToString(CultureInfo.InvariantCulture) ?? "none"}); dropping the dust surface.",
-                ex);
-            return false;
-        }
-
-        return !dust.Completed(elapsed);
-    }
-
-    /// <summary>
-    /// Converts the timeline's plane-space motion into device pixels. Whole-line
-    /// mode shifts every particle uniformly; per-character mode shifts each
-    /// particle by the glyph it was assigned at snapshot time.
-    /// </summary>
-    private void FillDustShift(FadingLine fading, LineSample sample)
-    {
-        var scale = fading.DustDpr / (fading.TextureScale > 0 ? fading.TextureScale : 1);
-        if (fading.DustPerCharacter)
-        {
-            var count = Math.Min(
-                Math.Min(fading.GlyphBaseX.Length, fading.GlyphShiftX.Length),
-                sample.Glyphs.Length);
-            for (var i = 0; i < count; i++)
-            {
-                fading.GlyphShiftX[i] = (sample.Glyphs[i].OffsetX - fading.GlyphBaseX[i]) * scale;
-                fading.GlyphShiftY[i] = (sample.Glyphs[i].OffsetY - fading.GlyphBaseY[i]) * scale;
-            }
-
-            return;
-        }
-
-        fading.GlyphShiftX[0] = (sample.LineOffsetX - fading.LineBaseX) * scale;
-        fading.GlyphShiftY[0] = (sample.LineOffsetY - fading.LineBaseY) * scale;
-    }
-
-    private void CloseFading(FadingLine fading)
-    {
-        // The dust snapshot is only valid while its dissolve runs. Drop the
-        // manager's reference as soon as the dust entry closes, so it is freed
-        // at the end of the dissolve rather than at overall idle.
-        if (fading.Dust is not null)
-        {
-            _dustSnapshot = null;
-        }
-
-        fading.Line.Surface.Close();
-        fading.DustSurface?.Close();
-        fading.Dust?.Dispose();
-        fading.DustSurface = null;
-        fading.Dust = null;
     }
 
     private void UpdateClockState()
@@ -1506,25 +1111,6 @@ public sealed class OverlayManager : IDisposable
         }
 
         _clock.Stop();
-    }
-
-    private void ReleaseFadingSurfaces()
-    {
-        if (_fading.Count == 0)
-        {
-            return;
-        }
-
-        // A hidden overlay does not tick, so a fade would freeze with its HWND,
-        // DIB and glyph references alive. The old hidden window completed and
-        // closed, so release the fading surfaces now instead of on resume.
-        foreach (var fading in _fading.Values.ToList())
-        {
-            fading.Line.Timeline.SetMotionEnabled(false);
-            CloseFading(fading);
-        }
-
-        _fading.Clear();
     }
 
     private void StopPreviewTimers()
@@ -1614,49 +1200,6 @@ public sealed class OverlayManager : IDisposable
         }
 
         return new LyricLine(TimeSpan.Zero, TimeSpan.FromSeconds(5), text, translation, units);
-    }
-
-    /// <summary>
-    /// Bookkeeping for one line that is leaving the screen. A line effect keeps
-    /// the line surface alive until its timeline completes; a dust effect closes
-    /// it at once and keeps only the particle surface, whose anchor stays
-    /// reserved until the dissolve finishes.
-    /// </summary>
-    private sealed class FadingLine
-    {
-        public FadingLine(VisibleLine line, PixelRect anchor)
-        {
-            Line = line;
-            Anchor = anchor;
-        }
-
-        public VisibleLine Line { get; }
-
-        public PixelRect Anchor { get; }
-
-        public LineRenderSurface? DustSurface { get; set; }
-
-        public DustExit? Dust { get; set; }
-
-        public TimeSpan DustStart { get; set; }
-
-        public double DustDpr { get; set; }
-
-        public bool DustPerCharacter { get; set; }
-
-        public double TextureScale { get; set; } = 1;
-
-        public double[] GlyphBaseX { get; set; } = [];
-
-        public double[] GlyphBaseY { get; set; } = [];
-
-        public double LineBaseX { get; set; }
-
-        public double LineBaseY { get; set; }
-
-        public double[] GlyphShiftX { get; set; } = [];
-
-        public double[] GlyphShiftY { get; set; } = [];
     }
 
     private sealed class VisibleLine
