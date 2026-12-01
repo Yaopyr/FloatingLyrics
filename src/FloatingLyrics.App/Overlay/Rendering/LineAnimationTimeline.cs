@@ -36,6 +36,8 @@ public sealed class LineAnimationTimeline
     private readonly double _textureScale;
     private readonly int _glyphCount;
     private readonly GlyphState[] _glyphs;
+    private readonly GlyphFrame[] _frames;
+    private readonly LineSample _sample;
     private readonly Dictionary<int, int> _glyphIndexByUnit = [];
     private readonly double _popDurationMs;
 
@@ -94,11 +96,31 @@ public sealed class LineAnimationTimeline
         var speed = Math.Clamp(settings.Speed, 0.3, 2.0);
         _popDurationMs = BaseDurationMs / speed;
 
+        // The glyph count never changes, so the frame array and the sample it
+        // fills are allocated once and rewritten on every sample.
+        _frames = new GlyphFrame[_glyphCount];
+        _sample = new LineSample(_frames);
+
         if (motionAllowed)
         {
             BuildMotion();
         }
     }
+
+    /// <summary>
+    /// Increments whenever a mutation can change the sampled output, so the
+    /// manager can skip compositing a frame whose inputs did not change.
+    /// <see cref="Sample"/> itself never changes it.
+    /// </summary>
+    public int FrameVersion { get; private set; }
+
+    /// <summary>
+    /// True while sampling can still change the picture: an animated pop, the
+    /// translation fade, an exit or the ambient float/shake is still running.
+    /// Set by the mutators and recomputed at the end of every
+    /// <see cref="Sample"/>.
+    /// </summary>
+    public bool HasActiveFrame { get; private set; }
 
     /// <summary>
     /// Starts the pop animation of one glyph the first time it is called. A
@@ -122,6 +144,8 @@ public sealed class LineAnimationTimeline
         if (!animate)
         {
             state.Pop = new PopAnimation(PopKind.Fade, false, now, 0, 0, 0, 0);
+            FrameVersion++;
+            HasActiveFrame = true;
             return;
         }
 
@@ -171,6 +195,8 @@ public sealed class LineAnimationTimeline
             rotationFrom,
             flyX,
             flyY);
+        FrameVersion++;
+        HasActiveFrame = true;
     }
 
     /// <summary>Starts the 300 ms translation fade-in.</summary>
@@ -182,6 +208,8 @@ public sealed class LineAnimationTimeline
         }
 
         _translationStart = now;
+        FrameVersion++;
+        HasActiveFrame = true;
     }
 
     /// <summary>
@@ -190,12 +218,14 @@ public sealed class LineAnimationTimeline
     /// </summary>
     public void SetMotionEnabled(bool enabled)
     {
-        if (!_motionControllable)
+        if (!_motionControllable || _motionEnabled == enabled)
         {
             return;
         }
 
         _motionEnabled = enabled;
+        FrameVersion++;
+        HasActiveFrame = true;
     }
 
     /// <summary>
@@ -285,6 +315,8 @@ public sealed class LineAnimationTimeline
         }
 
         _exit = new ExitState(effect, now, endMs, lineDurationMs, glyphExits, translationFadeMs);
+        FrameVersion++;
+        HasActiveFrame = true;
     }
 
     /// <summary>True once the exit's total (including stagger) has elapsed.</summary>
@@ -300,7 +332,6 @@ public sealed class LineAnimationTimeline
         AdvanceMotion(deltaSeconds);
         ComputeMotion();
 
-        var frames = new GlyphFrame[_glyphCount];
         for (var i = 0; i < _glyphCount; i++)
         {
             var resting = _plan.Glyphs[i].RestingRotation;
@@ -316,7 +347,7 @@ public sealed class LineAnimationTimeline
             }
 
             frame = ApplyGlyphExit(frame, i, now);
-            frames[i] = frame with { Visible = frame.Visible && frame.Opacity > 0 };
+            _frames[i] = frame with { Visible = frame.Visible && frame.Opacity > 0 };
         }
 
         var lineOpacity = EvaluateLineOpacity(now);
@@ -339,14 +370,44 @@ public sealed class LineAnimationTimeline
             }
         }
 
-        return new LineSample(
-            frames,
-            lineOffsetX,
-            lineOffsetY,
-            lineRotation,
-            lineScale,
-            lineOpacity,
-            EvaluateTranslation(now));
+        _sample.LineOffsetX = lineOffsetX;
+        _sample.LineOffsetY = lineOffsetY;
+        _sample.LineRotation = lineRotation;
+        _sample.LineScale = lineScale;
+        _sample.Opacity = lineOpacity;
+        _sample.TranslationOpacity = EvaluateTranslation(now);
+        HasActiveFrame = ComputeActiveFrame(now);
+        return _sample;
+    }
+
+    /// <summary>
+    /// True while the next sample can still differ: ambient motion is running,
+    /// an animated pop has not finished, the translation is still fading in or
+    /// an exit has not completed.
+    /// </summary>
+    private bool ComputeActiveFrame(TimeSpan now)
+    {
+        if (_motionControllable && _motionEnabled)
+        {
+            return true;
+        }
+
+        for (var i = 0; i < _glyphCount; i++)
+        {
+            if (_glyphs[i].Pop is { Animate: true } pop
+                && (now - pop.Start).TotalMilliseconds < pop.DurationMs)
+            {
+                return true;
+            }
+        }
+
+        if (_translationStart is { } start
+            && (now - start).TotalMilliseconds < TranslationDurationMs)
+        {
+            return true;
+        }
+
+        return _exit is not null && !ExitCompleted(now);
     }
 
     private void BuildMotion()

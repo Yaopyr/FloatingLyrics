@@ -50,6 +50,8 @@ public sealed class OverlayManager : IDisposable
     private readonly Random _random;
     private readonly Dictionary<int, VisibleLine> _lines = new();
     private readonly Dictionary<VisibleLine, FadingLine> _fading = new();
+    private readonly List<VisibleLine> _frameLines = [];
+    private readonly List<FadingLine> _frameFading = [];
     private readonly List<DispatcherTimer> _previewTimers = new();
     private readonly DispatcherTimer _monitorRefreshTimer;
     private readonly DispatcherTimer _idleTrimTimer;
@@ -320,6 +322,11 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
+        if (_userVisible)
+        {
+            visible.Surface.Show();
+        }
+
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PreviewUnitIntervalMs) };
         timer.Tick += (_, _) =>
         {
@@ -334,6 +341,7 @@ public sealed class OverlayManager : IDisposable
             visible.Timeline.Pop(unitIndex, animate: true, _clock.Now);
             visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
             unitIndex++;
+            UpdateClockState();
         };
         _previewTimers.Add(timer);
         timer.Start();
@@ -493,6 +501,11 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
+        if (_userVisible)
+        {
+            visible.Surface.Show();
+        }
+
         UpdateClockState();
     }
 
@@ -514,6 +527,7 @@ public sealed class OverlayManager : IDisposable
 
             visible.Timeline.Pop(unitIndex, animate, _clock.Now);
             visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, unitIndex + 1);
+            UpdateClockState();
         }
     }
 
@@ -575,6 +589,11 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
+        if (_userVisible)
+        {
+            replacement.Surface.Show();
+        }
+
         UpdateClockState();
     }
 
@@ -625,6 +644,11 @@ public sealed class OverlayManager : IDisposable
             DropSurface(replacement);
             UpdateClockState();
             return;
+        }
+
+        if (_userVisible)
+        {
+            replacement.Surface.Show();
         }
 
         UpdateClockState();
@@ -987,14 +1011,16 @@ public sealed class OverlayManager : IDisposable
         }
 
         line.Surface.PlaceAt(line.Anchor);
-        line.Surface.Show();
 
         // The clock was stopped while hidden, so redraw once to catch up with
         // the wall clock before the surface becomes visible again.
         if (!TryRenderLine(line, _clock.Now, 0))
         {
             DropSurface(line);
+            return;
         }
+
+        line.Surface.Show();
     }
 
     private void DropSurface(VisibleLine line)
@@ -1013,12 +1039,10 @@ public sealed class OverlayManager : IDisposable
 
     private void ShowSurface(VisibleLine line)
     {
+        // The pixels are drawn before the surface is revealed, so the first
+        // Show never flashes an empty or stale window.
         line.Surface.PlaceAt(line.Anchor);
-        if (_userVisible)
-        {
-            line.Surface.Show();
-        }
-        else
+        if (!_userVisible)
         {
             line.Surface.Hide();
         }
@@ -1179,8 +1203,11 @@ public sealed class OverlayManager : IDisposable
         try
         {
             dust.Render(0, dustSurface.FrameBuffer, dust.PixelWidth, dust.PixelHeight);
-            dustSurface.Present(line.StyleOpacity);
-            dustSurface.Show();
+            dustSurface.Present(line.StyleOpacity, frameVersion: 0, force: true);
+            if (_userVisible)
+            {
+                dustSurface.Show();
+            }
         }
         catch (Exception ex)
         {
@@ -1215,32 +1242,45 @@ public sealed class OverlayManager : IDisposable
         visible.ShownUnitCount = Math.Max(visible.ShownUnitCount, limit);
     }
 
-    private static void RenderLine(VisibleLine line, TimeSpan now, double deltaSeconds)
+    private static void RenderLine(
+        VisibleLine line,
+        TimeSpan now,
+        double deltaSeconds,
+        bool force = false)
     {
         var sample = line.Timeline.Sample(now, deltaSeconds);
 
         // The style opacity and the exit fade belong to the whole layer and are
         // applied exactly once by the presenter through SourceConstantAlpha. The
         // compositor must receive a neutral layer opacity, otherwise the fade
-        // would be applied a second time and become (1 - t²)².
-        var contentSample = sample.Opacity == 1 ? sample : sample with { Opacity = 1 };
+        // would be applied a second time and become (1 - t²)². The sample is
+        // reused, so the exit factor is saved before the neutral value is set.
+        var exitOpacity = sample.Opacity;
+        sample.Opacity = 1;
         line.Compositor.Render(
             line.Surface.FrameBuffer,
             line.Surface.PixelWidth * 4,
             line.Plan,
-            contentSample,
+            sample,
             line.DpiScale,
             1,
             line.OffsetX,
             line.OffsetY);
-        line.Surface.Present(line.StyleOpacity * sample.Opacity);
+        line.Surface.Present(
+            line.StyleOpacity * exitOpacity,
+            line.Timeline.FrameVersion,
+            force);
     }
 
-    private bool TryRenderLine(VisibleLine line, TimeSpan now, double deltaSeconds)
+    private bool TryRenderLine(
+        VisibleLine line,
+        TimeSpan now,
+        double deltaSeconds,
+        bool force = false)
     {
         try
         {
-            RenderLine(line, now, deltaSeconds);
+            RenderLine(line, now, deltaSeconds, force);
             return true;
         }
         catch (Exception ex)
@@ -1263,22 +1303,45 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        foreach (var line in _lines.Values.ToList())
+        _frameLines.Clear();
+        foreach (var line in _lines.Values)
         {
+            _frameLines.Add(line);
+        }
+
+        foreach (var line in _frameLines)
+        {
+            // A line whose animation is at rest and whose pixels are already on
+            // screen needs neither a sample nor a composite this frame.
+            if (!line.Timeline.HasActiveFrame
+                && !line.Surface.NeedsPresent(line.Timeline.FrameVersion))
+            {
+                continue;
+            }
+
             if (!TryRenderLine(line, now, deltaSeconds))
             {
                 _lines.Remove(line.LineIndex);
             }
         }
 
-        if (_previewLine is not null && !TryRenderLine(_previewLine, now, deltaSeconds))
+        if (_previewLine is not null
+            && (_previewLine.Timeline.HasActiveFrame
+                || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
+            && !TryRenderLine(_previewLine, now, deltaSeconds))
         {
             _previewLine = null;
         }
 
         if (_fading.Count > 0)
         {
-            foreach (var fading in _fading.Values.ToList())
+            _frameFading.Clear();
+            foreach (var fading in _fading.Values)
+            {
+                _frameFading.Add(fading);
+            }
+
+            foreach (var fading in _frameFading)
             {
                 if (fading.Dust is not null)
                 {
@@ -1292,7 +1355,8 @@ public sealed class OverlayManager : IDisposable
                 }
 
                 var line = fading.Line;
-                if (!TryRenderLine(line, now, deltaSeconds) || line.Timeline.ExitCompleted(now))
+                if (!TryRenderLine(line, now, deltaSeconds, force: true)
+                    || line.Timeline.ExitCompleted(now))
                 {
                     _fading.Remove(line);
                     CloseFading(fading);
@@ -1352,7 +1416,7 @@ public sealed class OverlayManager : IDisposable
                 dust.PixelHeight,
                 fading.GlyphShiftX,
                 fading.GlyphShiftY);
-            surface.Present(fading.Line.StyleOpacity);
+            surface.Present(fading.Line.StyleOpacity, frameVersion: 0, force: true);
         }
         catch (Exception ex)
         {
@@ -1392,8 +1456,16 @@ public sealed class OverlayManager : IDisposable
         fading.GlyphShiftY[0] = (sample.LineOffsetY - fading.LineBaseY) * scale;
     }
 
-    private static void CloseFading(FadingLine fading)
+    private void CloseFading(FadingLine fading)
     {
+        // The dust snapshot is only valid while its dissolve runs. Drop the
+        // manager's reference as soon as the dust entry closes, so it is freed
+        // at the end of the dissolve rather than at overall idle.
+        if (fading.Dust is not null)
+        {
+            _dustSnapshot = null;
+        }
+
         fading.Line.Surface.Close();
         fading.DustSurface?.Close();
         fading.Dust?.Dispose();
@@ -1410,15 +1482,32 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        var anySurface = _lines.Count > 0 || _fading.Count > 0 || _previewLine is not null;
-        if (anySurface)
+        // Exits and queued preview pops keep the clock alive on their own.
+        if (_previewTimers.Count > 0 || _fading.Count > 0)
         {
             _clock.Start();
+            return;
         }
-        else
+
+        foreach (var line in _lines.Values)
         {
-            _clock.Stop();
+            if (line.Timeline.HasActiveFrame
+                || line.Surface.NeedsPresent(line.Timeline.FrameVersion))
+            {
+                _clock.Start();
+                return;
+            }
         }
+
+        if (_previewLine is not null
+            && (_previewLine.Timeline.HasActiveFrame
+                || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion)))
+        {
+            _clock.Start();
+            return;
+        }
+
+        _clock.Stop();
     }
 
     private void ReleaseFadingSurfaces()

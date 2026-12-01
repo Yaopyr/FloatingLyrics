@@ -32,11 +32,54 @@ public class LineRenderSurfaceTests
         using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
         surface.PlaceAt(bounds);
 
-        surface.Present(0.5);
+        surface.Present(0.5, frameVersion: 0);
 
         var call = Assert.Single(presenter.Presents);
         Assert.Equal(bounds, call.Bounds);
         Assert.Equal(0.5, call.Opacity);
+    }
+
+    [Fact]
+    public void Present_SkipsWhenVersionIsUnchangedAndNothingIsDirty()
+    {
+        var presenter = new FakeLayerPresenter(400 * 200 * 4);
+        using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
+        surface.PlaceAt(new PixelRect(12, 34, 400, 200));
+
+        Assert.True(surface.NeedsPresent(frameVersion: 3));
+        Assert.True(surface.Present(1, frameVersion: 3));
+        Assert.False(surface.NeedsPresent(frameVersion: 3));
+        Assert.False(surface.Present(1, frameVersion: 3));
+        Assert.Single(presenter.Presents);
+    }
+
+    [Fact]
+    public void Present_AfterPlaceAt_PresentsAgain()
+    {
+        var presenter = new FakeLayerPresenter(400 * 200 * 4);
+        using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
+        surface.PlaceAt(new PixelRect(12, 34, 400, 200));
+
+        Assert.True(surface.Present(1, frameVersion: 1));
+        Assert.False(surface.Present(1, frameVersion: 1));
+
+        surface.PlaceAt(new PixelRect(5, 6, 400, 200));
+
+        Assert.True(surface.NeedsPresent(frameVersion: 1));
+        Assert.True(surface.Present(1, frameVersion: 1));
+        Assert.Equal(2, presenter.Presents.Count);
+    }
+
+    [Fact]
+    public void Present_ForceAlwaysPresents()
+    {
+        var presenter = new FakeLayerPresenter(400 * 200 * 4);
+        using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
+        surface.PlaceAt(new PixelRect(12, 34, 400, 200));
+
+        Assert.True(surface.Present(1, frameVersion: 5));
+        Assert.True(surface.Present(1, frameVersion: 5, force: true));
+        Assert.Equal(2, presenter.Presents.Count);
     }
 
     [Fact]
@@ -79,7 +122,7 @@ public class LineRenderSurfaceTests
     {
         var bitmap = CreateWhiteBitmap(4, 4);
         var plan = CreatePlan(bitmap);
-        var sample = new LineSample([new GlyphFrame(1, 0, 0, 0, 1, true)], 0, 0, 0, 1, 1, 0);
+        var sample = new LineSample([new GlyphFrame(1, 0, 0, 0, 1, true)]);
         var compositor = new LineCompositor(32, 32);
         var pixels = new byte[32 * 32 * 4];
 
@@ -107,7 +150,7 @@ public class LineRenderSurfaceTests
         // presenter. Feeding the faded sample to the compositor would square it.
         var bitmap = CreateWhiteBitmap(4, 4);
         var plan = CreatePlan(bitmap);
-        var sample = new LineSample([new GlyphFrame(1, 0, 0, 0, 1, true)], 0, 0, 0, 1, 0.5, 0);
+        var sample = new LineSample([new GlyphFrame(1, 0, 0, 0, 1, true)]) { Opacity = 0.5 };
         var compositor = new LineCompositor(8, 8);
         var presenter = new FakeLayerPresenter(8 * 8 * 4);
         using var surface = new LineRenderSurface(8, 8, presenter);
@@ -116,10 +159,10 @@ public class LineRenderSurfaceTests
             surface.FrameBuffer,
             8 * 4,
             plan,
-            sample with { Opacity = 1 },
+            new LineSample(sample.Glyphs) { Opacity = 1 },
             dpiScale: 1,
             surfaceOpacity: 1);
-        surface.Present(sample.Opacity);
+        surface.Present(sample.Opacity, frameVersion: 0);
 
         Assert.Equal(255, surface.FrameBuffer[3]);
         Assert.Equal(0.5, Assert.Single(presenter.Presents).Opacity);

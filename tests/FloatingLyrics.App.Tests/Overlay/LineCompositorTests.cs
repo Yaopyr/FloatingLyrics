@@ -94,14 +94,10 @@ public class LineCompositorTests
             CreateLine(),
             dpiScale: 1);
 
-        Assert.Equal(4, quad.Corners[0].X, 6);
-        Assert.Equal(0, quad.Corners[0].Y, 6);
-        Assert.Equal(4, quad.Corners[1].X, 6);
-        Assert.Equal(4, quad.Corners[1].Y, 6);
-        Assert.Equal(0, quad.Corners[2].X, 6);
-        Assert.Equal(4, quad.Corners[2].Y, 6);
-        Assert.Equal(0, quad.Corners[3].X, 6);
-        Assert.Equal(0, quad.Corners[3].Y, 6);
+        AssertCorner(quad.TopLeft, 4, 0);
+        AssertCorner(quad.TopRight, 4, 4);
+        AssertCorner(quad.BottomRight, 0, 4);
+        AssertCorner(quad.BottomLeft, 0, 0);
         Assert.Equal(1, quad.Opacity, 6);
     }
 
@@ -127,10 +123,10 @@ public class LineCompositorTests
             CreateLine(),
             dpiScale: 1);
 
-        AssertCorner(quad.Corners[0], 19, 14);
-        AssertCorner(quad.Corners[1], 19, 22);
-        AssertCorner(quad.Corners[2], 15, 22);
-        AssertCorner(quad.Corners[3], 15, 14);
+        AssertCorner(quad.TopLeft, 19, 14);
+        AssertCorner(quad.TopRight, 19, 22);
+        AssertCorner(quad.BottomRight, 15, 22);
+        AssertCorner(quad.BottomLeft, 15, 14);
     }
 
     [StaFact]
@@ -160,11 +156,12 @@ public class LineCompositorTests
         var cos = Math.Cos(radians);
         var sin = Math.Sin(radians);
         (double X, double Y)[] points = [(10, 20), (14, 20), (14, 22), (10, 22)];
+        Point[] corners = [quad.TopLeft, quad.TopRight, quad.BottomRight, quad.BottomLeft];
         for (var i = 0; i < points.Length; i++)
         {
             var px = (points[i].X - 12 + 55) * 0.55;
             var py = (points[i].Y - 21) * 0.55;
-            AssertCorner(quad.Corners[i], 12 + px * cos - py * sin, 21 + px * sin + py * cos);
+            AssertCorner(corners[i], 12 + px * cos - py * sin, 21 + px * sin + py * cos);
         }
     }
 
@@ -188,7 +185,7 @@ public class LineCompositorTests
             CreateLine(),
             dpiScale: 1);
 
-        AssertCorner(quad.Corners[0], 21, 40.5);
+        AssertCorner(quad.TopLeft, 21, 40.5);
     }
 
     [StaFact]
@@ -238,13 +235,7 @@ public class LineCompositorTests
             [
                 new GlyphFrame(1, 0, 0, 0, 1, true),
                 new GlyphFrame(1, 0, 0, 0, 1, true),
-            ],
-            0,
-            0,
-            0,
-            1,
-            1,
-            0);
+            ]);
         var compositor = new LineCompositor(16, 16);
         var pixels = new byte[16 * 16 * 4];
 
@@ -269,10 +260,11 @@ public class LineCompositorTests
             new Rect(120, 0, 0, 0),
             new GlyphFrame(Scale: 1, Rotation: 0, OffsetX: 0, OffsetY: 0, Opacity: 1, Visible: true),
             new Size(200, 0),
-            new LineSample([], 20, 0, 0, 0.5, 1, 0),
+            new LineSample([]) { LineOffsetX = 20, LineScale = 0.5 },
             dpiScale: 1);
 
-        Assert.All(quad.Corners, corner =>
+        Point[] corners = [quad.TopLeft, quad.TopRight, quad.BottomRight, quad.BottomLeft];
+        Assert.All(corners, corner =>
         {
             Assert.Equal(120, corner.X, 6);
             Assert.Equal(0, corner.Y, 6);
@@ -310,7 +302,7 @@ public class LineCompositorTests
             1,
             Matrix3D.Identity,
             new Size(20, 32));
-        var sample = new LineSample([], 0, 0, 0, 1, 1, TranslationOpacity: 1);
+        var sample = new LineSample([]) { TranslationOpacity = 1 };
         var compositor = new LineCompositor(32, 32);
         var pixels = new byte[32 * 32 * 4];
 
@@ -376,15 +368,9 @@ public class LineCompositorTests
 
     private static LineSample CreateGlyphSample(double glyphOpacity = 1) =>
         new(
-            [new GlyphFrame(1, 0, 0, 0, glyphOpacity, true)],
-            0,
-            0,
-            0,
-            1,
-            1,
-            0);
+            [new GlyphFrame(1, 0, 0, 0, glyphOpacity, true)]);
 
-    private static LineSample CreateLine() => new([], 0, 0, 0, 1, 1, 0);
+    private static LineSample CreateLine() => new([]);
 
     private static void AssertCorner(Point corner, double x, double y)
     {

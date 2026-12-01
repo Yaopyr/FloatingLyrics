@@ -15,7 +15,13 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// any corner lands at or behind the camera (W &lt;= 0), so the quad cannot be
 /// drawn.
 /// </summary>
-public readonly record struct GlyphQuad(Point[] Corners, double Opacity, bool IsValid = true)
+public readonly record struct GlyphQuad(
+    Point TopLeft,
+    Point TopRight,
+    Point BottomRight,
+    Point BottomLeft,
+    double Opacity,
+    bool IsValid = true)
 {
     /// <summary>
     /// Applies the glyph transform about the glyph centre, the line transform
@@ -57,13 +63,12 @@ public readonly record struct GlyphQuad(Point[] Corners, double Opacity, bool Is
         var lineSin = Math.Sin(lineRadians);
 
         var valid = true;
-        var corners = new Point[4];
-        corners[0] = ProjectCorner(glyphBounds.Left, glyphBounds.Top);
-        corners[1] = ProjectCorner(glyphBounds.Right, glyphBounds.Top);
-        corners[2] = ProjectCorner(glyphBounds.Right, glyphBounds.Bottom);
-        corners[3] = ProjectCorner(glyphBounds.Left, glyphBounds.Bottom);
+        var topLeft = ProjectCorner(glyphBounds.Left, glyphBounds.Top);
+        var topRight = ProjectCorner(glyphBounds.Right, glyphBounds.Top);
+        var bottomRight = ProjectCorner(glyphBounds.Right, glyphBounds.Bottom);
+        var bottomLeft = ProjectCorner(glyphBounds.Left, glyphBounds.Bottom);
 
-        return new GlyphQuad(corners, frame.Opacity, valid);
+        return new GlyphQuad(topLeft, topRight, bottomRight, bottomLeft, frame.Opacity, valid);
 
         Point ProjectCorner(double x, double y)
         {

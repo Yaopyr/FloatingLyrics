@@ -22,16 +22,33 @@ public readonly record struct GlyphFrame(
 
 /// <summary>
 /// One frame of a lyric line produced by <see cref="LineAnimationTimeline"/>.
+/// The timeline owns one instance and rewrites its fields on every sample, so
+/// the caller must not keep it across samples; copy the values that outlive the
+/// frame. <see cref="Glyphs"/> is a fixed-length array reused the same way.
 /// <see cref="Opacity"/> is the exit factor only (1 while idle, fading to 0
 /// during an exit); the surface multiplies it by the style opacity so the
 /// configured base transparency is not lost.
 /// <see cref="TranslationOpacity"/> is the separate translation fade.
 /// </summary>
-public sealed record LineSample(
-    GlyphFrame[] Glyphs,
-    double LineOffsetX,
-    double LineOffsetY,
-    double LineRotation,
-    double LineScale,
-    double Opacity,
-    double TranslationOpacity);
+public sealed class LineSample
+{
+    public LineSample(GlyphFrame[] glyphs)
+    {
+        ArgumentNullException.ThrowIfNull(glyphs);
+        Glyphs = glyphs;
+    }
+
+    public GlyphFrame[] Glyphs { get; }
+
+    public double LineOffsetX { get; set; }
+
+    public double LineOffsetY { get; set; }
+
+    public double LineRotation { get; set; }
+
+    public double LineScale { get; set; } = 1;
+
+    public double Opacity { get; set; } = 1;
+
+    public double TranslationOpacity { get; set; }
+}

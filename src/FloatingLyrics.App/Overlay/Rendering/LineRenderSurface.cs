@@ -45,6 +45,8 @@ public sealed class LineRenderSurface : IDisposable
     private readonly ILayerPresenter _presenter;
     private readonly int _frameLength;
     private PixelRect _bounds;
+    private int _presentedVersion;
+    private bool _dirty = true;
     private bool _disposed;
 
     /// <summary>
@@ -97,15 +99,35 @@ public sealed class LineRenderSurface : IDisposable
         }
     }
 
-    /// <summary>Presents the drawn frame at the current bounds.</summary>
-    public void Present(double opacity)
+    /// <summary>
+    /// True when the presenter must run again: the surface moved or its
+    /// visibility changed since the last present, or the frame version advanced.
+    /// </summary>
+    public bool NeedsPresent(int frameVersion) =>
+        !_disposed && (_dirty || frameVersion != _presentedVersion);
+
+    /// <summary>
+    /// Presents the drawn frame at the current bounds. A forced present always
+    /// uploads, which is how fading and dust frames keep the screen updated even
+    /// when their version did not change.
+    /// </summary>
+    /// <returns>True when the presenter was actually called.</returns>
+    public bool Present(double opacity, int frameVersion, bool force = false)
     {
         if (_disposed)
         {
-            return;
+            return false;
+        }
+
+        if (!force && !_dirty && frameVersion == _presentedVersion)
+        {
+            return false;
         }
 
         _presenter.Present(_bounds, opacity);
+        _dirty = false;
+        _presentedVersion = frameVersion;
+        return true;
     }
 
     /// <summary>Moves the surface; the next present shows the new position.</summary>
@@ -117,6 +139,7 @@ public sealed class LineRenderSurface : IDisposable
         }
 
         _bounds = rect;
+        _dirty = true;
     }
 
     public void Show()
@@ -127,6 +150,7 @@ public sealed class LineRenderSurface : IDisposable
         }
 
         _presenter.Show();
+        _dirty = true;
     }
 
     public void Hide()
@@ -137,6 +161,7 @@ public sealed class LineRenderSurface : IDisposable
         }
 
         _presenter.Hide();
+        _dirty = true;
     }
 
     public void BringToTop()

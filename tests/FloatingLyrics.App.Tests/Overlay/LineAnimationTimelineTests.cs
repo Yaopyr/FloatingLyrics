@@ -12,7 +12,8 @@ namespace FloatingLyrics.App.Tests.Overlay;
 /// Locks down the pure timeline that replaces the WPF storyboards: pop timing,
 /// the ambient float/shake step semantics, the six exits and the translation
 /// fade. Scatter and reverse values are random, so only their seeded endpoints
-/// and ranges are asserted.
+/// and ranges are asserted. <see cref="LineAnimationTimeline.Sample"/> returns
+/// a reused buffer, so tests snapshot scalar values before sampling again.
 /// </summary>
 public class LineAnimationTimelineTests
 {
@@ -84,12 +85,16 @@ public class LineAnimationTimelineTests
 
         timeline.Pop(0, true, Zero);
         var before = timeline.Sample(TimeSpan.FromMilliseconds(300), 0);
+        var beforeOpacity = before.Glyphs[0].Opacity;
+        var beforeScale = before.Glyphs[0].Scale;
+        var beforeRotation = before.Glyphs[0].Rotation;
+
         timeline.Pop(0, true, TimeSpan.FromMilliseconds(300));
         var after = timeline.Sample(TimeSpan.FromMilliseconds(300), 0);
 
-        Assert.Equal(before.Glyphs[0].Opacity, after.Glyphs[0].Opacity, 12);
-        Assert.Equal(before.Glyphs[0].Scale, after.Glyphs[0].Scale, 12);
-        Assert.Equal(before.Glyphs[0].Rotation, after.Glyphs[0].Rotation, 12);
+        Assert.Equal(beforeOpacity, after.Glyphs[0].Opacity, 12);
+        Assert.Equal(beforeScale, after.Glyphs[0].Scale, 12);
+        Assert.Equal(beforeRotation, after.Glyphs[0].Rotation, 12);
         Assert.True(after.Glyphs[0].Opacity > 0);
     }
 
@@ -127,21 +132,24 @@ public class LineAnimationTimelineTests
         var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 42);
 
         var beforePause = timeline.Sample(Zero, 0.03);
+        var beforeX = beforePause.LineOffsetX;
+        var beforeY = beforePause.LineOffsetY;
+        var beforeRotation = beforePause.LineRotation;
 
         timeline.SetMotionEnabled(false);
         var paused = timeline.Sample(TimeSpan.FromMilliseconds(500), 0.5);
-        Assert.Equal(beforePause.LineOffsetX, paused.LineOffsetX, 12);
-        Assert.Equal(beforePause.LineOffsetY, paused.LineOffsetY, 12);
-        Assert.Equal(beforePause.LineRotation, paused.LineRotation, 12);
+        Assert.Equal(beforeX, paused.LineOffsetX, 12);
+        Assert.Equal(beforeY, paused.LineOffsetY, 12);
+        Assert.Equal(beforeRotation, paused.LineRotation, 12);
 
         timeline.SetMotionEnabled(true);
         var resumed = timeline.Sample(TimeSpan.FromMilliseconds(500), 0);
-        Assert.Equal(beforePause.LineOffsetX, resumed.LineOffsetX, 12);
+        var resumedX = resumed.LineOffsetX;
+        Assert.Equal(beforeX, resumedX, 12);
 
         // A resumed frame moves at most by one sine step, never by a jump.
         var next = timeline.Sample(TimeSpan.FromMilliseconds(516), 0.016);
-        Assert.True(
-            Math.Abs(next.LineOffsetX - resumed.LineOffsetX) <= animation.FloatAmplitude * 0.6);
+        Assert.True(Math.Abs(next.LineOffsetX - resumedX) <= animation.FloatAmplitude * 0.6);
     }
 
     [StaFact]
@@ -167,7 +175,8 @@ public class LineAnimationTimelineTests
 
         timeline.BeginExit(ExitEffect.Fade, 200, Zero);
         var mid = timeline.Sample(TimeSpan.FromMilliseconds(100), 0);
-        Assert.Equal(0.75, mid.Opacity, 9);
+        var midOpacity = mid.Opacity;
+        Assert.Equal(0.75, midOpacity, 9);
         Assert.False(timeline.ExitCompleted(TimeSpan.FromMilliseconds(100)));
 
         var end = timeline.Sample(TimeSpan.FromMilliseconds(200), 0);
@@ -194,16 +203,24 @@ public class LineAnimationTimelineTests
         var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 42);
 
         var before = timeline.Sample(Zero, 0.03);
+        var beforeX = before.LineOffsetX;
+        var beforeY = before.LineOffsetY;
+        var beforeRotation = before.LineRotation;
+
         timeline.BeginExit(ExitEffect.Fade, 200, Zero);
         var first = timeline.Sample(TimeSpan.FromMilliseconds(100), 0.03);
+        var firstX = first.LineOffsetX;
+        var firstY = first.LineOffsetY;
+        var firstRotation = first.LineRotation;
+
         var later = timeline.Sample(TimeSpan.FromMilliseconds(200), 0.03);
 
-        Assert.Equal(before.LineOffsetX, first.LineOffsetX, 12);
-        Assert.Equal(before.LineOffsetY, first.LineOffsetY, 12);
-        Assert.Equal(before.LineRotation, first.LineRotation, 12);
-        Assert.Equal(first.LineOffsetX, later.LineOffsetX, 12);
-        Assert.Equal(first.LineOffsetY, later.LineOffsetY, 12);
-        Assert.Equal(first.LineRotation, later.LineRotation, 12);
+        Assert.Equal(beforeX, firstX, 12);
+        Assert.Equal(beforeY, firstY, 12);
+        Assert.Equal(beforeRotation, firstRotation, 12);
+        Assert.Equal(firstX, later.LineOffsetX, 12);
+        Assert.Equal(firstY, later.LineOffsetY, 12);
+        Assert.Equal(firstRotation, later.LineRotation, 12);
     }
 
     [StaFact]
@@ -214,7 +231,8 @@ public class LineAnimationTimelineTests
 
         timeline.BeginExit(ExitEffect.FloatUp, 200, Zero);
         var mid = timeline.Sample(TimeSpan.FromMilliseconds(100), 0);
-        Assert.Equal(-48 * plan.TextureScale * 0.75, mid.LineOffsetY, 9);
+        var midY = mid.LineOffsetY;
+        Assert.Equal(-48 * plan.TextureScale * 0.75, midY, 9);
 
         var end = timeline.Sample(TimeSpan.FromMilliseconds(200), 0);
         Assert.Equal(-48 * plan.TextureScale, end.LineOffsetY, 9);
@@ -229,7 +247,8 @@ public class LineAnimationTimelineTests
 
         timeline.BeginExit(ExitEffect.Shrink, 200, Zero);
         var mid = timeline.Sample(TimeSpan.FromMilliseconds(100), 0);
-        Assert.Equal(1 - 0.85 * 0.75, mid.LineScale, 9);
+        var midScale = mid.LineScale;
+        Assert.Equal(1 - 0.85 * 0.75, midScale, 9);
 
         var end = timeline.Sample(TimeSpan.FromMilliseconds(200), 0);
         Assert.Equal(0.15, end.LineScale, 9);
@@ -331,9 +350,10 @@ public class LineAnimationTimelineTests
 
         timeline.BeginExit(ExitEffect.Dust, 600, Zero);
         var first = timeline.Sample(Zero, 0.03);
+        var firstX = first.LineOffsetX;
         var second = timeline.Sample(TimeSpan.FromMilliseconds(16), 0.03);
 
-        Assert.NotEqual(first.LineOffsetX, second.LineOffsetX, 12);
+        Assert.NotEqual(firstX, second.LineOffsetX, 12);
     }
 
     [StaFact]
@@ -346,10 +366,130 @@ public class LineAnimationTimelineTests
 
         timeline.ShowTranslation(Zero);
         var mid = timeline.Sample(TimeSpan.FromMilliseconds(150), 0);
-        Assert.Equal(0.6, mid.TranslationOpacity, 9);
+        var midOpacity = mid.TranslationOpacity;
+        Assert.Equal(0.6, midOpacity, 9);
 
         var end = timeline.Sample(TimeSpan.FromMilliseconds(300), 0);
         Assert.Equal(0.8, end.TranslationOpacity, 9);
+    }
+
+    [StaFact]
+    public void FrameVersion_AdvancesOnMutatorsButNotOnRepeatedSamples()
+    {
+        var timeline = CreateTimeline(CreatePlan(2));
+        var start = timeline.FrameVersion;
+
+        timeline.Sample(Zero, 0);
+        timeline.Sample(TimeSpan.FromMilliseconds(16), 0.016);
+        Assert.Equal(start, timeline.FrameVersion);
+
+        timeline.Pop(0, true, Zero);
+        Assert.True(timeline.FrameVersion > start);
+        var afterPop = timeline.FrameVersion;
+
+        timeline.Sample(Zero, 0);
+        Assert.Equal(afterPop, timeline.FrameVersion);
+
+        // A plan without a translation makes ShowTranslation a no-op.
+        timeline.ShowTranslation(Zero);
+        Assert.Equal(afterPop, timeline.FrameVersion);
+
+        // A pop for a glyph that is not part of the plan installs nothing.
+        timeline.Pop(99, true, Zero);
+        Assert.Equal(afterPop, timeline.FrameVersion);
+
+        var withTranslation = CreateTimeline(CreatePlan(1, translationOpacity: 0.8));
+        var beforeTranslation = withTranslation.FrameVersion;
+        withTranslation.ShowTranslation(Zero);
+        Assert.True(withTranslation.FrameVersion > beforeTranslation);
+
+        var motion = CreateTimeline(
+            CreatePlan(2),
+            CreateAnimation(floatAmplitude: 10),
+            motionAllowed: true,
+            seed: 42);
+        var beforeDisable = motion.FrameVersion;
+        motion.SetMotionEnabled(false);
+        Assert.True(motion.FrameVersion > beforeDisable);
+
+        var afterDisable = motion.FrameVersion;
+        motion.SetMotionEnabled(false);
+        Assert.Equal(afterDisable, motion.FrameVersion);
+
+        motion.SetMotionEnabled(true);
+        Assert.True(motion.FrameVersion > afterDisable);
+
+        var beforeExit = motion.FrameVersion;
+        motion.BeginExit(ExitEffect.Fade, 200, Zero);
+        Assert.True(motion.FrameVersion > beforeExit);
+
+        // A timeline without controllable motion ignores SetMotionEnabled.
+        var still = CreateTimeline(CreatePlan(1));
+        var stillVersion = still.FrameVersion;
+        still.SetMotionEnabled(false);
+        still.SetMotionEnabled(true);
+        Assert.Equal(stillVersion, still.FrameVersion);
+    }
+
+    [StaFact]
+    public void HasActiveFrame_TracksMotionAndSettlesAtRest()
+    {
+        // A static pop only needs the one frame that reveals it.
+        var still = CreateTimeline(CreatePlan(1));
+        still.Pop(0, false, Zero);
+        Assert.True(still.HasActiveFrame);
+        still.Sample(Zero, 0);
+        Assert.False(still.HasActiveFrame);
+
+        // Float keeps sampling until it is switched off.
+        var floatTimeline = CreateTimeline(
+            CreatePlan(1),
+            CreateAnimation(floatAmplitude: 10),
+            motionAllowed: true,
+            seed: 42);
+        floatTimeline.Pop(0, false, Zero);
+        Assert.True(floatTimeline.HasActiveFrame);
+
+        var floatSample = floatTimeline.Sample(Zero, 0.016);
+        Assert.True(floatSample.Glyphs[0].Visible);
+        Assert.True(floatTimeline.HasActiveFrame);
+
+        floatTimeline.SetMotionEnabled(false);
+        floatTimeline.Sample(TimeSpan.FromMilliseconds(16), 0.016);
+        Assert.False(floatTimeline.HasActiveFrame);
+
+        // Shake alone also counts as motion.
+        var shakeTimeline = CreateTimeline(
+            CreatePlan(1),
+            CreateAnimation(shakeAmplitude: 4),
+            motionAllowed: true,
+            seed: 7);
+        shakeTimeline.Sample(Zero, 0.016);
+        Assert.True(shakeTimeline.HasActiveFrame);
+
+        // An animated pop stays active until its duration passes.
+        var popTimeline = CreateTimeline(CreatePlan(1));
+        popTimeline.Pop(0, true, Zero);
+        popTimeline.Sample(Zero, 0);
+        Assert.True(popTimeline.HasActiveFrame);
+        popTimeline.Sample(TimeSpan.FromMilliseconds(420), 0);
+        Assert.False(popTimeline.HasActiveFrame);
+
+        // The translation fade and the exit are active until they finish too.
+        var translationTimeline = CreateTimeline(CreatePlan(1, translationOpacity: 0.8));
+        translationTimeline.ShowTranslation(Zero);
+        translationTimeline.Sample(Zero, 0);
+        Assert.True(translationTimeline.HasActiveFrame);
+        translationTimeline.Sample(TimeSpan.FromMilliseconds(300), 0);
+        Assert.False(translationTimeline.HasActiveFrame);
+
+        var exitTimeline = CreateTimeline(CreatePlan(1));
+        exitTimeline.Pop(0, false, Zero);
+        exitTimeline.Sample(Zero, 0);
+        exitTimeline.BeginExit(ExitEffect.Fade, 200, Zero);
+        Assert.True(exitTimeline.HasActiveFrame);
+        exitTimeline.Sample(TimeSpan.FromMilliseconds(200), 0);
+        Assert.False(exitTimeline.HasActiveFrame);
     }
 
     private static LineAnimationTimeline CreateTimeline(

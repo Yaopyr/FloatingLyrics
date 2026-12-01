@@ -195,31 +195,37 @@ public sealed class LineCompositor
             return;
         }
 
-        var corners = quad.Corners;
+        var topLeft = quad.TopLeft;
+        var topRight = quad.TopRight;
+        var bottomRight = quad.BottomRight;
+        var bottomLeft = quad.BottomLeft;
         if (offsetX != 0 || offsetY != 0)
         {
             // The surface adds a transparent border around the content, so the
             // whole line is shifted into the padded pixel buffer.
-            for (var i = 0; i < corners.Length; i++)
-            {
-                corners[i] = new Point(corners[i].X + offsetX, corners[i].Y + offsetY);
-            }
+            topLeft = new Point(topLeft.X + offsetX, topLeft.Y + offsetY);
+            topRight = new Point(topRight.X + offsetX, topRight.Y + offsetY);
+            bottomRight = new Point(bottomRight.X + offsetX, bottomRight.Y + offsetY);
+            bottomLeft = new Point(bottomLeft.X + offsetX, bottomLeft.Y + offsetY);
         }
 
-        Draw(target, stride, GetBitmap(bitmap), corners, opacity);
+        Draw(target, stride, GetBitmap(bitmap), topLeft, topRight, bottomRight, bottomLeft, opacity);
     }
 
     private unsafe void Draw(
         byte* target,
         int stride,
         CachedBitmap source,
-        Point[] corners,
+        Point topLeft,
+        Point topRight,
+        Point bottomRight,
+        Point bottomLeft,
         double opacity)
     {
-        var minX = Math.Min(Math.Min(corners[0].X, corners[1].X), Math.Min(corners[2].X, corners[3].X));
-        var maxX = Math.Max(Math.Max(corners[0].X, corners[1].X), Math.Max(corners[2].X, corners[3].X));
-        var minY = Math.Min(Math.Min(corners[0].Y, corners[1].Y), Math.Min(corners[2].Y, corners[3].Y));
-        var maxY = Math.Max(Math.Max(corners[0].Y, corners[1].Y), Math.Max(corners[2].Y, corners[3].Y));
+        var minX = Math.Min(Math.Min(topLeft.X, topRight.X), Math.Min(bottomRight.X, bottomLeft.X));
+        var maxX = Math.Max(Math.Max(topLeft.X, topRight.X), Math.Max(bottomRight.X, bottomLeft.X));
+        var minY = Math.Min(Math.Min(topLeft.Y, topRight.Y), Math.Min(bottomRight.Y, bottomLeft.Y));
+        var maxY = Math.Max(Math.Max(topLeft.Y, topRight.Y), Math.Max(bottomRight.Y, bottomLeft.Y));
 
         if (!(maxX > 0) || !(maxY > 0) || !(minX < _width) || !(minY < _height))
         {
@@ -239,13 +245,13 @@ public sealed class LineCompositor
         // resampling. Any other scale (1.25x/1.5x DPI included) goes through the
         // bilinear path, matching the old WPF sampling instead of replicating
         // texels and hardening glyph edges.
-        if (TryGetPixelAligned(corners, source, out var left, out var top))
+        if (TryGetPixelAligned(topLeft, topRight, bottomRight, bottomLeft, source, out var left, out var top))
         {
             Blit(target, stride, source, left, top, opacity);
             return;
         }
 
-        Sample(target, stride, source, corners, x0, x1, y0, y1, opacity);
+        Sample(target, stride, source, topLeft, topRight, bottomRight, bottomLeft, x0, x1, y0, y1, opacity);
     }
 
     private unsafe void Blit(
@@ -290,14 +296,17 @@ public sealed class LineCompositor
         byte* target,
         int stride,
         CachedBitmap source,
-        Point[] corners,
+        Point topLeft,
+        Point topRight,
+        Point bottomRight,
+        Point bottomLeft,
         int x0,
         int x1,
         int y0,
         int y1,
         double opacity)
     {
-        if (!TryCreateInverse(corners, out var inverse))
+        if (!TryCreateInverse(topLeft, topRight, bottomRight, bottomLeft, out var inverse))
         {
             return;
         }
@@ -406,7 +415,10 @@ public sealed class LineCompositor
     private static byte ToByte(double value) => (byte)Math.Min(255.0, value + 0.5);
 
     private static bool TryGetPixelAligned(
-        Point[] corners,
+        Point topLeft,
+        Point topRight,
+        Point bottomRight,
+        Point bottomLeft,
         CachedBitmap source,
         out int left,
         out int top)
@@ -414,16 +426,16 @@ public sealed class LineCompositor
         left = 0;
         top = 0;
 
-        if (Math.Abs(corners[0].Y - corners[1].Y) > ParallelTolerance
-            || Math.Abs(corners[3].Y - corners[2].Y) > ParallelTolerance
-            || Math.Abs(corners[0].X - corners[3].X) > ParallelTolerance
-            || Math.Abs(corners[1].X - corners[2].X) > ParallelTolerance)
+        if (Math.Abs(topLeft.Y - topRight.Y) > ParallelTolerance
+            || Math.Abs(bottomLeft.Y - bottomRight.Y) > ParallelTolerance
+            || Math.Abs(topLeft.X - bottomLeft.X) > ParallelTolerance
+            || Math.Abs(topRight.X - bottomRight.X) > ParallelTolerance)
         {
             return false;
         }
 
-        var width = corners[1].X - corners[0].X;
-        var height = corners[2].Y - corners[0].Y;
+        var width = topRight.X - topLeft.X;
+        var height = bottomRight.Y - topLeft.Y;
         if (!(width > 0) || !(height > 0))
         {
             return false;
@@ -435,10 +447,10 @@ public sealed class LineCompositor
             return false;
         }
 
-        var roundedLeft = Math.Round(corners[0].X);
-        var roundedTop = Math.Round(corners[0].Y);
-        if (Math.Abs(corners[0].X - roundedLeft) > ParallelTolerance
-            || Math.Abs(corners[0].Y - roundedTop) > ParallelTolerance)
+        var roundedLeft = Math.Round(topLeft.X);
+        var roundedTop = Math.Round(topLeft.Y);
+        if (Math.Abs(topLeft.X - roundedLeft) > ParallelTolerance
+            || Math.Abs(topLeft.Y - roundedTop) > ParallelTolerance)
         {
             return false;
         }
@@ -452,12 +464,17 @@ public sealed class LineCompositor
     /// Builds the inverse of the homography that maps the unit square to the
     /// destination quad, so a destination pixel can look up its source position.
     /// </summary>
-    private static bool TryCreateInverse(Point[] corners, out Homography inverse)
+    private static bool TryCreateInverse(
+        Point topLeft,
+        Point topRight,
+        Point bottomRight,
+        Point bottomLeft,
+        out Homography inverse)
     {
-        var p0 = corners[0];
-        var p1 = corners[1];
-        var p2 = corners[2];
-        var p3 = corners[3];
+        var p0 = topLeft;
+        var p1 = topRight;
+        var p2 = bottomRight;
+        var p3 = bottomLeft;
 
         var dx1 = p1.X - p2.X;
         var dx2 = p3.X - p2.X;
