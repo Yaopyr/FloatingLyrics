@@ -22,6 +22,10 @@ public static class LineLayoutBuilder
     // Vertical gap between wrapped rows, in DIP.
     private const double WrapGap = 4;
 
+    // Maximum horizontal shift of a wrapped row, in DIP. Rows keep a coherent
+    // offset instead of aligning their left edges exactly.
+    private const double RowShift = 8;
+
     // The window keeps this transparent border around the projected content so
     // the anti-aliased edge of the perspective plane is never clipped.
     private const double Safety = 4;
@@ -50,7 +54,8 @@ public static class LineLayoutBuilder
         TextMeasurer measurer,
         Random random,
         bool motionAllowed,
-        double maxContentWidthDip = 0)
+        double maxContentWidthDip = 0,
+        int maxRows = 0)
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(style);
@@ -153,9 +158,11 @@ public static class LineLayoutBuilder
             ? Math.Max(1, (maxContentWidthDip - Safety * 2) * textureScale)
             : double.PositiveInfinity;
         var maxRowAdvance = Math.Max(1, maxLayoutWidth - padding * 2);
-        var rows = LineWrap.Balance(advanceWidths, maxRowAdvance);
+        var rows = LineWrap.Balance(advanceWidths, maxRowAdvance, maxRows);
         var rowIndexes = new int[unitCount];
         var rowCursors = new double[unitCount];
+        var rowOffsets = new double[rows.Count];
+        var rowShiftPixels = rows.Count > 1 ? RowShift * textureScale : 0;
         var maxRowWidth = 0.0;
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
@@ -168,6 +175,10 @@ public static class LineLayoutBuilder
                 cursor += advanceWidths[i];
             }
 
+            // Each wrapped row gets a stable, coherent left/right nudge so the
+            // rows do not look like a rigid left-aligned block.
+            rowOffsets[rowIndex] = (GlyphSizeRandom.Unit(style.GlyphSizeSeed, 4096 + rowIndex) * 2 - 1)
+                * rowShiftPixels;
             maxRowWidth = Math.Max(maxRowWidth, cursor);
         }
 
@@ -276,7 +287,12 @@ public static class LineLayoutBuilder
             glyphs[i] = new GlyphPlacement(
                 i,
                 glyphBitmaps[i],
-                planeMarginX + rowCursors[i] + spaceWidths[i] + jitterX[i],
+                planeMarginX
+                    + rowShiftPixels
+                    + rowCursors[i]
+                    + rowOffsets[rowIndexes[i]]
+                    + spaceWidths[i]
+                    + jitterX[i],
                 top,
                 restingRotations[i]);
         }

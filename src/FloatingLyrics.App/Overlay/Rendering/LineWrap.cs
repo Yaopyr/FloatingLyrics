@@ -12,7 +12,8 @@ public static class LineWrap
 {
     public static IReadOnlyList<LineRow> Balance(
         IReadOnlyList<double> widths,
-        double maxRowWidth)
+        double maxRowWidth,
+        int maxRows = 0)
     {
         ArgumentNullException.ThrowIfNull(widths);
 
@@ -42,11 +43,19 @@ public static class LineWrap
         // A single word/character can be wider than a row; let it occupy its
         // own row and leave the final shrink to the font fit.
         var effectiveMax = Math.Max(maxRowWidth, widest);
-        var rowCount = CountRows(widths, effectiveMax);
-        if (rowCount <= 1)
+        var naturalRows = CountRows(widths, effectiveMax);
+        if (naturalRows <= 1)
         {
             return [new LineRow(0, widths.Count)];
         }
+
+        // A hard row cap wins over the width cap: the layout is forced into at
+        // most maxRows rows, and the caller's font fit shrinks the text if the
+        // resulting rows are wider than the configured maximum.
+        var rowCount = maxRows > 0 && naturalRows > maxRows
+            ? Math.Min(maxRows, widths.Count)
+            : naturalRows;
+        var dpMaxRowWidth = rowCount < naturalRows ? total : effectiveMax;
 
         var count = widths.Count;
         var prefix = new double[count + 1];
@@ -80,7 +89,7 @@ public static class LineWrap
                 for (var j = i - 1; j >= k - 1; j--)
                 {
                     var rowWidth = prefix[i] - prefix[j];
-                    if (rowWidth > effectiveMax)
+                    if (rowWidth > dpMaxRowWidth)
                     {
                         break;
                     }
@@ -105,7 +114,7 @@ public static class LineWrap
         {
             // A defensive fallback; the greedy path used for rowCount always
             // produces a valid partition.
-            return BuildRows(widths, effectiveMax);
+            return BuildRows(widths, dpMaxRowWidth);
         }
 
         var rows = new List<LineRow>(rowCount);

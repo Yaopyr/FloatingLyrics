@@ -26,6 +26,7 @@ public sealed partial class OverlayManager : IDisposable
 {
     private const double WindowPadding = 120;
     private const double MinFontScale = 0.5;
+    private const int MaxWrappedRows = 2;
     private const double TranslationScale = 0.55;
     private const double TranslationOpacity = 0.85;
     private const int PreviewUnitIntervalMs = 120;
@@ -692,7 +693,8 @@ public sealed partial class OverlayManager : IDisposable
             _measurer,
             _random,
             SystemParameters.ClientAreaAnimation,
-            maxContentWidthDip);
+            maxContentWidthDip,
+            MaxWrappedRows);
 
         // Wrapping usually removes the overflow; this second pass only shrinks
         // the residual introduced by 3D projection, rounding or a single unit
@@ -712,7 +714,8 @@ public sealed partial class OverlayManager : IDisposable
                 _measurer,
                 _random,
                 SystemParameters.ClientAreaAnimation,
-                maxContentWidthDip);
+                maxContentWidthDip,
+                MaxWrappedRows);
 
             // Glyph spacing does not scale perfectly linearly, so a very long
             // line can still overflow after the proportional rebuild. Follow
@@ -740,7 +743,8 @@ public sealed partial class OverlayManager : IDisposable
                         _measurer,
                         _random,
                         SystemParameters.ClientAreaAnimation,
-                        maxContentWidthDip);
+                        maxContentWidthDip,
+                        MaxWrappedRows);
                 }
             }
         }

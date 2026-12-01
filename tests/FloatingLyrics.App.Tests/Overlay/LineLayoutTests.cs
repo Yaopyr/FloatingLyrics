@@ -328,6 +328,46 @@ public class LineLayoutTests
         Assert.InRange(wrapped.ContentSize.Width, 0, 200 + 4);
     }
 
+    [Fact]
+    public void LongLine_NeverExceedsTwoRows()
+    {
+        var line = CreateLine(new string('歌', 30));
+        var animation = CreateAnimation(perspective3D: false);
+
+        var plan = BuildLinePlan(
+            line,
+            CreateStyle(),
+            animation,
+            maxContentWidthDip: 200,
+            maxRows: 2);
+
+        Assert.True(plan.Glyphs.Select(glyph => glyph.Top).Distinct().Count() <= 2);
+    }
+
+    [Fact]
+    public void WrappedRows_AreShiftedHorizontally()
+    {
+        var line = CreateLine(new string('歌', 20));
+        var animation = CreateAnimation(perspective3D: false);
+
+        var plan = BuildLinePlan(
+            line,
+            CreateStyle(),
+            animation,
+            maxContentWidthDip: 200,
+            maxRows: 2);
+
+        var rows = plan.Glyphs
+            .GroupBy(glyph => glyph.Top)
+            .OrderBy(group => group.Key)
+            .ToList();
+        Assert.Equal(2, rows.Count);
+
+        var firstRowLeft = rows[0].Min(glyph => glyph.Left);
+        var secondRowLeft = rows[1].Min(glyph => glyph.Left);
+        Assert.True(Math.Abs(firstRowLeft - secondRowLeft) > 0.1);
+    }
+
     private static void AssertContentCornersInside(LineLayoutPlan plan)
     {
         var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);
@@ -376,7 +416,8 @@ public class LineLayoutTests
         AnimationSettings animation,
         TranslationStyle? translation = null,
         bool motionAllowed = false,
-        double maxContentWidthDip = 0) =>
+        double maxContentWidthDip = 0,
+        int maxRows = 0) =>
         LineLayoutBuilder.Build(
             line,
             style,
@@ -386,7 +427,8 @@ public class LineLayoutTests
             new TextMeasurer(),
             new Random(1234),
             motionAllowed,
-            maxContentWidthDip);
+            maxContentWidthDip,
+            maxRows);
 
     private static LyricLine CreateLine(string text, string? translation = null) => new(
         TimeSpan.Zero,
