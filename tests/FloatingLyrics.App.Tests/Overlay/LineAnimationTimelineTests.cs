@@ -525,6 +525,75 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
+    public void GlitchBurst_LeavesThePopRandomStreamUntouched()
+    {
+        var burstAnimation = CreateAnimation(
+            glitchBurst: true,
+            glitchIntensity: 1,
+            glitchIntervalSeconds: 3);
+        var withBurst = CreateTimeline(
+            CreatePlan(2), burstAnimation, motionAllowed: true, seed: 7);
+        var withoutBurst = CreateTimeline(
+            CreatePlan(2), CreateAnimation(), motionAllowed: true, seed: 7);
+
+        // Sampling a burst timeline reschedules bursts; that must not advance
+        // the shared stream that picks the pop kind and the fly-in direction.
+        var now = Zero;
+        for (var i = 0; i < 400; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            withBurst.Sample(now, 0.016);
+        }
+
+        withBurst.Pop(0, true, now);
+        withoutBurst.Pop(0, true, Zero);
+
+        var popped = withBurst.Sample(now + TimeSpan.FromMilliseconds(100), 0).Glyphs[0];
+        var expected = withoutBurst.Sample(TimeSpan.FromMilliseconds(100), 0).Glyphs[0];
+
+        Assert.Equal(expected.Opacity, popped.Opacity, 9);
+        Assert.Equal(expected.Scale, popped.Scale, 9);
+        Assert.Equal(expected.Rotation, popped.Rotation, 9);
+        Assert.Equal(expected.OffsetX, popped.OffsetX, 9);
+        Assert.Equal(expected.OffsetY, popped.OffsetY, 9);
+    }
+
+    [StaFact]
+    public void GlitchBurst_LeavesTheScatterExitRandomStreamUntouched()
+    {
+        var burstAnimation = CreateAnimation(
+            glitchBurst: true,
+            glitchIntensity: 1,
+            glitchIntervalSeconds: 3);
+        var withBurst = CreateTimeline(
+            CreatePlan(3, textureScale: 2), burstAnimation, motionAllowed: true, seed: 7);
+        var withoutBurst = CreateTimeline(
+            CreatePlan(3, textureScale: 2), CreateAnimation(), motionAllowed: true, seed: 7);
+
+        var now = Zero;
+        for (var i = 0; i < 400; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            withBurst.Sample(now, 0.016);
+        }
+
+        withBurst.BeginExit(ExitEffect.Scatter, 300, now);
+        withoutBurst.BeginExit(ExitEffect.Scatter, 300, Zero);
+
+        var scattered = withBurst.Sample(now + TimeSpan.FromSeconds(1), 0).Glyphs;
+        var expected = withoutBurst.Sample(TimeSpan.FromSeconds(1), 0).Glyphs;
+
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i].OffsetX, scattered[i].OffsetX, 9);
+            Assert.Equal(expected[i].OffsetY, scattered[i].OffsetY, 9);
+            Assert.Equal(expected[i].Rotation, scattered[i].Rotation, 9);
+            Assert.Equal(expected[i].Scale, scattered[i].Scale, 9);
+            Assert.Equal(expected[i].Opacity, scattered[i].Opacity, 9);
+        }
+    }
+
+    [StaFact]
     public void Translation_FadesInOverThreeHundredMilliseconds()
     {
         var plan = CreatePlan(1, translationOpacity: 0.8);

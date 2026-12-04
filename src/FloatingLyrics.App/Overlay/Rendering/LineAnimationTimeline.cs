@@ -56,6 +56,7 @@ public sealed class LineAnimationTimeline
     private readonly double _glitchIntervalSeconds;
     private readonly int _glitchSeedBase;
     private readonly int _burstSeed;
+    private readonly Random? _burstRandom;
     private readonly Random _random;
     private readonly double _textureScale;
     private readonly int _glyphCount;
@@ -137,9 +138,9 @@ public sealed class LineAnimationTimeline
             BuildMotion();
         }
 
-        // Glitch effects are opt-in and share the motion clock. Their seeds are
-        // drawn after the motion setup so enabling them never changes the
-        // legacy float/shake random stream.
+        // Glitch effects are opt-in and derive their seeds from the injected
+        // seed instead of the shared random stream, so enabling them never
+        // shifts the values drawn by the pops and the scatter/reverse exits.
         _glitchEnabled = motionAllowed && (settings.GlitchBurst || settings.GlitchPersistent);
         _glitchBurst = motionAllowed && settings.GlitchBurst;
         _glitchPersistent = motionAllowed && settings.GlitchPersistent;
@@ -148,13 +149,14 @@ public sealed class LineAnimationTimeline
 
         if (_glitchPersistent)
         {
-            _glitchSeedBase = _random.Next();
+            _glitchSeedBase = DeriveGlitchSeed(seed);
         }
 
         if (_glitchBurst)
         {
-            _burstSeed = _random.Next();
-            _nextBurstStart = _glitchIntervalSeconds * (0.5 + _random.NextDouble() * 0.5);
+            _burstSeed = DeriveBurstSeed(seed);
+            _burstRandom = new Random(_burstSeed);
+            _nextBurstStart = _glitchIntervalSeconds * (0.5 + _burstRandom.NextDouble() * 0.5);
         }
 
         // A line without float/shake still needs the clock when a glitch effect
@@ -889,12 +891,13 @@ public sealed class LineAnimationTimeline
     /// Runs the burst scheduler and returns the sine envelope of the active
     /// burst. The next start lives on the glitch clock (so a pause survives),
     /// while the burst window lives on the sample clock, so a stalled frame or
-    /// a seek never leaves a burst stuck on screen.
+    /// a seek never leaves a burst stuck on screen. Its timing draws use a
+    /// dedicated stream, so sampling never advances the shared pop/exit stream.
     /// </summary>
     private bool TryBurstEnvelope(TimeSpan now, out double envelope)
     {
         envelope = 0;
-        if (!_glitchBurst)
+        if (_burstRandom is not { } burstRandom)
         {
             return false;
         }
@@ -903,13 +906,13 @@ public sealed class LineAnimationTimeline
         {
             _burstScheduled = false;
             _nextBurstStart = _burstEndClock
-                + _glitchIntervalSeconds * (0.6 + _random.NextDouble() * 0.8);
+                + _glitchIntervalSeconds * (0.6 + burstRandom.NextDouble() * 0.8);
         }
 
         if (!_burstScheduled && _glitchClock >= _nextBurstStart)
         {
             var duration = MinBurstSeconds
-                + _random.NextDouble() * (MaxBurstSeconds - MinBurstSeconds);
+                + burstRandom.NextDouble() * (MaxBurstSeconds - MinBurstSeconds);
             _burstStart = now;
             _burstEnd = now + TimeSpan.FromSeconds(duration);
             _burstEndClock = _glitchClock + duration;
@@ -926,6 +929,19 @@ public sealed class LineAnimationTimeline
         envelope = Math.Sin(Math.PI * Math.Clamp(p, 0, 1));
         return envelope > 0;
     }
+
+    /// <summary>
+    /// Derives the persistent-texture seed from the timeline seed without
+    /// touching the shared random stream, so the pops and the exits keep the
+    /// same values whether the glitch is on or off.
+    /// </summary>
+    private static int DeriveGlitchSeed(int seed) => unchecked(seed * 73856093 + 19349663);
+
+    /// <summary>
+    /// Derives the display-burst seed from the timeline seed, which also seeds
+    /// the dedicated scheduler stream used by <see cref="TryBurstEnvelope"/>.
+    /// </summary>
+    private static int DeriveBurstSeed(int seed) => unchecked(seed * 83492791 + 49297);
 
     /// <summary>
     /// Signed whole-line jolt for a display burst, one step every 60 ms. The
