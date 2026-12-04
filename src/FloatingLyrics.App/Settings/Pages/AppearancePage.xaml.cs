@@ -5,6 +5,7 @@ using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
+using Wpf.Ui.Controls;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
 
@@ -72,15 +73,20 @@ public partial class AppearancePage : SettingsPageBase
         InitializeComponent();
 
         NumericField.Wire(FontSizeSlider, FontSizeBox);
-        FontSizeBox.ValueChanged += (_, _) => ApplyFromControls();
+        FontSizeBox.ValueChanged += (_, _) =>
+            OnNumericChanged(FontSizeBox, Config.Current.Appearance.FontSize);
         NumericField.Wire(OpacitySlider, OpacityBox);
-        OpacityBox.ValueChanged += (_, _) => ApplyFromControls();
+        OpacityBox.ValueChanged += (_, _) =>
+            OnNumericChanged(OpacityBox, Config.Current.Appearance.Opacity * 100.0);
         NumericField.Wire(OutlineThicknessSlider, OutlineThicknessBox);
-        OutlineThicknessBox.ValueChanged += (_, _) => ApplyFromControls();
+        OutlineThicknessBox.ValueChanged += (_, _) =>
+            OnNumericChanged(OutlineThicknessBox, Config.Current.Appearance.OutlineThickness);
         NumericField.Wire(GlowSlider, GlowBox);
-        GlowBox.ValueChanged += (_, _) => ApplyFromControls();
+        GlowBox.ValueChanged += (_, _) =>
+            OnNumericChanged(GlowBox, Config.Current.Appearance.GlowStrength * 100.0);
         NumericField.Wire(VariationSlider, VariationBox);
-        VariationBox.ValueChanged += (_, _) => ApplyFromControls();
+        VariationBox.ValueChanged += (_, _) =>
+            OnNumericChanged(VariationBox, Config.Current.Appearance.FontSizeVariation * 100.0);
 
         _singleColorField = new ColorField(SingleColorHex, SingleColorSwatches, SingleColorError);
         _singleColorField.ColorChanged += OnColorChanged;
@@ -229,13 +235,14 @@ public partial class AppearancePage : SettingsPageBase
                     appearance.FontFamily = fontFamily;
                 }
 
-                appearance.FontSize = FontSizeBox.Value ?? 0;
+                appearance.FontSize = FontSizeBox.Value ?? config.Appearance.FontSize;
                 if (!string.IsNullOrWhiteSpace(weight))
                 {
                     appearance.FontWeight = weight;
                 }
 
-                appearance.Opacity = (OpacityBox.Value ?? 0) / 100.0;
+                appearance.Opacity =
+                    (OpacityBox.Value ?? config.Appearance.Opacity * 100.0) / 100.0;
                 if (colorMode is ColorMode mode)
                 {
                     appearance.ColorMode = mode;
@@ -249,9 +256,12 @@ public partial class AppearancePage : SettingsPageBase
                 appearance.SingleColor = ToHex(_singleColorField.SelectedColor);
                 appearance.OutlineEnabled = OutlineEnabledSwitch.IsChecked == true;
                 appearance.OutlineColor = ToHex(_outlineColorField.SelectedColor);
-                appearance.OutlineThickness = OutlineThicknessBox.Value ?? 0;
-                appearance.GlowStrength = (GlowBox.Value ?? 0) / 100.0;
-                appearance.FontSizeVariation = (VariationBox.Value ?? 0) / 100.0;
+                appearance.OutlineThickness =
+                    OutlineThicknessBox.Value ?? config.Appearance.OutlineThickness;
+                appearance.GlowStrength =
+                    (GlowBox.Value ?? config.Appearance.GlowStrength * 100.0) / 100.0;
+                appearance.FontSizeVariation =
+                    (VariationBox.Value ?? config.Appearance.FontSizeVariation * 100.0) / 100.0;
                 if (variationMode is { } sizeVariationMode)
                 {
                     appearance.FontSizeVariationMode = sizeVariationMode;
@@ -279,6 +289,33 @@ public partial class AppearancePage : SettingsPageBase
 
         SingleColorPanel.IsEnabled = colorMode is ColorMode.SingleColor;
         OutlineColorPanel.IsEnabled = OutlineEnabledSwitch.IsChecked == true;
+    }
+
+    private void OnNumericChanged(NumberBox box, double currentValue)
+    {
+        if (_loading || _applying)
+        {
+            return;
+        }
+
+        if (box.Value is null)
+        {
+            // An empty box must restore the stored value instead of writing the
+            // range minimum (the old SliderRow restored on empty commits too).
+            _loading = true;
+            try
+            {
+                box.Value = currentValue;
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            return;
+        }
+
+        ApplyFromControls();
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -154,7 +154,24 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
             return;
         }
 
-        var offset = Math.Round(SyncOffsetBox.Value ?? 0, 1);
+        if (SyncOffsetBox.Value is null)
+        {
+            // An empty box must restore the stored offset instead of writing 0
+            // (the old SliderRow restored on empty commits too).
+            _loading = true;
+            try
+            {
+                SyncOffsetBox.Value = Config.Current.Lyrics.SyncOffsetSeconds;
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            return;
+        }
+
+        var offset = Math.Round(SyncOffsetBox.Value ?? Config.Current.Lyrics.SyncOffsetSeconds, 1);
         _applying = true;
         try
         {
