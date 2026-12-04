@@ -69,7 +69,7 @@
         </Style>
     </Window.Resources>
 
-    <Border x:Name="RootBorder" Background="Transparent">
+    <Border x:Name="RootBorder" Background="#01000000">
         <Grid>
             <Grid Margin="2,0,2,0">
                 <Grid.ColumnDefinitions>

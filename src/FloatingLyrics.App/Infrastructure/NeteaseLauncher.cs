@@ -20,6 +20,11 @@ public static class NeteaseLauncher
     private const string MainWindowClass = "OrpheusBrowserHost";
     private const int SwShow = 5;
     private const int SwRestore = 9;
+    private const int HwndTopmost = -1;
+    private const int HwndNoTopmost = -2;
+    private const int SwpNoMove = 0x0002;
+    private const int SwpNoSize = 0x0001;
+    private const int SwpShowWindow = 0x0040;
 
     /// <summary>
     /// Activates a running client, otherwise starts it from disk, otherwise
@@ -84,21 +89,47 @@ public static class NeteaseLauncher
                     continue;
                 }
 
-                if (NativeMethods.IsIconic(handle))
-                {
-                    NativeMethods.ShowWindow(handle, SwRestore);
-                }
-                else
-                {
-                    NativeMethods.ShowWindow(handle, SwShow);
-                }
-
-                NativeMethods.SetForegroundWindow(handle);
+                BringToForeground(handle);
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Raises an existing window to the foreground. The widget is a layered
+    /// <c>WS_EX_NOACTIVATE</c> window, so plain <c>SetForegroundWindow</c> can
+    /// be refused; attaching to the foreground input queue first makes the
+    /// restore reliable. The topmost pulse is reverted immediately, so the
+    /// target window is not left above other applications.
+    /// </summary>
+    private static void BringToForeground(IntPtr handle)
+    {
+        var foreground = NativeMethods.GetForegroundWindow();
+        var foregroundThread = foreground == IntPtr.Zero
+            ? 0
+            : NativeMethods.GetWindowThreadProcessId(foreground, out _);
+        var currentThread = NativeMethods.GetCurrentThreadId();
+        var attached = foregroundThread != 0
+            && foregroundThread != currentThread
+            && NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
+
+        try
+        {
+            NativeMethods.ShowWindow(handle, NativeMethods.IsIconic(handle) ? SwRestore : SwShow);
+            NativeMethods.SetWindowPos(handle, new IntPtr(HwndTopmost), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
+            NativeMethods.SetWindowPos(handle, new IntPtr(HwndNoTopmost), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
+            NativeMethods.BringWindowToTop(handle);
+            NativeMethods.SetForegroundWindow(handle);
+        }
+        finally
+        {
+            if (attached)
+            {
+                NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
+            }
+        }
     }
 
     private static IntPtr FindMainWindow(int processId)
@@ -244,5 +275,30 @@ public static class NeteaseLauncher
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr GetForegroundWindow();
+
+        [DllImport("kernel32.dll")]
+        internal static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetWindowPos(
+            IntPtr hWnd,
+            IntPtr hWndInsertAfter,
+            int x,
+            int y,
+            int cx,
+            int cy,
+            uint uFlags);
     }
 }
