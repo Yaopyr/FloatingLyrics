@@ -21,9 +21,10 @@ public sealed class LineAnimationTimeline
     private const double MinShakePeriodMs = 90;
     private const double MaxShakePeriodMs = 180;
 
-    // A UI-thread stall must not jump the sine phases, so a single step is
-    // capped exactly like the former DispatcherTimer loop.
-    private const double MaxMotionStepSeconds = 0.06;
+    // A UI-thread stall must not jump the sine phases or the music envelope, so
+    // a single per-frame step is capped exactly like the former DispatcherTimer
+    // loop. Ambient motion and music energy share the same cap.
+    private const double MaxFrameStepSeconds = 0.06;
 
     // The dust loop is hard-capped at 2.1 s; the particles themselves are
     // owned by the compositor, this timeline only marks the start.
@@ -65,6 +66,12 @@ public sealed class LineAnimationTimeline
     private readonly LineSample _sample;
     private readonly Dictionary<int, int> _glyphIndexByUnit = [];
     private readonly double _popDurationMs;
+    private readonly IMusicEnergySource? _musicEnergy;
+    private readonly MusicReactiveOptions _musicReactive;
+
+    private double _linePulse;
+    private double _fallbackPulse;
+    private double _previewBeatClock;
 
     private bool _motionControllable;
     private bool _motionEnabled;
@@ -107,7 +114,9 @@ public sealed class LineAnimationTimeline
         LineLayoutPlan plan,
         AnimationSettings settings,
         bool motionAllowed,
-        int seed)
+        int seed,
+        IMusicEnergySource? musicEnergy = null,
+        MusicReactiveOptions musicReactive = default)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(settings);
@@ -115,6 +124,8 @@ public sealed class LineAnimationTimeline
         _plan = plan;
         _settings = settings;
         _motionAllowed = motionAllowed;
+        _musicEnergy = musicEnergy;
+        _musicReactive = musicReactive;
         _random = new Random(seed);
         _textureScale = plan.TextureScale;
         _glyphCount = plan.Glyphs.Count;
@@ -213,6 +224,29 @@ public sealed class LineAnimationTimeline
             FrameVersion++;
             HasActiveFrame = true;
             return;
+        }
+
+        // The glyph keeps the scale captured when it pops: the energy read here
+        // is the punch that accompanied the character, so a quieter follow-up
+        // frame does not shrink it again.
+        if (_musicReactive.Enabled)
+        {
+            var snapshot = _musicEnergy?.Read() ?? MusicEnergySnapshot.Unavailable;
+            if (snapshot.IsAudioAvailable)
+            {
+                var energy = MusicReactiveMapping.GlyphEnergy(snapshot.Level, snapshot.Punch);
+                state.EnergyScale = MusicReactiveMapping.GlyphScaleFactor(
+                    energy,
+                    _musicReactive.Intensity);
+            }
+            else
+            {
+                state.EnergyScale = 1;
+                if (!_musicReactive.SyntheticPreview)
+                {
+                    _fallbackPulse = 1;
+                }
+            }
         }
 
         var options = new List<PopKind>(4);
@@ -426,6 +460,7 @@ public sealed class LineAnimationTimeline
         {
             var resting = _plan.Glyphs[i].RestingRotation;
             var frame = EvaluatePop(_glyphs[i].Pop, now, resting);
+            frame = frame with { Scale = frame.Scale * _glyphs[i].EnergyScale };
 
             if (_motionMode == MotionMode.PerCharacter)
             {
@@ -460,6 +495,8 @@ public sealed class LineAnimationTimeline
             }
         }
 
+        lineScale *= EvaluateMusicScale(deltaSeconds);
+
         _sample.LineOffsetX = lineOffsetX;
         _sample.LineOffsetY = lineOffsetY;
         _sample.LineRotation = lineRotation;
@@ -480,6 +517,13 @@ public sealed class LineAnimationTimeline
     /// </summary>
     private bool ComputeActiveFrame(TimeSpan now)
     {
+        // A live energy source keeps changing the line scale every frame, so the
+        // compositor must keep sampling even when the classic animations idle.
+        if (_musicReactive.Enabled && _glyphCount > 0)
+        {
+            return true;
+        }
+
         // Glitch needs the 16 ms clock to schedule bursts and refresh the
         // persistent noise seed even when float/shake are off.
         if (_glitchEnabled && _motionEnabled)
@@ -510,6 +554,52 @@ public sealed class LineAnimationTimeline
         }
 
         return _exit is not null && !ExitCompleted(now);
+    }
+
+    /// <summary>
+    /// The whole-line scale factor driven by music energy: the live pulse when
+    /// audio is available, otherwise the pop fallback pulse, or a periodic
+    /// synthetic preview pulse when no capture is running. The value is smoothed
+    /// so a sudden punch expands fast and a quiet frame relaxes slowly.
+    /// </summary>
+    private double EvaluateMusicScale(double deltaSeconds)
+    {
+        if (!_musicReactive.Enabled)
+        {
+            return 1;
+        }
+
+        var delta = double.IsNaN(deltaSeconds) || deltaSeconds < 0
+            ? 0
+            : Math.Min(deltaSeconds, MaxFrameStepSeconds);
+        var snapshot = _musicEnergy?.Read() ?? MusicEnergySnapshot.Unavailable;
+        double pulse;
+        if (snapshot.IsAudioAvailable)
+        {
+            pulse = MusicReactiveMapping.LinePulse(snapshot.Level, snapshot.Punch);
+        }
+        else
+        {
+            if (_musicReactive.SyntheticPreview)
+            {
+                _previewBeatClock += delta;
+                if (_previewBeatClock >= 0.5)
+                {
+                    _previewBeatClock -= 0.5;
+                    _fallbackPulse = 1;
+                }
+            }
+
+            pulse = _fallbackPulse;
+        }
+
+        _fallbackPulse = Math.Max(0, _fallbackPulse - delta / 0.18);
+        var tau = pulse > _linePulse ? 0.04 : 0.18;
+        _linePulse += (pulse - _linePulse) * (1 - Math.Exp(-delta / tau));
+        return MusicReactiveMapping.LineScale(
+            _linePulse,
+            _musicReactive.Intensity,
+            _musicReactive.MaxLineScale);
     }
 
     private void BuildMotion()
@@ -579,9 +669,9 @@ public sealed class LineAnimationTimeline
         {
             delta = 0;
         }
-        else if (delta > MaxMotionStepSeconds)
+        else if (delta > MaxFrameStepSeconds)
         {
-            delta = MaxMotionStepSeconds;
+            delta = MaxFrameStepSeconds;
         }
 
         _motionTime += delta;
@@ -603,9 +693,9 @@ public sealed class LineAnimationTimeline
         {
             delta = 0;
         }
-        else if (delta > MaxMotionStepSeconds)
+        else if (delta > MaxFrameStepSeconds)
         {
-            delta = MaxMotionStepSeconds;
+            delta = MaxFrameStepSeconds;
         }
 
         _glitchClock += delta;
@@ -1025,6 +1115,8 @@ public sealed class LineAnimationTimeline
     private sealed class GlyphState
     {
         public PopAnimation? Pop { get; set; }
+
+        public double EnergyScale { get; set; } = 1;
     }
 
     private sealed record PopAnimation(

@@ -140,6 +140,10 @@ public sealed class AnimationConfig
         ExitEffect.Dust,
     ];
 
+    public bool MusicReactiveEnabled { get; set; }
+
+    public double MusicReactiveIntensity { get; set; } = 0.1;
+
     public bool GlitchBurst { get; set; }
 
     public bool GlitchPersistent { get; set; }
@@ -249,6 +253,8 @@ public sealed class AppConfig
             MotionMode = Animation.MotionMode,
             ExitEffect = Animation.ExitEffect,
             ExitEffects = [.. Animation.ExitEffects],
+            MusicReactiveEnabled = Animation.MusicReactiveEnabled,
+            MusicReactiveIntensity = Animation.MusicReactiveIntensity,
             GlitchBurst = Animation.GlitchBurst,
             GlitchPersistent = Animation.GlitchPersistent,
             GlitchIntensity = Animation.GlitchIntensity,
@@ -353,6 +359,7 @@ public sealed class AppConfig
 
         animation.ExitEffects = exitEffects;
         animation.ExitEffect = exitEffects[0];
+        animation.MusicReactiveIntensity = Math.Clamp(animation.MusicReactiveIntensity, 0, 0.3);
 
         animation.GlitchIntensity = Math.Clamp(animation.GlitchIntensity, 0, 1);
         animation.GlitchIntervalSeconds = Math.Clamp(animation.GlitchIntervalSeconds, 3, 15);

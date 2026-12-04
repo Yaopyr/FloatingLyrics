@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using FloatingLyrics.App.Audio;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay.Rendering;
@@ -48,6 +49,7 @@ public sealed partial class OverlayManager : IDisposable
     private readonly LineStyleFactory _styleFactory = new();
     private readonly TextMeasurer _measurer = new();
     private readonly OverlayFrameClock _clock = new();
+    private readonly MusicEnergyService _musicEnergy = new();
     private readonly Random _random;
     private readonly Dictionary<int, VisibleLine> _lines = new();
     private readonly Dictionary<VisibleLine, FadingLine> _fading = new();
@@ -64,6 +66,7 @@ public sealed partial class OverlayManager : IDisposable
     private string _displayDpiSignature;
     private DateTime _lastGlyphCacheLogUtc = DateTime.MinValue;
     private bool _userVisible = true;
+    private bool _playbackActive;
     private bool _disposed;
 
     public OverlayManager(MonitorService monitors, GlyphBitmapCache cache, ConfigService config)
@@ -127,6 +130,8 @@ public sealed partial class OverlayManager : IDisposable
                 HideLine(evt.LineIndex);
                 break;
         }
+
+        UpdateMusicReactiveState();
     }
 
     public void ClearAll(bool animate = true)
@@ -164,6 +169,7 @@ public sealed partial class OverlayManager : IDisposable
         }
 
         UpdateClockState();
+        UpdateMusicReactiveState();
     }
 
     public bool IsUserVisible => _userVisible;
@@ -177,6 +183,39 @@ public sealed partial class OverlayManager : IDisposable
 
         _userVisible = visible;
         ApplyVisibilityToAll();
+        UpdateMusicReactiveState();
+    }
+
+    /// <summary>
+    /// Reports whether lyrics playback is live. Music capture is only kept on
+    /// while the feature is enabled, the overlay is visible, lyrics are on
+    /// screen and playback is active.
+    /// </summary>
+    public void SetPlaybackActive(bool active)
+    {
+        if (_disposed || _playbackActive == active)
+        {
+            return;
+        }
+
+        _playbackActive = active;
+        UpdateMusicReactiveState();
+    }
+
+    private void UpdateMusicReactiveState()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var animation = _config.Current.Animation;
+        var hasLyrics = _lines.Count > 0 || _previewLine is not null;
+        _musicEnergy.SetActive(MusicReactivePolicy.ShouldCapture(
+            animation.MusicReactiveEnabled,
+            _userVisible,
+            hasLyrics,
+            _playbackActive));
     }
 
     /// <summary>
@@ -259,6 +298,8 @@ public sealed partial class OverlayManager : IDisposable
         {
             RebuildPreview(_previewLine, eligible);
         }
+
+        UpdateMusicReactiveState();
     }
 
     /// <summary>True while a synthetic preview line is on screen.</summary>
@@ -285,23 +326,34 @@ public sealed partial class OverlayManager : IDisposable
             _previewLine = null;
         }
 
+        UpdateMusicReactiveState();
+
         var monitor = PickMonitor();
         if (monitor is null)
         {
             UpdateClockState();
+            UpdateMusicReactiveState();
             return;
         }
 
         var line = CreatePreviewLine(text.Trim(), translation);
-        var prepared = Prepare(line, 0, monitor, anchorOverride: null, reservedAnchor: previousAnchor);
+        var prepared = Prepare(
+            line,
+            0,
+            monitor,
+            anchorOverride: null,
+            reservedAnchor: previousAnchor,
+            syntheticPreview: true);
         if (prepared is null)
         {
             UpdateClockState();
+            UpdateMusicReactiveState();
             return;
         }
 
         var visible = new VisibleLine(0, line, prepared, monitor.DpiScale);
         _previewLine = visible;
+        UpdateMusicReactiveState();
 
         ShowSurface(visible);
         ApplyMotion(visible);
@@ -320,6 +372,7 @@ public sealed partial class OverlayManager : IDisposable
         {
             DropSurface(visible);
             UpdateClockState();
+            UpdateMusicReactiveState();
             return;
         }
 
@@ -364,6 +417,7 @@ public sealed partial class OverlayManager : IDisposable
         BeginFade(preview, animate: true);
         ClearIdleGlyphCache();
         UpdateClockState();
+        UpdateMusicReactiveState();
     }
 
     /// <summary>
@@ -451,6 +505,9 @@ public sealed partial class OverlayManager : IDisposable
         }
 
         _fading.Clear();
+
+        UpdateMusicReactiveState();
+        _musicEnergy.Dispose();
     }
 
     private void ShowLine(int lineIndex, LyricDocument document, bool animate)
@@ -615,7 +672,8 @@ public sealed partial class OverlayManager : IDisposable
             preview.Line,
             0,
             target,
-            containing is not null ? preview.Anchor : null);
+            containing is not null ? preview.Anchor : null,
+            syntheticPreview: true);
         if (prepared is null)
         {
             _previewLine = null;
@@ -660,7 +718,8 @@ public sealed partial class OverlayManager : IDisposable
         int lineIndex,
         MonitorInfo monitor,
         PixelRect? anchorOverride,
-        PixelRect? reservedAnchor = null)
+        PixelRect? reservedAnchor = null,
+        bool syntheticPreview = false)
     {
         var config = _config.Current;
         var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
@@ -751,6 +810,16 @@ public sealed partial class OverlayManager : IDisposable
 
         // The old window added a transparent border around the content; the
         // surface keeps it so exit motion and the perspective edge stay inside.
+        var maxLineScale = MusicReactiveMapping.ScaleLimit(
+            plan.ContentSize.Width,
+            plan.ContentSize.Height,
+            WindowPadding);
+        var musicReactive = new MusicReactiveOptions(
+            config.Animation.MusicReactiveEnabled,
+            config.Animation.MusicReactiveIntensity,
+            syntheticPreview,
+            maxLineScale);
+
         var surfaceDip = new Size(
             plan.ContentSize.Width + WindowPadding * 2,
             plan.ContentSize.Height + WindowPadding * 2);
@@ -779,7 +848,9 @@ public sealed partial class OverlayManager : IDisposable
             plan,
             animation,
             SystemParameters.ClientAreaAnimation,
-            _random.Next());
+            _random.Next(),
+            _musicEnergy,
+            musicReactive);
 
         var anchor = anchorOverride is { } preferred
             ? FitAnchor(preferred, plan, monitor, dpiScale, config, reservedAnchor)
@@ -886,6 +957,7 @@ public sealed partial class OverlayManager : IDisposable
                 UpdateClockState();
             }
 
+            UpdateMusicReactiveState();
             return;
         }
 
@@ -911,6 +983,8 @@ public sealed partial class OverlayManager : IDisposable
                 RebuildPreview(preview, eligible);
             }
         }
+
+        UpdateMusicReactiveState();
     }
 
     private IReadOnlyList<MonitorInfo> GetEligibleMonitors()

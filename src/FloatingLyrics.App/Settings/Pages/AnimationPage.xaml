@@ -193,6 +193,31 @@
             </StackPanel>
         </controls:SettingCard>
 
+        <controls:SettingCard Header="音乐律动" Margin="0,0,0,12">
+            <StackPanel>
+                <controls:SettingRow Label="音乐律动"
+                                     Hint="歌词随系统正在播放的声音起伏；仅在歌词显示且音乐播放时采集系统声音，不保存内容。"
+                                     Margin="0,0,0,10">
+                    <controls:ToggleSwitch x:Name="MusicReactiveSwitch"
+                                           AccessibleName="音乐律动"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="律动强度"
+                                     Hint="数值越大，鼓点与逐字大小的起伏越明显；独占模式或受保护音频下会自动改用歌词节奏。">
+                    <controls:SliderRow x:Name="MusicReactiveIntensityRow"
+                                        Minimum="0"
+                                        Maximum="30"
+                                        Unit="%"
+                                        ValueFormat="0"
+                                        Step="1"
+                                        AccessibleName="律动强度"
+                                        IsEnabled="{Binding IsOn, ElementName=MusicReactiveSwitch}"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+            </StackPanel>
+        </controls:SettingCard>
+
         <controls:Expander Header="3D 透视" Margin="0,0,0,12">
             <StackPanel>
                 <controls:SettingRow Label="3D 透视"

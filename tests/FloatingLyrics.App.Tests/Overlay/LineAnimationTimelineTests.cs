@@ -835,6 +835,185 @@ public class LineAnimationTimelineTests
         Assert.False(exitTimeline.HasActiveFrame);
     }
 
+    [StaFact]
+    public void Pop_WithAudioEnergy_AppliesAndKeepsGlyphScale()
+    {
+        var source = new FakeEnergySource { Snapshot = new(1, 1, true) };
+        var timeline = CreateMusicTimeline(CreatePlan(1), source, intensity: 0.2);
+
+        timeline.Pop(0, true, Zero);
+        var first = timeline.Sample(TimeSpan.FromMilliseconds(420), 0).Glyphs[0].Scale;
+        source.Snapshot = new(0, 0, true);
+        var later = timeline.Sample(TimeSpan.FromMilliseconds(1000), 0).Glyphs[0].Scale;
+
+        Assert.Equal(1.2, first, 9);
+        Assert.Equal(1.2, later, 9);
+    }
+
+    [StaFact]
+    public void StaticPop_DoesNotApplyAudioEnergy()
+    {
+        var source = new FakeEnergySource { Snapshot = new(1, 1, true) };
+        var timeline = CreateMusicTimeline(CreatePlan(1), source, intensity: 0.2);
+
+        timeline.Pop(0, false, Zero);
+
+        Assert.Equal(1, timeline.Sample(Zero, 0).Glyphs[0].Scale, 9);
+    }
+
+    [StaFact]
+    public void LineScale_FollowsPunchAndClampsToMax()
+    {
+        var source = new FakeEnergySource { Snapshot = new(1, 1, true) };
+        var timeline = CreateMusicTimeline(CreatePlan(1), source, intensity: 0.3, maxLineScale: 1.1);
+        timeline.Pop(0, false, Zero);
+
+        for (var i = 0; i < 20; i++)
+        {
+            timeline.Sample(TimeSpan.FromMilliseconds(i * 60), 0.06);
+        }
+
+        var loud = timeline.Sample(TimeSpan.FromMilliseconds(1200), 0.06).LineScale;
+        Assert.Equal(1.1, loud, 3);
+
+        source.Snapshot = new(0, 0, true);
+        for (var i = 0; i < 30; i++)
+        {
+            timeline.Sample(TimeSpan.FromMilliseconds(1260 + i * 60), 0.06);
+        }
+
+        var quiet = timeline.Sample(TimeSpan.FromMilliseconds(3500), 0.06).LineScale;
+        Assert.Equal(1.0, quiet, 3);
+    }
+
+    [StaFact]
+    public void MusicReactiveDisabled_KeepsBaseScales()
+    {
+        var source = new FakeEnergySource { Snapshot = new(1, 1, true) };
+        var timeline = CreateMusicTimeline(
+            CreatePlan(1),
+            source,
+            enabled: false,
+            intensity: 0.3,
+            maxLineScale: 1.3);
+        timeline.Pop(0, true, Zero);
+
+        var sample = timeline.Sample(TimeSpan.FromMilliseconds(420), 0);
+
+        Assert.Equal(1, sample.Glyphs[0].Scale, 9);
+        Assert.Equal(1, sample.LineScale, 9);
+    }
+
+    [StaFact]
+    public void NoAudio_UsesFallbackPulseOnPopAndDecays()
+    {
+        var source = new FakeEnergySource { Snapshot = MusicEnergySnapshot.Unavailable };
+        var timeline = CreateMusicTimeline(CreatePlan(1), source, intensity: 0.3);
+        timeline.Pop(0, true, Zero);
+
+        var peak = 0.0;
+        for (var i = 0; i < 10; i++)
+        {
+            peak = Math.Max(
+                peak,
+                timeline.Sample(TimeSpan.FromMilliseconds(i * 60), 0.06).LineScale);
+        }
+
+        Assert.True(peak > 1.05, $"Peak was {peak}");
+
+        for (var i = 0; i < 40; i++)
+        {
+            timeline.Sample(TimeSpan.FromMilliseconds(600 + i * 60), 0.06);
+        }
+
+        Assert.Equal(1.0, timeline.Sample(TimeSpan.FromMilliseconds(3100), 0.06).LineScale, 3);
+    }
+
+    [StaFact]
+    public void SyntheticPreview_WithoutAudio_ProducesPeriodicPulse()
+    {
+        var source = new FakeEnergySource { Snapshot = MusicEnergySnapshot.Unavailable };
+        var timeline = CreateMusicTimeline(
+            CreatePlan(1),
+            source,
+            intensity: 0.2,
+            syntheticPreview: true);
+        timeline.Pop(0, false, Zero);
+
+        var before = 0.0;
+        for (var i = 0; i < 8; i++)
+        {
+            before = Math.Max(
+                before,
+                timeline.Sample(TimeSpan.FromMilliseconds(i * 50), 0.05).LineScale);
+        }
+
+        var after = 0.0;
+        for (var i = 8; i < 20; i++)
+        {
+            after = Math.Max(
+                after,
+                timeline.Sample(TimeSpan.FromMilliseconds(i * 50), 0.05).LineScale);
+        }
+
+        Assert.True(before < 1.01, $"Before pulse was {before}");
+        Assert.True(after > 1.1, $"After pulse was {after}");
+    }
+
+    [StaFact]
+    public void AudioReturning_ReplacesFallbackPulse()
+    {
+        var source = new FakeEnergySource { Snapshot = MusicEnergySnapshot.Unavailable };
+        var timeline = CreateMusicTimeline(CreatePlan(1), source, intensity: 0.3);
+        timeline.Pop(0, true, Zero);
+        for (var i = 0; i < 5; i++)
+        {
+            timeline.Sample(TimeSpan.FromMilliseconds(i * 60), 0.06);
+        }
+
+        source.Snapshot = new(0, 0, true);
+        for (var i = 0; i < 30; i++)
+        {
+            timeline.Sample(TimeSpan.FromMilliseconds(300 + i * 60), 0.06);
+        }
+
+        Assert.Equal(1.0, timeline.Sample(TimeSpan.FromMilliseconds(2200), 0.06).LineScale, 3);
+    }
+
+    [StaFact]
+    public void HasActiveFrame_StaysTrueWhileMusicReactiveEnabled()
+    {
+        var source = new FakeEnergySource { Snapshot = new(0, 0, true) };
+        var timeline = CreateMusicTimeline(CreatePlan(1), source, intensity: 0.1);
+        timeline.Pop(0, false, Zero);
+
+        timeline.Sample(Zero, 0);
+
+        Assert.True(timeline.HasActiveFrame);
+    }
+
+    private sealed class FakeEnergySource : IMusicEnergySource
+    {
+        public MusicEnergySnapshot Snapshot { get; set; }
+
+        public MusicEnergySnapshot Read() => Snapshot;
+    }
+
+    private static LineAnimationTimeline CreateMusicTimeline(
+        LineLayoutPlan plan,
+        FakeEnergySource source,
+        bool enabled = true,
+        double intensity = 0.2,
+        double maxLineScale = 1.3,
+        bool syntheticPreview = false) =>
+        new(
+            plan,
+            CreateAnimation(),
+            motionAllowed: false,
+            seed: 1234,
+            source,
+            new MusicReactiveOptions(enabled, intensity, syntheticPreview, maxLineScale));
+
     private static LineAnimationTimeline CreateTimeline(
         LineLayoutPlan plan,
         AnimationSettings? animation = null,
