@@ -10,14 +10,15 @@ namespace FloatingLyrics.App.Settings.Controls;
 /// <summary>
 /// Captures one key chord (modifiers + a single key) into a read-only TextBox
 /// using the <c>Ctrl+Alt+L</c> format understood by <c>HotkeyManager</c>. An
-/// empty string disables the hotkey. Escape clears the value, Backspace removes
-/// the last token, and a bare key flags an error without changing the value.
+/// empty string disables the hotkey. Escape restores the last committed value,
+/// Backspace clears the value, and a bare key flags an error without changing it.
 /// </summary>
 internal sealed class HotkeyField
 {
     private readonly TextBox _box;
     private readonly TextBlock _errorText;
     private readonly HotkeyEditState _editState = new();
+    private string _committedValue = string.Empty;
 
     public HotkeyField(TextBox box, TextBlock errorText, string accessibleName)
     {
@@ -26,7 +27,7 @@ internal sealed class HotkeyField
 
         box.IsReadOnly = true;
         AutomationProperties.SetName(box, accessibleName);
-        AutomationProperties.SetHelpText(box, "按下修饰键和一个按键；Backspace 删除，Escape 清空。");
+        AutomationProperties.SetHelpText(box, "按下修饰键和一个按键；Backspace 清除，Escape 取消未保存编辑。");
 
         box.PreviewKeyDown += OnPreviewKeyDown;
         box.LostKeyboardFocus += OnLostKeyboardFocus;
@@ -50,6 +51,7 @@ internal sealed class HotkeyField
             }
 
             _box.Text = value;
+            _committedValue = value;
             _editState.SetExternalValue();
         }
     }
@@ -62,7 +64,17 @@ internal sealed class HotkeyField
         set => _errorText.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public void ClearDirty() => _editState.SetExternalValue();
+    public void ClearDirty()
+    {
+        _committedValue = Combination;
+        _editState.SetExternalValue();
+    }
+
+    public void Clear()
+    {
+        SetFromUser(string.Empty);
+        HasError = false;
+    }
 
     internal bool HandleKey(Key key, ModifierKeys modifiers)
     {
@@ -74,14 +86,15 @@ internal sealed class HotkeyField
 
         if (key == Key.Escape)
         {
-            SetFromUser(string.Empty);
+            _box.Text = _committedValue;
+            _editState.SetExternalValue();
             HasError = false;
             return true;
         }
 
         if (key == Key.Back)
         {
-            RemoveLastToken();
+            Clear();
             return true;
         }
 
@@ -136,24 +149,6 @@ internal sealed class HotkeyField
         _editState.MarkEdited();
         CombinationChanged?.Invoke(this, value);
     }
-
-    private void RemoveLastToken()
-    {
-        var tokens = ParseTokens(Combination);
-        if (tokens.Count > 0)
-        {
-            tokens.RemoveAt(tokens.Count - 1);
-        }
-
-        // A lone modifier is not a chord; clear instead of leaving a stub.
-        SetFromUser(tokens.Count >= 2 ? string.Join("+", tokens) : string.Empty);
-        HasError = false;
-    }
-
-    private static List<string> ParseTokens(string combination) =>
-        string.IsNullOrWhiteSpace(combination)
-            ? []
-            : [.. combination.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
     private static bool IsModifier(Key key) =>
         key is Key.LeftCtrl or Key.RightCtrl

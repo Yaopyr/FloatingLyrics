@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
@@ -17,6 +18,13 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
 {
     private static readonly TimeSpan SongRefreshInterval = TimeSpan.FromSeconds(1);
 
+    private static readonly SettingOption[] SplitModeOptions =
+    [
+        new("自动：中文按字，英文按词", LyricSplitMode.Auto),
+        new("始终按字", LyricSplitMode.Character),
+        new("始终按词", LyricSplitMode.Word),
+    ];
+
     private readonly LyricEngine _engine;
     private readonly DispatcherTimer _songTimer;
 
@@ -34,8 +42,11 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
 
         NumericField.Wire(SyncOffsetSlider, SyncOffsetBox);
         SyncOffsetBox.ValueChanged += (_, _) => OnSyncOffsetChanged();
-        FollowAnyPlayerSwitch.Checked += OnFollowAnyPlayerChanged;
-        FollowAnyPlayerSwitch.Unchecked += OnFollowAnyPlayerChanged;
+        SplitModeBox.ItemsSource = SplitModeOptions;
+        TranslationSwitch.Checked += OnLyricSettingChanged;
+        TranslationSwitch.Unchecked += OnLyricSettingChanged;
+        ShowTaskbarWidgetSwitch.Checked += OnLyricSettingChanged;
+        ShowTaskbarWidgetSwitch.Unchecked += OnLyricSettingChanged;
 
         _songTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = SongRefreshInterval };
         _songTimer.Tick += OnSongTick;
@@ -63,7 +74,7 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
         StopSongTimer();
     }
 
-    protected override string SectionTitle => "播放";
+    protected override string SectionTitle => "播放与歌词";
 
     protected override void ResetScope(AppConfig config) =>
         SettingsResetScopes.ResetPlayback(config);
@@ -122,7 +133,11 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
         {
             SyncOffsetBox.Value = Config.Current.Lyrics.SyncOffsetSeconds;
             SyncOffsetSlider.Value = Config.Current.Lyrics.SyncOffsetSeconds;
-            FollowAnyPlayerSwitch.IsChecked = Config.Current.System.FollowAnyPlayer;
+            NeteaseSourceRadio.IsChecked = !Config.Current.System.FollowAnyPlayer;
+            AnyPlayerSourceRadio.IsChecked = Config.Current.System.FollowAnyPlayer;
+            SplitModeBox.SelectedValue = Config.Current.Lyrics.SplitMode;
+            TranslationSwitch.IsChecked = Config.Current.Lyrics.ShowTranslation;
+            ShowTaskbarWidgetSwitch.IsChecked = Config.Current.System.ShowTaskbarWidget;
         }
         finally
         {
@@ -182,6 +197,16 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
         }
     }
 
+    private void OnResetSyncOffsetClick(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _applying)
+        {
+            return;
+        }
+
+        SyncOffsetBox.Value = 0;
+    }
+
     private void OnFollowAnyPlayerChanged(object? sender, RoutedEventArgs e)
     {
         if (_loading || _applying)
@@ -189,11 +214,43 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
             return;
         }
 
-        var followAnyPlayer = FollowAnyPlayerSwitch.IsChecked == true;
+        var followAnyPlayer = AnyPlayerSourceRadio.IsChecked == true;
         _applying = true;
         try
         {
             Config.Update(config => config.System.FollowAnyPlayer = followAnyPlayer);
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
+
+    private void OnLyricSelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        ApplyLyricSettings();
+
+    private void OnLyricSettingChanged(object? sender, RoutedEventArgs e) => ApplyLyricSettings();
+
+    private void ApplyLyricSettings()
+    {
+        if (_loading || _applying)
+        {
+            return;
+        }
+
+        _applying = true;
+        try
+        {
+            Config.Update(config =>
+            {
+                if (SplitModeBox.SelectedValue is LyricSplitMode splitMode)
+                {
+                    config.Lyrics.SplitMode = splitMode;
+                }
+
+                config.Lyrics.ShowTranslation = TranslationSwitch.IsChecked == true;
+                config.System.ShowTaskbarWidget = ShowTaskbarWidgetSwitch.IsChecked == true;
+            });
         }
         finally
         {

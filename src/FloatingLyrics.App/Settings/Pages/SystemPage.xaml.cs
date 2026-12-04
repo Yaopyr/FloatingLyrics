@@ -40,6 +40,9 @@ public partial class SystemPage : SettingsPageBase
         _toggleHotkey = new HotkeyField(ToggleHotkeyBox, ToggleHotkeyError, "显示/隐藏歌词");
         _pauseHotkey = new HotkeyField(PauseHotkeyBox, PauseHotkeyError, "暂停/恢复歌词");
         _settingsHotkey = new HotkeyField(SettingsHotkeyBox, SettingsHotkeyError, "打开设置");
+        _toggleHotkey.CombinationChanged += OnHotkeyCombinationChanged;
+        _pauseHotkey.CombinationChanged += OnHotkeyCombinationChanged;
+        _settingsHotkey.CombinationChanged += OnHotkeyCombinationChanged;
 
         AutoStartSwitch.Checked += OnAutoStartChanged;
         AutoStartSwitch.Unchecked += OnAutoStartChanged;
@@ -200,7 +203,9 @@ public partial class SystemPage : SettingsPageBase
         Notify(message);
     }
 
-    private void OnSaveHotkeysClick(object sender, RoutedEventArgs e)
+    private void OnHotkeyCombinationChanged(object? sender, string value) => SaveHotkeys();
+
+    private void SaveHotkeys()
     {
         if (_loading || _applying)
         {
@@ -248,6 +253,27 @@ public partial class SystemPage : SettingsPageBase
         LoadFromConfig(force: true);
         SetStatus("热键已保存并生效", isError: false);
         Notify("热键已保存并生效");
+    }
+
+    private void OnClearHotkeyClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Wpf.Ui.Controls.Button { Tag: string target })
+        {
+            return;
+        }
+
+        switch (target)
+        {
+            case "Toggle":
+                _toggleHotkey.Clear();
+                break;
+            case "Pause":
+                _pauseHotkey.Clear();
+                break;
+            case "Settings":
+                _settingsHotkey.Clear();
+                break;
+        }
     }
 
     private void MarkHotkeyErrors(IReadOnlyList<HotkeyFailure> failures)
