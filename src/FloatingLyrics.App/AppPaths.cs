@@ -18,6 +18,17 @@ public static class AppPaths
 
     public static string LogsDirectory => Path.Combine(Root, "logs");
 
+    /// <summary>
+    /// Low-integrity processes cannot write under Roaming AppData. LocalLow
+    /// stays writable and is where the log writer falls back.
+    /// </summary>
+    public static string LocalLowLogsDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        "AppData",
+        "LocalLow",
+        "FloatingLyrics",
+        "logs");
+
     public static void EnsureCreated()
     {
         Directory.CreateDirectory(Root);
