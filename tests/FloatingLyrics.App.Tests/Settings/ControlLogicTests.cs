@@ -4,40 +4,11 @@ using FloatingLyrics.App.Settings.Controls;
 namespace FloatingLyrics.App.Tests.Settings;
 
 /// <summary>
-/// Pure helpers behind the settings controls: slider step snapping, the
-/// #RRGGBB parser shared by the colour picker, and the hotkey dirty flag.
+/// Pure helpers behind the settings controls: the #RRGGBB parser shared by
+/// the colour field, and the hotkey dirty flag.
 /// </summary>
 public class ControlLogicTests
 {
-    [Theory]
-    [InlineData(27.4, 1.0, 27.0)]
-    [InlineData(27.6, 1.0, 28.0)]
-    [InlineData(-0.4, 1.0, 0.0)]
-    [InlineData(4.6, 2.0, 4.0)]
-    public void Round_ReturnsNearestMultipleOfStep(double value, double step, double expected)
-    {
-        Assert.Equal(expected, SliderStep.Round(value, step));
-    }
-
-    [Theory]
-    [InlineData(0.0)]
-    [InlineData(-2.5)]
-    public void Round_WithNonPositiveStep_ReturnsValueUnchanged(double step)
-    {
-        Assert.Equal(12.34, SliderStep.Round(12.34, step));
-    }
-
-    [Fact]
-    public void Snap_RoundsToStepAndClampsToRange()
-    {
-        Assert.Equal(10, SliderStep.Snap(10.4, 0, 100, 1));
-        Assert.Equal(0, SliderStep.Snap(-5, 0, 100, 1));
-        Assert.Equal(100, SliderStep.Snap(150, 0, 100, 1));
-
-        // Reversed bounds behave like Min/Max, matching SliderRow.
-        Assert.Equal(6, SliderStep.Snap(5.6, 10, 0, 1));
-    }
-
     [Fact]
     public void ColorHex_ParsesHashPrefixedColourCaseInsensitively()
     {

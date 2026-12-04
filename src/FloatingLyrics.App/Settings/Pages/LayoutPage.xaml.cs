@@ -260,7 +260,7 @@ public partial class LayoutPage : SettingsPageBase
         if (box.Value is null)
         {
             // An empty box must restore the stored value instead of writing the
-            // range minimum (the old SliderRow restored on empty commits too).
+            // range minimum.
             _loading = true;
             try
             {

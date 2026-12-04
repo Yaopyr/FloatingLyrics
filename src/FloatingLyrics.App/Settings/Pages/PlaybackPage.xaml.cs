@@ -156,8 +156,7 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
 
         if (SyncOffsetBox.Value is null)
         {
-            // An empty box must restore the stored offset instead of writing 0
-            // (the old SliderRow restored on empty commits too).
+            // An empty box must restore the stored offset instead of writing 0.
             _loading = true;
             try
             {
