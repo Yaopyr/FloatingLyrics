@@ -1,7 +1,6 @@
 using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
+using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 
 namespace FloatingLyrics.App.Tests.Overlay;
@@ -313,7 +312,7 @@ public class LineCompositorTests
         AssertPixel(pixels, 32, 9, 20, 0, 0, 0, 0);
     }
 
-    private static BitmapSource CreateBitmap(int width, int height, bool white)
+    private static GlyphBitmap CreateBitmap(int width, int height, bool white)
     {
         var stride = width * 4;
         var pixels = new byte[stride * height];
@@ -329,21 +328,11 @@ public class LineCompositorTests
             }
         }
 
-        var bitmap = BitmapSource.Create(
-            width,
-            height,
-            96,
-            96,
-            PixelFormats.Pbgra32,
-            null,
-            pixels,
-            stride);
-        bitmap.Freeze();
-        return bitmap;
+        return new GlyphBitmap(pixels, width, height, width, height);
     }
 
     private static LineLayoutPlan CreateGlyphPlan(
-        BitmapSource bitmap,
+        GlyphBitmap bitmap,
         double left = 0,
         double top = 0)
     {

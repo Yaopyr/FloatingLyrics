@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using Point = System.Windows.Point;
 using Size = System.Windows.Size;
@@ -13,8 +12,8 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// never allocates a line-sized managed array. The algorithm is a port of the
 /// measured RenderProbe compositor: project every bitmap quad through the same
 /// plane matrix, inverse-map each destination pixel with bilinear sampling and
-/// blend premultiplied source-over. Bitmaps must be Pbgra32, which is what
-/// <see cref="GlyphBitmapCache"/> bakes.
+/// blend premultiplied source-over. Glyph pixels must be premultiplied BGRA32,
+/// which is what <see cref="GlyphBitmapCache"/> bakes.
 /// </summary>
 public sealed class LineCompositor
 {
@@ -22,18 +21,8 @@ public sealed class LineCompositor
     // their endpoints land this close; device pixels are far coarser.
     private const double ParallelTolerance = 1e-6;
 
-    // A line surface normally owns one compositor, so this cache only covers
-    // the line's glyphs and its translation. The cap guards a compositor that
-    // is reused across many lines without letting stale pixel copies pile up.
-    private const int BitmapCacheCapacity = 512;
-
     private readonly int _width;
     private readonly int _height;
-
-    // Frozen bitmaps never change, so their pixel copy is fetched once and
-    // reused every frame; reference equality keeps distinct bitmaps separate.
-    private readonly Dictionary<BitmapSource, CachedBitmap> _bitmaps =
-        new(ReferenceEqualityComparer.Instance);
 
     public LineCompositor(int pixelWidth, int pixelHeight)
     {
@@ -176,7 +165,7 @@ public sealed class LineCompositor
     private unsafe void RenderBitmap(
         byte* target,
         int stride,
-        BitmapSource bitmap,
+        GlyphBitmap bitmap,
         Rect bounds,
         GlyphFrame frame,
         Size planeSize,
@@ -209,13 +198,13 @@ public sealed class LineCompositor
             bottomLeft = new Point(bottomLeft.X + offsetX, bottomLeft.Y + offsetY);
         }
 
-        Draw(target, stride, GetBitmap(bitmap), topLeft, topRight, bottomRight, bottomLeft, opacity);
+        Draw(target, stride, bitmap, topLeft, topRight, bottomRight, bottomLeft, opacity);
     }
 
     private unsafe void Draw(
         byte* target,
         int stride,
-        CachedBitmap source,
+        GlyphBitmap source,
         Point topLeft,
         Point topRight,
         Point bottomRight,
@@ -257,15 +246,15 @@ public sealed class LineCompositor
     private unsafe void Blit(
         byte* target,
         int stride,
-        CachedBitmap source,
+        GlyphBitmap source,
         int left,
         int top,
         double opacity)
     {
         var x0 = Math.Max(0, left);
         var y0 = Math.Max(0, top);
-        var x1 = Math.Min(_width, left + source.Width);
-        var y1 = Math.Min(_height, top + source.Height);
+        var x1 = Math.Min(_width, left + source.PixelWidth);
+        var y1 = Math.Min(_height, top + source.PixelHeight);
         if (x1 <= x0 || y1 <= y0)
         {
             return;
@@ -275,7 +264,7 @@ public sealed class LineCompositor
         {
             for (var y = y0; y < y1; y++)
             {
-                var sourceRow = (y - top) * source.Width * 4;
+                var sourceRow = (y - top) * source.PixelWidth * 4;
                 var destinationRow = y * stride;
                 for (var x = x0; x < x1; x++)
                 {
@@ -295,7 +284,7 @@ public sealed class LineCompositor
     private unsafe void Sample(
         byte* target,
         int stride,
-        CachedBitmap source,
+        GlyphBitmap source,
         Point topLeft,
         Point topRight,
         Point bottomRight,
@@ -311,8 +300,8 @@ public sealed class LineCompositor
             return;
         }
 
-        var sourceWidth = source.Width;
-        var sourceHeight = source.Height;
+        var sourceWidth = source.PixelWidth;
+        var sourceHeight = source.PixelHeight;
         fixed (byte* pixels = source.Pixels)
         {
             for (var y = y0; y <= y1; y++)
@@ -419,7 +408,7 @@ public sealed class LineCompositor
         Point topRight,
         Point bottomRight,
         Point bottomLeft,
-        CachedBitmap source,
+        GlyphBitmap source,
         out int left,
         out int top)
     {
@@ -441,8 +430,8 @@ public sealed class LineCompositor
             return false;
         }
 
-        if (Math.Abs(width / source.Width - 1) > ParallelTolerance
-            || Math.Abs(height / source.Height - 1) > ParallelTolerance)
+        if (Math.Abs(width / source.PixelWidth - 1) > ParallelTolerance
+            || Math.Abs(height / source.PixelHeight - 1) > ParallelTolerance)
         {
             return false;
         }
@@ -545,29 +534,6 @@ public sealed class LineCompositor
         return true;
     }
 
-    private CachedBitmap GetBitmap(BitmapSource bitmap)
-    {
-        if (_bitmaps.TryGetValue(bitmap, out var cached))
-        {
-            return cached;
-        }
-
-        var width = bitmap.PixelWidth;
-        var height = bitmap.PixelHeight;
-        var stride = width * 4;
-        var pixels = new byte[stride * height];
-        bitmap.CopyPixels(pixels, stride, 0);
-
-        if (_bitmaps.Count >= BitmapCacheCapacity)
-        {
-            _bitmaps.Clear();
-        }
-
-        cached = new CachedBitmap(pixels, width, height);
-        _bitmaps[bitmap] = cached;
-        return cached;
-    }
-
     private readonly record struct Homography(
         double A,
         double B,
@@ -578,6 +544,4 @@ public sealed class LineCompositor
         double G,
         double H,
         double K);
-
-    private sealed record CachedBitmap(byte[] Pixels, int Width, int Height);
 }

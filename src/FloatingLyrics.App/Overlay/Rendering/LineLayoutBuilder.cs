@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using FloatingLyrics.Core.Lyrics;
 using Color = System.Windows.Media.Color;
@@ -82,7 +81,7 @@ public static class LineLayoutBuilder
         // glow/outline padding stays out of the advance so that padding can
         // overlap instead of widening every line.
         var unitCount = line.Units.Count;
-        var glyphBitmaps = new BitmapSource[unitCount];
+        var glyphBitmaps = new GlyphBitmap[unitCount];
         var spaceWidths = new double[unitCount];
         var advanceWidths = new double[unitCount];
         var baseHeights = new double[unitCount];
@@ -193,7 +192,7 @@ public static class LineLayoutBuilder
         var rowStride = glyphHeight + WrapGap * textureScale;
         var textHeight = rowCount * rowStride + glyphHeight;
         var translationTop = textHeight + TranslationGap * textureScale;
-        BitmapSource? translationBitmap = null;
+        GlyphBitmap? translationBitmap = null;
         var translationWidth = 0.0;
         var translationOpacity = 0.0;
         if (translation is not null && !string.IsNullOrWhiteSpace(line.Translation))

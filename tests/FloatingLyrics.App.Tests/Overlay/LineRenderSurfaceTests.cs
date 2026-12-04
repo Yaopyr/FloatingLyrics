@@ -1,6 +1,4 @@
 using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
@@ -204,7 +202,7 @@ public class LineRenderSurfaceTests
         Assert.Equal(0.5, Assert.Single(presenter.Presents).Opacity);
     }
 
-    private static LineLayoutPlan CreatePlan(BitmapSource bitmap) =>
+    private static LineLayoutPlan CreatePlan(GlyphBitmap bitmap) =>
         new(
             [new GlyphPlacement(0, bitmap, 0, 0, 0)],
             null,
@@ -242,7 +240,7 @@ public class LineRenderSurfaceTests
         Mode: MotionMode.WholeLine,
         Exit: ExitEffect.Fade);
 
-    private static BitmapSource CreateWhiteBitmap(int width, int height)
+    private static GlyphBitmap CreateWhiteBitmap(int width, int height)
     {
         var stride = width * 4;
         var pixels = new byte[stride * height];
@@ -255,17 +253,7 @@ public class LineRenderSurfaceTests
             pixels[i + 3] = 255;
         }
 
-        var bitmap = BitmapSource.Create(
-            width,
-            height,
-            96,
-            96,
-            PixelFormats.Pbgra32,
-            null,
-            pixels,
-            stride);
-        bitmap.Freeze();
-        return bitmap;
+        return new GlyphBitmap(pixels, width, height, width, height);
     }
 
     private sealed class FakeLayerPresenter : ILayerPresenter

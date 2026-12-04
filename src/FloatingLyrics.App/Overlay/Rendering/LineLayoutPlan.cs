@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using Size = System.Windows.Size;
 
@@ -13,7 +12,7 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// </summary>
 public sealed record GlyphPlacement(
     int UnitIndex,
-    BitmapSource Bitmap,
+    GlyphBitmap Bitmap,
     double Left,
     double Top,
     double RestingRotation);
@@ -32,7 +31,7 @@ public sealed record GlyphPlacement(
 /// <param name="ContentSize">Window content size in DIPs, including the safety offset.</param>
 public sealed record LineLayoutPlan(
     IReadOnlyList<GlyphPlacement> Glyphs,
-    BitmapSource? Translation,
+    GlyphBitmap? Translation,
     double TranslationLeft,
     double TranslationTop,
     double TranslationOpacity,

@@ -8,7 +8,7 @@ using Point = System.Windows.Point;
 namespace FloatingLyrics.App.Overlay;
 
 /// <summary>
-/// Bakes each glyph string (outline + glow + fill) into a frozen bitmap so the
+/// Bakes each glyph string (outline + glow + fill) into cached raw pixels so the
 /// render path never uses per-glyph <c>DropShadowEffect</c> or live geometry.
 /// </summary>
 public sealed class GlyphBitmapCache
@@ -40,7 +40,7 @@ public sealed class GlyphBitmapCache
     /// </summary>
     public long EstimatedBytes { get; private set; }
 
-    public BitmapSource Get(string text, GlyphStyle style)
+    public GlyphBitmap Get(string text, GlyphStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
 
@@ -86,10 +86,9 @@ public sealed class GlyphBitmapCache
         }
     }
 
-    private static long EntryBytes(BitmapSource bitmap) =>
-        (long)bitmap.PixelWidth * bitmap.PixelHeight * 4;
+    private static long EntryBytes(GlyphBitmap bitmap) => bitmap.Pixels.Length;
 
-    private BitmapSource Render(string text, GlyphStyle style)
+    private GlyphBitmap Render(string text, GlyphStyle style)
     {
         var metrics = _measurer.Measure(text, style);
         var padding = ComputePadding(style);
@@ -130,8 +129,13 @@ public sealed class GlyphBitmapCache
             96 * dpi,
             PixelFormats.Pbgra32);
         target.Render(visual);
-        target.Freeze();
-        return target;
+
+        // Copy the baked pixels out so the cache holds a plain managed array;
+        // the RenderTargetBitmap and its native surface can then be collected.
+        var stride = pixelWidth * 4;
+        var pixels = new byte[stride * pixelHeight];
+        target.CopyPixels(pixels, stride, 0);
+        return new GlyphBitmap(pixels, pixelWidth, pixelHeight, pixelWidth / dpi, pixelHeight / dpi);
     }
 
     private static void DrawGlow(DrawingContext context, Geometry geometry, GlyphStyle style)
@@ -162,5 +166,5 @@ public sealed class GlyphBitmapCache
 
     private readonly record struct Key(string Text, GlyphStyle Style);
 
-    private sealed record Entry(Key Key, BitmapSource Bitmap, long Bytes);
+    private sealed record Entry(Key Key, GlyphBitmap Bitmap, long Bytes);
 }

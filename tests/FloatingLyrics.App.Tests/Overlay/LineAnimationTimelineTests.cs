@@ -1,6 +1,4 @@
 using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
@@ -504,15 +502,7 @@ public class LineAnimationTimelineTests
         double textureScale = 1,
         double? translationOpacity = null)
     {
-        var bitmap = BitmapSource.Create(
-            1,
-            1,
-            96,
-            96,
-            PixelFormats.Pbgra32,
-            null,
-            new byte[4],
-            4);
+        var bitmap = new GlyphBitmap(new byte[4], 1, 1, 1, 1);
         var glyphs = new GlyphPlacement[glyphCount];
         for (var i = 0; i < glyphCount; i++)
         {

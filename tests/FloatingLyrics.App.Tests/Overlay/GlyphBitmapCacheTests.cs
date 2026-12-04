@@ -47,6 +47,20 @@ public class GlyphBitmapCacheTests
     }
 
     [StaFact]
+    public void Get_ReturnsRawPremultipliedPixels()
+    {
+        var cache = new GlyphBitmapCache();
+        var style = CreateStyle();
+
+        var bitmap = cache.Get("A", style);
+
+        Assert.Equal(bitmap.PixelWidth * bitmap.PixelHeight * 4, bitmap.Pixels.Length);
+        Assert.True(bitmap.Width > 0);
+        Assert.True(bitmap.Height > 0);
+        Assert.Contains(bitmap.Pixels.Where((_, index) => index % 4 == 3), alpha => alpha > 0);
+    }
+
+    [StaFact]
     public void SameKeyHit_DoesNotAddEstimatedBytes()
     {
         var cache = new GlyphBitmapCache();
