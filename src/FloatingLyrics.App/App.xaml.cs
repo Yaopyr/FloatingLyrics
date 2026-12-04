@@ -48,8 +48,6 @@ public partial class App : System.Windows.Application
     };
     private bool _exitRequested;
     private bool _exiting;
-    private bool _neteaseWarningShown;
-    private bool _neteaseOpenInFlight;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -126,7 +124,6 @@ public partial class App : System.Windows.Application
             _overlay,
             OpenSettings,
             RequestExit,
-            OpenNetease,
             () => _ = CheckForUpdatesAsync(manual: true));
         _tray = new TrayIcon(_engine, _appMenu, OpenSettings);
         AppLog.Info("Tray icon created.");
@@ -135,7 +132,7 @@ public partial class App : System.Windows.Application
         // lyrics engine follows any player, so it gets a dedicated NetEase-only
         // watcher. TaskbarWidgetController takes ownership and disposes it.
         var widgetWatcher = new SmtcPlaybackWatcher(followAnyPlayer: false);
-        _taskbarWidget = new TaskbarWidgetController(widgetWatcher, widgetWatcher, _appMenu, OpenNetease);
+        _taskbarWidget = new TaskbarWidgetController(widgetWatcher, widgetWatcher, _appMenu);
         _taskbarWidget.Start();
         _taskbarWidget.SetFullscreenHidden(_fullscreen.IsFullscreen);
         _taskbarWidget.SetEnabled(_config.Current.System.ShowTaskbarWidget);
@@ -500,57 +497,6 @@ public partial class App : System.Windows.Application
 
         _settingsWindow = null;
         AppLog.Info("Settings window closed.");
-    }
-
-    /// <summary>
-    /// Shared entry point for "open NetEase" from the tray/menu and the taskbar
-    /// widget cover. The launcher enumerates processes, reads the registry and
-    /// windows, so it always runs on a worker thread, and a failure shows the
-    /// tray hint at most once per session.
-    /// </summary>
-    private void OpenNetease(string? sourceId) => _ = OpenNeteaseAsync(sourceId);
-
-    private async Task OpenNeteaseAsync(string? sourceId)
-    {
-        // A launch can poll for several seconds; ignore repeated clicks while
-        // one is still running so they do not stack protocol launches.
-        if (_neteaseOpenInFlight)
-        {
-            return;
-        }
-
-        _neteaseOpenInFlight = true;
-        try
-        {
-            bool opened;
-            try
-            {
-                opened = await Task.Run(() => NeteaseLauncher.TryOpen(sourceId)).ConfigureAwait(true);
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("NetEase client open failed unexpectedly.", ex);
-                opened = false;
-            }
-
-            if (opened)
-            {
-                AppLog.Info("NetEase client opened.");
-                return;
-            }
-
-            if (_neteaseWarningShown)
-            {
-                return;
-            }
-
-            _neteaseWarningShown = true;
-            _tray?.ShowWarning("无法打开网易云音乐客户端，请手动启动");
-        }
-        finally
-        {
-            _neteaseOpenInFlight = false;
-        }
     }
 
     private void RequestExit()

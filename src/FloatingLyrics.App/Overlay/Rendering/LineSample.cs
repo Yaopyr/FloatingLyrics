@@ -21,6 +21,29 @@ public readonly record struct GlyphFrame(
     bool TransformOffset = false);
 
 /// <summary>
+/// Screen-space glitch parameters of one sampled frame, consumed by the
+/// compositor's post-processing passes. Values are DIPs and independent of
+/// the texture scale. <see cref="Opacity"/> is the display-burst brightness
+/// wobble only; the exit fade owns <see cref="LineSample.Opacity"/>, so the
+/// two never double-fade. <see cref="None"/> means every pass is skipped.
+/// </summary>
+public readonly record struct GlitchFrame(
+    double RgbSplitDip,
+    double SliceShiftDip,
+    double StaticAmount,
+    double LineShiftDip,
+    double ScanlineAmount,
+    double Opacity,
+    int Seed)
+{
+    public static readonly GlitchFrame None = new(0, 0, 0, 0, 0, 1, 0);
+
+    public bool Active =>
+        RgbSplitDip > 0 || SliceShiftDip > 0 || StaticAmount > 0
+        || LineShiftDip != 0 || ScanlineAmount > 0 || Opacity < 1;
+}
+
+/// <summary>
 /// One frame of a lyric line produced by <see cref="LineAnimationTimeline"/>.
 /// The timeline owns one instance and rewrites its fields on every sample, so
 /// the caller must not keep it across samples; copy the values that outlive the
@@ -51,4 +74,6 @@ public sealed class LineSample
     public double Opacity { get; set; } = 1;
 
     public double TranslationOpacity { get; set; }
+
+    public GlitchFrame Glitch { get; set; } = GlitchFrame.None;
 }

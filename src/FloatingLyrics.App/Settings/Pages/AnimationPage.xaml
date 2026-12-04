@@ -171,6 +171,48 @@
                                  AutomationProperties.Name="尘埃" />
             </ui:CardControl>
 
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="故障色差" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="红蓝通道水平错位，边缘出现彩边"
+                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="ExitGlitchRgbSplitSwitch" VerticalAlignment="Center"
+                                 AutomationProperties.Name="故障色差" />
+            </ui:CardControl>
+
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="故障切片" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="整行切成横条，随机水平错位"
+                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="ExitGlitchSliceSwitch" VerticalAlignment="Center"
+                                 AutomationProperties.Name="故障切片" />
+            </ui:CardControl>
+
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="故障雪花" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="噪点抹除，歌词像信号丢失般消失"
+                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="ExitGlitchStaticSwitch" VerticalAlignment="Center"
+                                 AutomationProperties.Name="故障雪花" />
+            </ui:CardControl>
+
             <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）；“淡出”的时长由“旧句淡出时长”控制。"
                        FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -255,6 +297,48 @@
                                   VerticalAlignment="Center"
                                   AutomationProperties.Name="旧句淡出时长（数值输入）" />
                     <TextBlock Text="ms" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <TextBlock Text="音乐律动" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="音乐律动" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="歌词随系统正在播放的声音起伏；仅在歌词显示且音乐播放时采集系统声音，不保存内容。"
+                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="MusicReactiveSwitch" VerticalAlignment="Center"
+                                 AutomationProperties.Name="音乐律动" />
+            </ui:CardControl>
+
+            <ui:CardControl Focusable="False" Margin="0,0,0,8"
+                            IsEnabled="{Binding IsChecked, ElementName=MusicReactiveSwitch}">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="律动强度" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="数值越大，鼓点与逐字大小的起伏越明显；独占模式或受保护音频下会自动改用歌词节奏。"
+                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider x:Name="MusicReactiveIntensitySlider" Width="220" Minimum="0" Maximum="30"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="律动强度" />
+                    <ui:NumberBox x:Name="MusicReactiveIntensityBox" Width="90" Minimum="0" Maximum="30"
+                                  MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="律动强度（数值输入）" />
+                    <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </ui:CardControl>
@@ -465,6 +549,84 @@
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
                     </ui:CardControl>
+                </StackPanel>
+            </ui:CardExpander>
+
+            <ui:CardExpander Header="故障特效" Margin="0,16,0,12">
+                <StackPanel>
+                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <TextBlock Text="显示期故障抽动" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="歌词显示时偶尔抽一下，随即恢复清晰"
+                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:ToggleSwitch x:Name="GlitchBurstSwitch" VerticalAlignment="Center"
+                                         AutomationProperties.Name="显示期故障抽动" />
+                    </ui:CardControl>
+
+                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <TextBlock Text="常驻故障质感" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="持续轻微色差与扫描线，可能影响可读性"
+                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <ui:ToggleSwitch x:Name="GlitchPersistentSwitch" VerticalAlignment="Center"
+                                         AutomationProperties.Name="常驻故障质感" />
+                    </ui:CardControl>
+
+                    <ui:CardControl x:Name="GlitchIntensityRow" Focusable="False" Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <TextBlock Text="故障强度" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Slider x:Name="GlitchIntensitySlider" Width="220" Minimum="0" Maximum="100"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="故障强度" />
+                            <ui:NumberBox x:Name="GlitchIntensityBox" Width="90" Minimum="0" Maximum="100"
+                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="故障强度（数值输入）" />
+                            <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </ui:CardControl>
+
+                    <ui:CardControl x:Name="GlitchIntervalRow" Focusable="False" Margin="0,0,0,8">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <TextBlock Text="故障间隔" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Slider x:Name="GlitchIntervalSlider" Width="220" Minimum="3" Maximum="15"
+                                    TickFrequency="1" IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="故障间隔" />
+                            <ui:NumberBox x:Name="GlitchIntervalBox" Width="90" Minimum="3" Maximum="15"
+                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                          VerticalAlignment="Center"
+                                          AutomationProperties.Name="故障间隔（数值输入）" />
+                            <TextBlock Text="s" Margin="6,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </ui:CardControl>
+
+                    <TextBlock Text="抽动只在瞬间出现，不遮挡整句阅读；关闭时完全不生效。常驻质感会持续占用少量渲染开销。"
+                               FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
             </ui:CardExpander>
 

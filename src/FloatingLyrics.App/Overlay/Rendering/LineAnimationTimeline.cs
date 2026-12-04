@@ -5,9 +5,9 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 
 /// <summary>
 /// Pure time function for one lyric line: the per-glyph pops, the ambient
-/// float/shake drift, the translation fade and the six exit effects, all
-/// sampled per frame by the software compositor. The seed feeds every random
-/// value so playback is deterministic.
+/// float/shake drift, the translation fade and the nine exit effects (six
+/// classic plus three glitch), all sampled per frame by the software
+/// compositor. The seed feeds every random value so playback is deterministic.
 /// </summary>
 public sealed class LineAnimationTimeline
 {
@@ -21,17 +21,43 @@ public sealed class LineAnimationTimeline
     private const double MinShakePeriodMs = 90;
     private const double MaxShakePeriodMs = 180;
 
-    // A UI-thread stall must not jump the sine phases, so a single step is
-    // capped exactly like the former DispatcherTimer loop.
-    private const double MaxMotionStepSeconds = 0.06;
+    // A UI-thread stall must not jump the sine phases or the music envelope, so
+    // a single per-frame step is capped exactly like the former DispatcherTimer
+    // loop. Ambient motion and music energy share the same cap.
+    private const double MaxFrameStepSeconds = 0.06;
 
     // The dust loop is hard-capped at 2.1 s; the particles themselves are
     // owned by the compositor, this timeline only marks the start.
     private const double DustMaxSeconds = 2.1;
 
+    // The ambient glitch texture and the display bursts share the motion clock
+    // so pausing the animation also pauses the glitch, and neither can catch up
+    // after a stall.
+    private const double GlitchSeedPeriodSeconds = 0.12;
+    private const double BurstStepSeconds = 0.06;
+    private const double MinBurstSeconds = 0.12;
+    private const double MaxBurstSeconds = 0.2;
+    private const double MaxPersistentRgbSplitDip = 1.2;
+    private const double MaxPersistentScanline = 0.18;
+    private const double MaxPersistentStatic = 0.02;
+    private const double BurstRgbSplitDip = 6;
+    private const double BurstSliceShiftDip = 10;
+    private const double BurstStaticAmount = 0.3;
+    private const double BurstOpacityDip = 0.2;
+    private const double RgbSplitDipCapScale = 12;
+    private const double StaticAmountCap = 0.9;
+
     private readonly LineLayoutPlan _plan;
     private readonly AnimationSettings _settings;
     private readonly bool _motionAllowed;
+    private readonly bool _glitchEnabled;
+    private readonly bool _glitchBurst;
+    private readonly bool _glitchPersistent;
+    private readonly double _glitchIntensity;
+    private readonly double _glitchIntervalSeconds;
+    private readonly int _glitchSeedBase;
+    private readonly int _burstSeed;
+    private readonly Random? _burstRandom;
     private readonly Random _random;
     private readonly double _textureScale;
     private readonly int _glyphCount;
@@ -40,6 +66,12 @@ public sealed class LineAnimationTimeline
     private readonly LineSample _sample;
     private readonly Dictionary<int, int> _glyphIndexByUnit = [];
     private readonly double _popDurationMs;
+    private readonly IMusicEnergySource? _musicEnergy;
+    private readonly MusicReactiveOptions _musicReactive;
+
+    private double _linePulse;
+    private double _fallbackPulse;
+    private double _previewBeatClock;
 
     private bool _motionControllable;
     private bool _motionEnabled;
@@ -68,6 +100,13 @@ public sealed class LineAnimationTimeline
     private double _lineMotionY;
     private double _lineMotionRotation;
 
+    private double _glitchClock;
+    private double _nextBurstStart;
+    private double _burstEndClock;
+    private TimeSpan _burstStart;
+    private TimeSpan _burstEnd;
+    private bool _burstScheduled;
+
     private TimeSpan? _translationStart;
     private ExitState? _exit;
 
@@ -75,7 +114,9 @@ public sealed class LineAnimationTimeline
         LineLayoutPlan plan,
         AnimationSettings settings,
         bool motionAllowed,
-        int seed)
+        int seed,
+        IMusicEnergySource? musicEnergy = null,
+        MusicReactiveOptions musicReactive = default)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(settings);
@@ -83,6 +124,8 @@ public sealed class LineAnimationTimeline
         _plan = plan;
         _settings = settings;
         _motionAllowed = motionAllowed;
+        _musicEnergy = musicEnergy;
+        _musicReactive = musicReactive;
         _random = new Random(seed);
         _textureScale = plan.TextureScale;
         _glyphCount = plan.Glyphs.Count;
@@ -105,18 +148,52 @@ public sealed class LineAnimationTimeline
         {
             BuildMotion();
         }
+
+        // Glitch effects are opt-in and derive their seeds from the injected
+        // seed instead of the shared random stream, so enabling them never
+        // shifts the values drawn by the pops and the scatter/reverse exits.
+        _glitchEnabled = motionAllowed
+            && settings.GlitchIntensity > 0
+            && (settings.GlitchBurst || settings.GlitchPersistent);
+        _glitchBurst = motionAllowed && settings.GlitchBurst;
+        _glitchPersistent = motionAllowed && settings.GlitchPersistent;
+        _glitchIntensity = Math.Clamp(settings.GlitchIntensity, 0, 1);
+        _glitchIntervalSeconds = Math.Clamp(settings.GlitchIntervalSeconds, 3, 15);
+
+        if (_glitchPersistent)
+        {
+            _glitchSeedBase = DeriveGlitchSeed(seed);
+        }
+
+        if (_glitchBurst)
+        {
+            _burstSeed = DeriveBurstSeed(seed);
+            _burstRandom = new Random(_burstSeed);
+            _nextBurstStart = _glitchIntervalSeconds * (0.5 + _burstRandom.NextDouble() * 0.5);
+        }
+
+        // A line without float/shake still needs the clock when a glitch effect
+        // is on; ApplyMotion may later pause it through SetMotionEnabled.
+        if (_glitchEnabled)
+        {
+            _motionEnabled = true;
+        }
     }
 
     /// <summary>
     /// Increments whenever a mutation can change the sampled output, so the
     /// manager can skip compositing a frame whose inputs did not change.
-    /// <see cref="Sample"/> itself never changes it.
+    /// <see cref="Sample"/> itself never changes it. When a glitch effect is
+    /// enabled the 16 ms loop is also used to schedule the display bursts and
+    /// refresh the persistent noise seed.
     /// </summary>
     public int FrameVersion { get; private set; }
 
     /// <summary>
     /// True while sampling can still change the picture: an animated pop, the
     /// translation fade, an exit or the ambient float/shake is still running.
+    /// An enabled glitch effect keeps it true as well, because the 16 ms loop
+    /// schedules the display bursts and refreshes the persistent noise seed.
     /// Set by the mutators and recomputed at the end of every
     /// <see cref="Sample"/>.
     /// </summary>
@@ -147,6 +224,29 @@ public sealed class LineAnimationTimeline
             FrameVersion++;
             HasActiveFrame = true;
             return;
+        }
+
+        // The glyph keeps the scale captured when it pops: the energy read here
+        // is the punch that accompanied the character, so a quieter follow-up
+        // frame does not shrink it again.
+        if (_musicReactive.Enabled)
+        {
+            var snapshot = _musicEnergy?.Read() ?? MusicEnergySnapshot.Unavailable;
+            if (snapshot.IsAudioAvailable)
+            {
+                var energy = MusicReactiveMapping.GlyphEnergy(snapshot.Level, snapshot.Punch);
+                state.EnergyScale = MusicReactiveMapping.GlyphScaleFactor(
+                    energy,
+                    _musicReactive.Intensity);
+            }
+            else
+            {
+                state.EnergyScale = 1;
+                if (!_musicReactive.SyntheticPreview)
+                {
+                    _fallbackPulse = 1;
+                }
+            }
         }
 
         var options = new List<PopKind>(4);
@@ -213,25 +313,30 @@ public sealed class LineAnimationTimeline
     }
 
     /// <summary>
-    /// Freezes or resumes the ambient float/shake. The clock is paused rather
-    /// than reset, so resuming never snaps the glyphs back to rest.
+    /// Freezes or resumes the shared animation clock: the ambient float/shake
+    /// and the glitch clock both stop, so hiding or pausing the line never
+    /// replays a missed burst. The clock is paused rather than reset, so
+    /// resuming never snaps the glyphs back to rest.
     /// </summary>
     public void SetMotionEnabled(bool enabled)
     {
-        if (!_motionControllable || _motionEnabled == enabled)
+        if (_motionEnabled == enabled)
         {
             return;
         }
 
         _motionEnabled = enabled;
-        FrameVersion++;
-        HasActiveFrame = true;
+        if (_motionControllable || _glitchEnabled)
+        {
+            FrameVersion++;
+            HasActiveFrame = true;
+        }
     }
 
     /// <summary>
-    /// Starts one exit effect. Fade, scatter, reverse, float-up and shrink stop
-    /// the ambient motion first; dust keeps it running so the line keeps
-    /// drifting while it crumbles.
+    /// Starts one exit effect. Fade, scatter, reverse, float-up, shrink and the
+    /// glitch exits stop the ambient motion first; only dust keeps it running so
+    /// the line keeps drifting while it crumbles.
     /// </summary>
     public void BeginExit(ExitEffect effect, int durationMs, TimeSpan now)
     {
@@ -247,6 +352,16 @@ public sealed class LineAnimationTimeline
         var lineDurationMs = 0.0;
         double? translationFadeMs = null;
 
+        // The glitch exits derive every stepped value from this seed, drawn
+        // once per exit so the whole exit replays identically for one timeline
+        // seed. Non-glitch exits draw nothing and keep the old random stream.
+        var burstSeed = effect switch
+        {
+            ExitEffect.GlitchRgbSplit or ExitEffect.GlitchSlice or ExitEffect.GlitchStatic
+                => _random.Next(),
+            _ => 0,
+        };
+
         switch (effect)
         {
             case ExitEffect.Fade:
@@ -258,6 +373,14 @@ public sealed class LineAnimationTimeline
             case ExitEffect.Shrink:
                 lineDurationMs = Math.Max(100, durationMs);
                 endMs = lineDurationMs;
+                break;
+
+            case ExitEffect.GlitchRgbSplit:
+            case ExitEffect.GlitchSlice:
+            case ExitEffect.GlitchStatic:
+                lineDurationMs = Math.Max(100, durationMs);
+                endMs = lineDurationMs;
+                translationFadeMs = lineDurationMs;
                 break;
 
             case ExitEffect.Scatter:
@@ -314,7 +437,7 @@ public sealed class LineAnimationTimeline
                 break;
         }
 
-        _exit = new ExitState(effect, now, endMs, lineDurationMs, glyphExits, translationFadeMs);
+        _exit = new ExitState(effect, now, endMs, lineDurationMs, glyphExits, translationFadeMs, burstSeed);
         FrameVersion++;
         HasActiveFrame = true;
     }
@@ -330,12 +453,14 @@ public sealed class LineAnimationTimeline
     public LineSample Sample(TimeSpan now, double deltaSeconds)
     {
         AdvanceMotion(deltaSeconds);
+        AdvanceGlitch(deltaSeconds);
         ComputeMotion();
 
         for (var i = 0; i < _glyphCount; i++)
         {
             var resting = _plan.Glyphs[i].RestingRotation;
             var frame = EvaluatePop(_glyphs[i].Pop, now, resting);
+            frame = frame with { Scale = frame.Scale * _glyphs[i].EnergyScale };
 
             if (_motionMode == MotionMode.PerCharacter)
             {
@@ -370,12 +495,15 @@ public sealed class LineAnimationTimeline
             }
         }
 
+        lineScale *= EvaluateMusicScale(deltaSeconds);
+
         _sample.LineOffsetX = lineOffsetX;
         _sample.LineOffsetY = lineOffsetY;
         _sample.LineRotation = lineRotation;
         _sample.LineScale = lineScale;
         _sample.Opacity = lineOpacity;
         _sample.TranslationOpacity = EvaluateTranslation(now);
+        _sample.Glitch = EvaluateGlitch(now);
         HasActiveFrame = ComputeActiveFrame(now);
         return _sample;
     }
@@ -383,10 +511,26 @@ public sealed class LineAnimationTimeline
     /// <summary>
     /// True while the next sample can still differ: ambient motion is running,
     /// an animated pop has not finished, the translation is still fading in or
-    /// an exit has not completed.
+    /// an exit has not completed. An enabled glitch effect also returns true,
+    /// so the 16 ms loop keeps scheduling bursts and refreshing the persistent
+    /// noise seed.
     /// </summary>
     private bool ComputeActiveFrame(TimeSpan now)
     {
+        // A live energy source keeps changing the line scale every frame, so the
+        // compositor must keep sampling even when the classic animations idle.
+        if (_musicReactive.Enabled && _glyphCount > 0)
+        {
+            return true;
+        }
+
+        // Glitch needs the 16 ms clock to schedule bursts and refresh the
+        // persistent noise seed even when float/shake are off.
+        if (_glitchEnabled && _motionEnabled)
+        {
+            return true;
+        }
+
         // An empty line has nothing ambient to animate; letting motion keep
         // reporting would hold the 16 ms clock alive with no visible change.
         if (_glyphCount > 0 && _motionControllable && _motionEnabled)
@@ -410,6 +554,52 @@ public sealed class LineAnimationTimeline
         }
 
         return _exit is not null && !ExitCompleted(now);
+    }
+
+    /// <summary>
+    /// The whole-line scale factor driven by music energy: the live pulse when
+    /// audio is available, otherwise the pop fallback pulse, or a periodic
+    /// synthetic preview pulse when no capture is running. The value is smoothed
+    /// so a sudden punch expands fast and a quiet frame relaxes slowly.
+    /// </summary>
+    private double EvaluateMusicScale(double deltaSeconds)
+    {
+        if (!_musicReactive.Enabled)
+        {
+            return 1;
+        }
+
+        var delta = double.IsNaN(deltaSeconds) || deltaSeconds < 0
+            ? 0
+            : Math.Min(deltaSeconds, MaxFrameStepSeconds);
+        var snapshot = _musicEnergy?.Read() ?? MusicEnergySnapshot.Unavailable;
+        double pulse;
+        if (snapshot.IsAudioAvailable)
+        {
+            pulse = MusicReactiveMapping.LinePulse(snapshot.Level, snapshot.Punch);
+        }
+        else
+        {
+            if (_musicReactive.SyntheticPreview)
+            {
+                _previewBeatClock += delta;
+                if (_previewBeatClock >= 0.5)
+                {
+                    _previewBeatClock -= 0.5;
+                    _fallbackPulse = 1;
+                }
+            }
+
+            pulse = _fallbackPulse;
+        }
+
+        _fallbackPulse = Math.Max(0, _fallbackPulse - delta / 0.18);
+        var tau = pulse > _linePulse ? 0.04 : 0.18;
+        _linePulse += (pulse - _linePulse) * (1 - Math.Exp(-delta / tau));
+        return MusicReactiveMapping.LineScale(
+            _linePulse,
+            _musicReactive.Intensity,
+            _musicReactive.MaxLineScale);
     }
 
     private void BuildMotion()
@@ -479,12 +669,36 @@ public sealed class LineAnimationTimeline
         {
             delta = 0;
         }
-        else if (delta > MaxMotionStepSeconds)
+        else if (delta > MaxFrameStepSeconds)
         {
-            delta = MaxMotionStepSeconds;
+            delta = MaxFrameStepSeconds;
         }
 
         _motionTime += delta;
+    }
+
+    /// <summary>
+    /// Advances the glitch clock with the same 60 ms cap as the motion clock,
+    /// so a stalled UI thread cannot make the bursts or the texture jump.
+    /// </summary>
+    private void AdvanceGlitch(double deltaSeconds)
+    {
+        if (!_glitchEnabled || !_motionEnabled)
+        {
+            return;
+        }
+
+        var delta = deltaSeconds;
+        if (double.IsNaN(delta) || delta < 0)
+        {
+            delta = 0;
+        }
+        else if (delta > MaxFrameStepSeconds)
+        {
+            delta = MaxFrameStepSeconds;
+        }
+
+        _glitchClock += delta;
     }
 
     private void ComputeMotion()
@@ -642,17 +856,219 @@ public sealed class LineAnimationTimeline
             return 1;
         }
 
+        var p = Progress(ElapsedMs(now), _exit.LineDurationMs);
         return _exit.Effect switch
         {
             // The old window fade used QuadraticEase EaseIn, i.e. 1 - t².
-            ExitEffect.Fade => 1 - Square(Progress(ElapsedMs(now), _exit.LineDurationMs)),
-            ExitEffect.FloatUp => 1 - WpfEasing.QuadraticOut(
-                Progress(ElapsedMs(now), _exit.LineDurationMs)),
-            ExitEffect.Shrink => 1 - WpfEasing.QuadraticOut(
-                Progress(ElapsedMs(now), _exit.LineDurationMs)),
+            ExitEffect.Fade => 1 - Square(p),
+            ExitEffect.FloatUp => 1 - WpfEasing.QuadraticOut(p),
+            ExitEffect.Shrink => 1 - WpfEasing.QuadraticOut(p),
+            ExitEffect.GlitchRgbSplit => p <= 0.4 ? 1 : 1 - (p - 0.4) / 0.6,
+            ExitEffect.GlitchSlice => p <= 0.35 ? 1 : 1 - (p - 0.35) / 0.65,
+            ExitEffect.GlitchStatic => 1 - p,
             ExitEffect.Dust => 0,
             _ => 1,
         };
+    }
+
+    /// <summary>
+    /// Screen-space glitch parameters for the current frame. An exit owns the
+    /// value while it runs, so its parameters stay predictable; otherwise the
+    /// ambient texture and the display bursts are combined. Everything is
+    /// <see cref="GlitchFrame.None"/> when no glitch switch is on or the clock
+    /// is paused, so the compositor skips all passes.
+    /// </summary>
+    private GlitchFrame EvaluateGlitch(TimeSpan now)
+    {
+        if (_exit is not null)
+        {
+            return EvaluateExitGlitch(now);
+        }
+
+        if (!_glitchEnabled || !_motionEnabled)
+        {
+            return GlitchFrame.None;
+        }
+
+        var intensity = _glitchIntensity;
+        var rgbSplit = 0.0;
+        var sliceShift = 0.0;
+        var staticAmount = 0.0;
+        var lineShift = 0.0;
+        var scanline = 0.0;
+        var opacity = 1.0;
+        var seed = 0;
+        var active = false;
+
+        if (_glitchPersistent)
+        {
+            rgbSplit = MaxPersistentRgbSplitDip * intensity;
+            scanline = MaxPersistentScanline * intensity;
+            staticAmount = MaxPersistentStatic * intensity;
+            seed = _glitchSeedBase + (int)(_glitchClock / GlitchSeedPeriodSeconds);
+            active = true;
+        }
+
+        if (TryBurstEnvelope(now, out var envelope))
+        {
+            var step = (int)(_glitchClock / BurstStepSeconds);
+            rgbSplit += BurstRgbSplitDip * intensity * envelope;
+            sliceShift += BurstSliceShiftDip * intensity * envelope;
+            staticAmount += BurstStaticAmount * intensity * envelope;
+            lineShift += BurstLineShift(_burstSeed, step) * intensity * envelope;
+            opacity = 1 - BurstOpacityDip * intensity * envelope;
+            seed = _burstSeed + step;
+            active = true;
+        }
+
+        if (!active)
+        {
+            return GlitchFrame.None;
+        }
+
+        return new GlitchFrame(
+            Math.Min(rgbSplit, RgbSplitDipCapScale * intensity),
+            sliceShift,
+            Math.Min(staticAmount, StaticAmountCap),
+            lineShift,
+            scanline,
+            opacity,
+            seed);
+    }
+
+    /// <summary>
+    /// Exit glitch parameters. The frame at exactly endMs still carries the
+    /// last values; the effect is cleared only once the exit is past its end.
+    /// </summary>
+    private GlitchFrame EvaluateExitGlitch(TimeSpan now)
+    {
+        if (_exit is not { } exit)
+        {
+            return GlitchFrame.None;
+        }
+
+        var elapsed = (now - exit.Start).TotalMilliseconds;
+
+        if (elapsed > exit.EndMs)
+        {
+            return GlitchFrame.None;
+        }
+
+        var p = Progress(elapsed, exit.LineDurationMs);
+        return exit.Effect switch
+        {
+            ExitEffect.GlitchRgbSplit => new GlitchFrame(
+                10 * WpfEasing.QuadraticOut(Math.Min(1, p / 0.4)),
+                0,
+                0,
+                RgbSplitJolt(exit.BurstSeed, (int)(elapsed / 70)),
+                0,
+                1,
+                0),
+            ExitEffect.GlitchSlice => new GlitchFrame(
+                0,
+                16 * p,
+                0,
+                0,
+                0,
+                1,
+                exit.BurstSeed + (int)(elapsed / 60)),
+            ExitEffect.GlitchStatic => new GlitchFrame(
+                0,
+                0,
+                0.85 * Math.Min(1, p / 0.7),
+                0,
+                0,
+                1,
+                exit.BurstSeed + (int)(elapsed / 60)),
+            _ => GlitchFrame.None,
+        };
+    }
+
+    /// <summary>
+    /// Runs the burst scheduler and returns the sine envelope of the active
+    /// burst. The next start lives on the glitch clock (so a pause survives),
+    /// while the burst window lives on the sample clock, so a stalled frame or
+    /// a seek never leaves a burst stuck on screen. Its timing draws use a
+    /// dedicated stream, so sampling never advances the shared pop/exit stream.
+    /// </summary>
+    private bool TryBurstEnvelope(TimeSpan now, out double envelope)
+    {
+        envelope = 0;
+        if (_burstRandom is not { } burstRandom)
+        {
+            return false;
+        }
+
+        if (_burstScheduled && now >= _burstEnd)
+        {
+            _burstScheduled = false;
+            _nextBurstStart = _burstEndClock
+                + _glitchIntervalSeconds * (0.6 + burstRandom.NextDouble() * 0.8);
+        }
+
+        if (!_burstScheduled && _glitchClock >= _nextBurstStart)
+        {
+            var duration = MinBurstSeconds
+                + burstRandom.NextDouble() * (MaxBurstSeconds - MinBurstSeconds);
+            _burstStart = now;
+            _burstEnd = now + TimeSpan.FromSeconds(duration);
+            _burstEndClock = _glitchClock + duration;
+            _burstScheduled = true;
+        }
+
+        if (!_burstScheduled || now < _burstStart || now >= _burstEnd)
+        {
+            return false;
+        }
+
+        var durationSeconds = (_burstEnd - _burstStart).TotalSeconds;
+        var p = durationSeconds <= 0 ? 1 : (now - _burstStart).TotalSeconds / durationSeconds;
+        envelope = Math.Sin(Math.PI * Math.Clamp(p, 0, 1));
+        return envelope > 0;
+    }
+
+    /// <summary>
+    /// Derives the persistent-texture seed from the timeline seed without
+    /// touching the shared random stream, so the pops and the exits keep the
+    /// same values whether the glitch is on or off.
+    /// </summary>
+    private static int DeriveGlitchSeed(int seed) => unchecked(seed * 73856093 + 19349663);
+
+    /// <summary>
+    /// Derives the display-burst seed from the timeline seed, which also seeds
+    /// the dedicated scheduler stream used by <see cref="TryBurstEnvelope"/>.
+    /// </summary>
+    private static int DeriveBurstSeed(int seed) => unchecked(seed * 83492791 + 49297);
+
+    /// <summary>
+    /// Signed whole-line jolt for a display burst, one step every 60 ms. The
+    /// hash of the burst seed and the step keeps the magnitude in ±(2…5), so
+    /// the line direction flips while the burst is visible.
+    /// </summary>
+    private static double BurstLineShift(int seed, int step)
+    {
+        var hash = unchecked(seed * 73856093 + step * 19349663);
+        hash ^= hash >> 13;
+        hash = unchecked(hash * (int)0x5bd1e995);
+        hash ^= hash >> 15;
+        var magnitude = 2 + (hash & 0x7FFFFFFF) % 4;
+        return (hash & 1) == 0 ? magnitude : -magnitude;
+    }
+
+    /// <summary>
+    /// Signed whole-line jolt for the rgb-split exit, one step every 70 ms.
+    /// The hash of the exit seed and the step keeps the magnitude in ±(2…6),
+    /// so the line never sits still while the effect is active.
+    /// </summary>
+    private static double RgbSplitJolt(int seed, int step)
+    {
+        var key = unchecked(seed + step);
+        var hash = unchecked(key * 73856093);
+        hash = unchecked(hash * (int)0x5bd1e995);
+        hash ^= hash >> 15;
+        var magnitude = 2 + (hash & 0x7FFFFFFF) % 5;
+        return (hash & 1) == 0 ? magnitude : -magnitude;
     }
 
     private double EvaluateTranslation(TimeSpan now)
@@ -699,6 +1115,8 @@ public sealed class LineAnimationTimeline
     private sealed class GlyphState
     {
         public PopAnimation? Pop { get; set; }
+
+        public double EnergyScale { get; set; } = 1;
     }
 
     private sealed record PopAnimation(
@@ -725,5 +1143,6 @@ public sealed class LineAnimationTimeline
         double EndMs,
         double LineDurationMs,
         GlyphExit[] Glyphs,
-        double? TranslationFadeMs);
+        double? TranslationFadeMs,
+        int BurstSeed);
 }

@@ -48,6 +48,19 @@ public partial class AnimationPage : SettingsPageBase
         NumericField.Wire(FadeOutSlider, FadeOutBox);
         FadeOutBox.ValueChanged += (_, _) =>
             OnNumericChanged(FadeOutBox, Config.Current.Animation.FadeOutMs);
+        NumericField.Wire(MusicReactiveIntensitySlider, MusicReactiveIntensityBox);
+        MusicReactiveIntensityBox.ValueChanged += (_, _) =>
+            OnNumericChanged(
+                MusicReactiveIntensityBox,
+                Config.Current.Animation.MusicReactiveIntensity * 100.0);
+        NumericField.Wire(GlitchIntensitySlider, GlitchIntensityBox);
+        GlitchIntensityBox.ValueChanged += (_, _) =>
+            OnNumericChanged(
+                GlitchIntensityBox,
+                Config.Current.Animation.GlitchIntensity * 100.0);
+        NumericField.Wire(GlitchIntervalSlider, GlitchIntervalBox);
+        GlitchIntervalBox.ValueChanged += (_, _) =>
+            OnNumericChanged(GlitchIntervalBox, Config.Current.Animation.GlitchIntervalSeconds);
         NumericField.Wire(PerspectiveYawSlider, PerspectiveYawBox);
         PerspectiveYawBox.ValueChanged += (_, _) =>
             OnNumericChanged(PerspectiveYawBox, Config.Current.Animation.PerspectiveYawMax);
@@ -77,6 +90,8 @@ public partial class AnimationPage : SettingsPageBase
                      ElasticSwitch, RotateSwitch, FlyInSwitch, ColorGlowSwitch,
                      ExitFadeSwitch, ExitScatterSwitch, ExitFloatUpSwitch,
                      ExitShrinkSwitch, ExitReverseSwitch, ExitDustSwitch,
+                     ExitGlitchRgbSplitSwitch, ExitGlitchSliceSwitch, ExitGlitchStaticSwitch,
+                     MusicReactiveSwitch, GlitchBurstSwitch, GlitchPersistentSwitch,
                      Perspective3DSwitch,
                  })
         {
@@ -141,6 +156,15 @@ public partial class AnimationPage : SettingsPageBase
             JitterDegreesSlider.Value = animation.JitterDegrees;
             FadeOutBox.Value = animation.FadeOutMs;
             FadeOutSlider.Value = animation.FadeOutMs;
+            MusicReactiveSwitch.IsChecked = animation.MusicReactiveEnabled;
+            MusicReactiveIntensityBox.Value = animation.MusicReactiveIntensity * 100.0;
+            MusicReactiveIntensitySlider.Value = animation.MusicReactiveIntensity * 100.0;
+            GlitchBurstSwitch.IsChecked = animation.GlitchBurst;
+            GlitchPersistentSwitch.IsChecked = animation.GlitchPersistent;
+            GlitchIntensityBox.Value = animation.GlitchIntensity * 100.0;
+            GlitchIntensitySlider.Value = animation.GlitchIntensity * 100.0;
+            GlitchIntervalBox.Value = animation.GlitchIntervalSeconds;
+            GlitchIntervalSlider.Value = animation.GlitchIntervalSeconds;
             Perspective3DSwitch.IsChecked = animation.Perspective3D;
             PerspectiveYawBox.Value = animation.PerspectiveYawMax;
             PerspectiveYawSlider.Value = animation.PerspectiveYawMax;
@@ -159,6 +183,7 @@ public partial class AnimationPage : SettingsPageBase
             ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
             MotionModeBox.SelectedValue = animation.MotionMode;
             LoadExitEffects(animation);
+            UpdateGlitchControlState();
         }
         finally
         {
@@ -209,6 +234,10 @@ public partial class AnimationPage : SettingsPageBase
                     JitterDegreesBox.Value ?? config.Animation.JitterDegrees;
                 animation.FadeOutMs =
                     (int)Math.Round(FadeOutBox.Value ?? config.Animation.FadeOutMs);
+                animation.MusicReactiveEnabled = MusicReactiveSwitch.IsChecked == true;
+                animation.MusicReactiveIntensity =
+                    (MusicReactiveIntensityBox.Value
+                        ?? config.Animation.MusicReactiveIntensity * 100.0) / 100.0;
                 animation.Perspective3D = Perspective3DSwitch.IsChecked == true;
                 animation.PerspectiveYawMax =
                     PerspectiveYawBox.Value ?? config.Animation.PerspectiveYawMax;
@@ -226,6 +255,13 @@ public partial class AnimationPage : SettingsPageBase
                 animation.ShakeAmplitude =
                     ShakeAmplitudeBox.Value ?? config.Animation.ShakeAmplitude;
                 animation.MotionMode = motionMode;
+                animation.GlitchBurst = GlitchBurstSwitch.IsChecked == true;
+                animation.GlitchPersistent = GlitchPersistentSwitch.IsChecked == true;
+                animation.GlitchIntensity =
+                    (GlitchIntensityBox.Value
+                        ?? config.Animation.GlitchIntensity * 100.0) / 100.0;
+                animation.GlitchIntervalSeconds =
+                    GlitchIntervalBox.Value ?? config.Animation.GlitchIntervalSeconds;
                 animation.ExitEffects = [.. exitEffects];
                 animation.ExitEffect = exitEffects[0];
             });
@@ -271,6 +307,7 @@ public partial class AnimationPage : SettingsPageBase
         }
 
         ApplyFromControls();
+        UpdateGlitchControlState();
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -291,6 +328,16 @@ public partial class AnimationPage : SettingsPageBase
         yield return (ExitShrinkSwitch, ExitEffect.Shrink);
         yield return (ExitReverseSwitch, ExitEffect.ReversePerCharacter);
         yield return (ExitDustSwitch, ExitEffect.Dust);
+        yield return (ExitGlitchRgbSplitSwitch, ExitEffect.GlitchRgbSplit);
+        yield return (ExitGlitchSliceSwitch, ExitEffect.GlitchSlice);
+        yield return (ExitGlitchStaticSwitch, ExitEffect.GlitchStatic);
+    }
+
+    private void UpdateGlitchControlState()
+    {
+        var anyGlitch = GlitchBurstSwitch.IsChecked == true || GlitchPersistentSwitch.IsChecked == true;
+        GlitchIntensityRow.IsEnabled = anyGlitch;
+        GlitchIntervalRow.IsEnabled = GlitchBurstSwitch.IsChecked == true;
     }
 
     private void LoadExitEffects(AnimationConfig animation)

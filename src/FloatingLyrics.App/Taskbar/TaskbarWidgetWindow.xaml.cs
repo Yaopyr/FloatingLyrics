@@ -40,11 +40,8 @@ public partial class TaskbarWidgetWindow : Window
 
         SourceInitialized += OnSourceInitialized;
         RootBorder.MouseRightButtonUp += OnRootRightButtonUp;
-        CoverHost.MouseLeftButtonUp += OnCoverClick;
         ProgressTrack.SizeChanged += (_, _) => UpdateProgressWidth();
     }
-
-    public event EventHandler? CoverActivated;
 
     public event EventHandler? PreviousRequested;
 
@@ -220,12 +217,6 @@ public partial class TaskbarWidgetWindow : Window
     {
         e.Handled = true;
         MenuRequested?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void OnCoverClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        e.Handled = true;
-        CoverActivated?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnPreviousClick(object sender, RoutedEventArgs e) =>

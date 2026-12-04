@@ -1,5 +1,6 @@
 using System.Globalization;
 using FloatingLyrics.App;
+using FloatingLyrics.App.Audio;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.Core.Matching;
@@ -32,6 +33,7 @@ internal static class Program
                 "smtc" => await RunSmtcAsync(args, cancellation.Token),
                 "search" => await RunSearchAsync(args, cancellation.Token),
                 "lyric" => await RunLyricAsync(args, cancellation.Token),
+                "audio" => await RunAudioAsync(cancellation.Token),
                 _ => PrintUnknownCommand(args[0]),
             };
         }
@@ -216,6 +218,36 @@ internal static class Program
         return 0;
     }
 
+    private static async Task<int> RunAudioAsync(CancellationToken cancellationToken)
+    {
+        using var service = new MusicEnergyService();
+
+        try
+        {
+            service.SetActive(true);
+            Console.WriteLine("监听系统声音 10 秒（Ctrl+C 提前退出）...");
+
+            var deadline = Environment.TickCount64 + 10_000;
+            while (Environment.TickCount64 < deadline)
+            {
+                var snapshot = service.Read();
+                Console.WriteLine(
+                    $"Level={snapshot.Level.ToString("F2", CultureInfo.InvariantCulture)} "
+                    + $"Punch={snapshot.Punch.ToString("F2", CultureInfo.InvariantCulture)} "
+                    + $"Available={snapshot.IsAudioAvailable}");
+
+                await Task.Delay(100, cancellationToken);
+            }
+
+            Console.WriteLine("监听结束。");
+            return 0;
+        }
+        finally
+        {
+            service.SetActive(false);
+        }
+    }
+
     private static void PrintLyric(string label, string? lyric)
     {
         Console.WriteLine($"{label}: {(string.IsNullOrWhiteSpace(lyric) ? "无" : $"{lyric.Length} 字符")}");
@@ -263,5 +295,6 @@ internal static class Program
         Console.WriteLine("  smtc [--any] [--cover <path>]                    监听 SMTC 会话（--cover 在首个采样后保存封面并退出）");
         Console.WriteLine("  search --title <t> --artist <a> --duration <秒>  搜索歌曲并显示匹配结果");
         Console.WriteLine("  lyric --id <id>                                  拉取并显示歌词");
+        Console.WriteLine("  audio                                            监听系统声音 10 秒，打印 Level/Punch/Available");
     }
 }

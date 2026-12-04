@@ -1,14 +1,12 @@
 using System.Diagnostics;
-using System.IO;
-using System.Text;
 
 namespace FloatingLyrics.App.Infrastructure;
 
 public static class AppLog
 {
     private static readonly object Gate = new();
-    private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
-    private static bool _oldLogsPruned;
+    private static readonly LogFileWriter Writer =
+        new(AppPaths.LogsDirectory, AppPaths.LocalLowLogsDirectory);
 
     public static void Info(string message) => Write("INFO", message);
 
@@ -19,49 +17,12 @@ public static class AppLog
 
     public static void Write(string level, string message)
     {
-        try
+        var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {message}{Environment.NewLine}";
+        var fileName = $"app-{DateTime.Now:yyyyMMdd}.log";
+
+        lock (Gate)
         {
-            var directory = AppPaths.LogsDirectory;
-            Directory.CreateDirectory(directory);
-
-            var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {message}{Environment.NewLine}";
-            var path = Path.Combine(directory, $"app-{DateTime.Now:yyyyMMdd}.log");
-
-            lock (Gate)
-            {
-                PruneOldLogs(directory);
-                File.AppendAllText(path, line, Encoding.UTF8);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Logging must never take the application down.
-        }
-    }
-
-    private static void PruneOldLogs(string directory)
-    {
-        if (_oldLogsPruned)
-        {
-            return;
-        }
-
-        _oldLogsPruned = true;
-        var cutoff = DateTime.Now - Retention;
-
-        foreach (var file in Directory.EnumerateFiles(directory, "app-*.log"))
-        {
-            try
-            {
-                if (File.GetLastWriteTime(file) < cutoff)
-                {
-                    File.Delete(file);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A file in use stays until the next cleanup.
-            }
+            Writer.TryAppend(fileName, line);
         }
     }
 }

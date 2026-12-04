@@ -51,6 +51,9 @@ public enum ExitEffect
     Shrink,
     ReversePerCharacter,
     Dust,
+    GlitchRgbSplit,
+    GlitchSlice,
+    GlitchStatic,
 }
 
 public sealed class AppearanceConfig
@@ -136,6 +139,18 @@ public sealed class AnimationConfig
         ExitEffect.ReversePerCharacter,
         ExitEffect.Dust,
     ];
+
+    public bool MusicReactiveEnabled { get; set; }
+
+    public double MusicReactiveIntensity { get; set; } = 0.1;
+
+    public bool GlitchBurst { get; set; }
+
+    public bool GlitchPersistent { get; set; }
+
+    public double GlitchIntensity { get; set; } = 0.5;
+
+    public double GlitchIntervalSeconds { get; set; } = 7;
 }
 
 public sealed class LayoutConfig
@@ -238,6 +253,12 @@ public sealed class AppConfig
             MotionMode = Animation.MotionMode,
             ExitEffect = Animation.ExitEffect,
             ExitEffects = [.. Animation.ExitEffects],
+            MusicReactiveEnabled = Animation.MusicReactiveEnabled,
+            MusicReactiveIntensity = Animation.MusicReactiveIntensity,
+            GlitchBurst = Animation.GlitchBurst,
+            GlitchPersistent = Animation.GlitchPersistent,
+            GlitchIntensity = Animation.GlitchIntensity,
+            GlitchIntervalSeconds = Animation.GlitchIntervalSeconds,
         },
         Layout = new LayoutConfig
         {
@@ -338,6 +359,10 @@ public sealed class AppConfig
 
         animation.ExitEffects = exitEffects;
         animation.ExitEffect = exitEffects[0];
+        animation.MusicReactiveIntensity = Math.Clamp(animation.MusicReactiveIntensity, 0, 0.3);
+
+        animation.GlitchIntensity = Math.Clamp(animation.GlitchIntensity, 0, 1);
+        animation.GlitchIntervalSeconds = Math.Clamp(animation.GlitchIntervalSeconds, 3, 15);
 
         var layout = Layout;
         layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);

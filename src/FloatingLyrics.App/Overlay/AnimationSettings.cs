@@ -21,4 +21,8 @@ public sealed record AnimationSettings(
     double ShakeAmplitude,
     PerspectiveDirection Direction,
     MotionMode Mode,
-    ExitEffect Exit);
+    ExitEffect Exit,
+    bool GlitchBurst,
+    bool GlitchPersistent,
+    double GlitchIntensity,
+    double GlitchIntervalSeconds);

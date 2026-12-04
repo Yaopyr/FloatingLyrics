@@ -312,6 +312,213 @@ public class LineCompositorTests
         AssertPixel(pixels, 32, 9, 20, 0, 0, 0, 0);
     }
 
+    [StaFact]
+    public void GlitchNone_ProducesTheSamePixelsAsNoGlitch()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var plan = CreateGlyphPlan(bitmap);
+        var baseline = new LineCompositor(16, 16);
+        var glitched = new LineCompositor(16, 16);
+        var expected = new byte[16 * 16 * 4];
+        var actual = new byte[16 * 16 * 4];
+
+        baseline.Render(expected, 16 * 4, plan, CreateGlyphSample(), 1, 1);
+        glitched.Render(actual, 16 * 4, plan, CreateGlitchSample(GlitchFrame.None), 1, 1);
+
+        Assert.Equal(expected, actual);
+    }
+
+    [StaFact]
+    public void LineShift_MovesTheWholeLine()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlitchSample(new GlitchFrame(0, 0, 0, 2, 0, 1, 0)),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        AssertPixel(pixels, 16, 0, 0, 0, 0, 0, 0);
+        AssertPixel(pixels, 16, 2, 0, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 5, 0, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 6, 0, 0, 0, 0, 0);
+    }
+
+    [StaFact]
+    public void RgbSplit_ShiftsChannelsAndKeepsPremultipliedAlpha()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlitchSample(new GlitchFrame(2, 0, 0, 0, 0, 1, 0)),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        AssertPixel(pixels, 16, 0, 0, 255, 255, 0, 255); // 青：蓝通道来自右侧
+        AssertPixel(pixels, 16, 2, 0, 0, 255, 255, 255); // 黄：红通道来自左侧
+        AssertPixel(pixels, 16, 5, 0, 0, 0, 255, 255);   // 红色毛边
+        AssertPixel(pixels, 16, 6, 0, 0, 0, 0, 0);
+
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            Assert.True(pixels[i] <= pixels[i + 3]);
+            Assert.True(pixels[i + 1] <= pixels[i + 3]);
+            Assert.True(pixels[i + 2] <= pixels[i + 3]);
+        }
+    }
+
+    [StaFact]
+    public void Slice_ShiftsEveryBandHorizontally()
+    {
+        var bitmap = CreateBitmap(4, 24, white: true);
+        var plan = CreateGlyphPlan(bitmap);
+        var baseline = new LineCompositor(32, 32);
+        var sliced = new LineCompositor(32, 32);
+        var expected = new byte[32 * 32 * 4];
+        var actual = new byte[32 * 32 * 4];
+
+        baseline.Render(expected, 32 * 4, plan, CreateGlyphSample(), 1, 1);
+        sliced.Render(
+            actual,
+            32 * 4,
+            plan,
+            CreateGlitchSample(new GlitchFrame(0, 4, 0, 0, 0, 1, 1234)),
+            1,
+            1);
+
+        var changed = 0;
+        for (var y = 0; y < 24; y++)
+        {
+            var shift = DetectRowShift(expected, actual, 32, y);
+            Assert.NotNull(shift);
+            Assert.True(shift is >= -4 and <= 4);
+            if (shift != 0)
+            {
+                changed++;
+            }
+        }
+
+        Assert.True(changed > 0);
+    }
+
+    [StaFact]
+    public void Static_ClearsEveryPixelAtFullAmount()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlitchSample(new GlitchFrame(0, 0, 1, 0, 0, 1, 99)),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        Assert.All(pixels, value => Assert.Equal(0, value));
+    }
+
+    [StaFact]
+    public void Scanlines_DarkenEveryThirdRowOnly()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlitchSample(new GlitchFrame(0, 0, 0, 0, 1, 1, 0)),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        AssertPixel(pixels, 16, 0, 0, 102, 102, 102, 102);
+        AssertPixel(pixels, 16, 0, 1, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 10, 10, 0, 0, 0, 0);
+    }
+
+    [StaFact]
+    public void GlitchOpacity_IsAppliedToTheWholeLayer()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlitchSample(new GlitchFrame(0, 0, 0, 0, 0, 0.5, 0)),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        var index = (1 * 16 + 1) * 4;
+        for (var channel = 0; channel < 4; channel++)
+        {
+            Assert.InRange(pixels[index + channel], (byte)127, (byte)128);
+        }
+    }
+
+    [StaFact]
+    public void GlitchPasses_KeepTransparentPixelsTransparent()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlitchSample(new GlitchFrame(4, 4, 0.5, 0, 1, 1, 5)),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        Assert.Equal(0, pixels[(15 * 16 + 15) * 4 + 3]);
+    }
+
+    private static LineSample CreateGlitchSample(GlitchFrame glitch)
+    {
+        var sample = CreateGlyphSample();
+        sample.Glitch = glitch;
+        return sample;
+    }
+
+    private static int? DetectRowShift(byte[] baseline, byte[] candidate, int width, int y)
+    {
+        for (var shift = -4; shift <= 4; shift++)
+        {
+            var matches = true;
+            for (var x = 0; x < width && matches; x++)
+            {
+                var sourceX = x - shift;
+                var expectedAlpha = sourceX >= 0 && sourceX < width
+                    ? baseline[(y * width + sourceX) * 4 + 3]
+                    : (byte)0;
+                matches = candidate[(y * width + x) * 4 + 3] == expectedAlpha;
+            }
+
+            if (matches)
+            {
+                return shift;
+            }
+        }
+
+        return null;
+    }
+
     private static GlyphBitmap CreateBitmap(int width, int height, bool white)
     {
         var stride = width * 4;
