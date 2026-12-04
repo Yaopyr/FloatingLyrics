@@ -427,4 +427,38 @@ public class AppConfigTests
 
         Assert.True(config.System.AutoStart);
     }
+
+    [Fact]
+    public void Defaults_MusicReactiveIsOffAtTenPercent()
+    {
+        var c = AppConfig.CreateDefault();
+        Assert.False(c.Animation.MusicReactiveEnabled);
+        Assert.Equal(0.1, c.Animation.MusicReactiveIntensity);
+    }
+
+    [Fact]
+    public void Normalize_ClampsMusicReactiveIntensityToThirtyPercent()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.MusicReactiveIntensity = 5;
+        c.Normalize();
+        Assert.Equal(0.3, c.Animation.MusicReactiveIntensity);
+
+        c.Animation.MusicReactiveIntensity = -1;
+        c.Normalize();
+        Assert.Equal(0, c.Animation.MusicReactiveIntensity);
+    }
+
+    [Fact]
+    public void Clone_CopiesMusicReactiveFields()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.MusicReactiveEnabled = true;
+        c.Animation.MusicReactiveIntensity = 0.22;
+
+        var clone = c.Clone();
+
+        Assert.True(clone.Animation.MusicReactiveEnabled);
+        Assert.Equal(0.22, clone.Animation.MusicReactiveIntensity);
+    }
 }

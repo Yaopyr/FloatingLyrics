@@ -146,4 +146,18 @@ public class ConfigStoreTests
         var backup = Assert.Single(Directory.GetFiles(dir.FullName, "config.bad-*.json"));
         Assert.Matches(@"^config\.bad-\d{14}\.json$", Path.GetFileName(backup));
     }
+
+    [Fact]
+    public void Store_LegacyJsonMissingMusicReactive_DefaultsToOff()
+    {
+        var dir = Directory.CreateTempSubdirectory("fl-config-");
+        var path = Path.Combine(dir.FullName, "config.json");
+        var store = new ConfigStore(path);
+        File.WriteAllText(path, """{ "animation": { "elastic": false } }""");
+
+        var loaded = store.Load();
+
+        Assert.False(loaded.Animation.MusicReactiveEnabled);
+        Assert.Equal(0.1, loaded.Animation.MusicReactiveIntensity);
+    }
 }

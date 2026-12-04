@@ -136,6 +136,10 @@ public sealed class AnimationConfig
         ExitEffect.ReversePerCharacter,
         ExitEffect.Dust,
     ];
+
+    public bool MusicReactiveEnabled { get; set; }
+
+    public double MusicReactiveIntensity { get; set; } = 0.1;
 }
 
 public sealed class LayoutConfig
@@ -238,6 +242,8 @@ public sealed class AppConfig
             MotionMode = Animation.MotionMode,
             ExitEffect = Animation.ExitEffect,
             ExitEffects = [.. Animation.ExitEffects],
+            MusicReactiveEnabled = Animation.MusicReactiveEnabled,
+            MusicReactiveIntensity = Animation.MusicReactiveIntensity,
         },
         Layout = new LayoutConfig
         {
@@ -338,6 +344,7 @@ public sealed class AppConfig
 
         animation.ExitEffects = exitEffects;
         animation.ExitEffect = exitEffects[0];
+        animation.MusicReactiveIntensity = Math.Clamp(animation.MusicReactiveIntensity, 0, 0.3);
 
         var layout = Layout;
         layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);
