@@ -1,0 +1,108 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 项目概览
+
+FloatingLyrics 是一个仅支持 Windows 的桌面歌词层：通过 Windows SMTC 读取网易云音乐客户端的播放状态，从网易云公开接口搜索歌曲并获取 LRC/YRC 歌词，把逐字弹出的 3D 透视歌词随机放置在桌面工作区。附带任务栏 now-playing 小组件、系统托盘、Fluent 风格设置窗口与全局热键。
+
+- .NET 10 SDK，x64（`PlatformTarget=x64`），使用 WPF + Win32 互操作，`AllowUnsafeBlocks` 开启。
+- `FloatingLyrics.Core`（net10.0）：纯逻辑，不得引用 WPF/WinForms/Win32 P/Invoke，保证可单元测试。
+- `FloatingLyrics.App`（net10.0-windows10.0.19041.0，程序集名 `FloatingLyrics`）：WPF、SMTC、分层窗口渲染、设置、托盘、小组件。
+- 诊断/开发工具在 `tools/`：`FloatingLyrics.Probe`、`FloatingLyrics.RenderProbe`、`measure-memory.ps1`。
+
+## 常用命令
+
+```powershell
+dotnet build FloatingLyrics.sln -c Release
+dotnet test FloatingLyrics.sln -c Debug
+```
+
+运行单个测试类或方法（项目路径 + `--filter`）：
+
+```powershell
+dotnet test tests/FloatingLyrics.App.Tests --filter LineWrapTests
+dotnet test tests/FloatingLyrics.Core.Tests --filter "FullyQualifiedName~PlaybackClockTests"
+```
+
+运行应用（需要桌面上有正在播放的网易云会话）：
+
+```powershell
+dotnet run --project src/FloatingLyrics.App/FloatingLyrics.App.csproj
+dotnet run --project src/FloatingLyrics.App/FloatingLyrics.App.csproj -- --preview
+```
+
+`--preview` 使用临时默认配置循环播放示例歌词 20 秒后退出，不读写用户配置。
+
+单文件自包含发布（产物 `artifacts/publish/FloatingLyrics.exe`）：
+
+```powershell
+dotnet publish src/FloatingLyrics.App/FloatingLyrics.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/publish
+```
+
+不要开启单文件压缩：会多占约 55MB 私有内存。发布体积约 190MB 是有意的内存取舍。
+
+开发期诊断工具：
+
+```powershell
+dotnet run --project tools/FloatingLyrics.Probe -- smtc
+dotnet run --project tools/FloatingLyrics.Probe -- search "歌名 歌手"
+dotnet run --project tools/FloatingLyrics.Probe -- lyric <songId>
+dotnet run --project tools/FloatingLyrics.RenderProbe -- win32
+pwsh -File tools/measure-memory.ps1 -Minutes 10
+```
+
+内存验收线：播放时任务管理器私有工作集 ≤100MB（`measure-memory.ps1` 的最大值）。
+
+## 核心数据流
+
+```
+SMTC 轮询 (500ms, 后台线程)
+  → SmtcPlaybackWatcher.Emit(PlaybackSample)
+  → LyricEngine (Dispatcher 上处理)
+      → SongMatchCacheStore / NeteaseClient.SearchAsync → SongMatcher.Match
+      → NeteaseClient.GetLyricsAsync (LRC + tlyric + yrc, 30 天缓存)
+      → LyricDocumentBuilder → LyricDocument (行 + 逐字 Unit + AppearAt)
+      → LyricScheduler.Tick/Seek(position) → LyricEvent[]
+      → OverlayManager.Handle(event)
+          → LineLayoutBuilder.Build (测量/换行/3D 姿态/字号)
+          → LineAnimationTimeline.Sample (纯时间函数)
+          → LineCompositor.Render (软件合成，逐像素 3D 投影)
+          → Win32LayerPresenter (DIB + UpdateLayeredWindow)
+```
+
+关键点：
+
+- **播放时钟**：`PlaybackClock` 以 SMTC 样本为锚点自由运行；SMTC 的 timeline 常为 0/0，此时完全靠墙上时钟推进，不能用样本位置把它拉回 0。`LyricEngine` 在位置漂移超过 1.5s 时 `Seek`，否则 `Tick`；若 Seek 仍停留在当前可见行，则保留 overlay，避免整句重新随机落点。
+- **歌词来源优先级**：YRC（逐字）> LRC（逐句，字按句时长均匀铺开）。YRC 请求失败绝不能丢掉 LRC。
+- **线程模型**：SMTC 轮询在后台线程；所有 overlay/窗口/配置变更必须回到 UI Dispatcher。后台事件通过 `Dispatcher.BeginInvoke` 编组，渲染与 surface 操作只在 UI 线程。
+- **帧调度**：`OverlayFrameClock` 是共享的 16ms DispatcherTimer，只在有活动动画/淡出/preview 时运行；每行 `LineAnimationTimeline.HasActiveFrame` 与 `FrameVersion` 决定是否需要合成新帧。动画是纯函数，输入相同则跳过合成。
+- **渲染层禁止回退到 WPF 视觉树**：1.4 起歌词直接合成到 Win32 分层窗口的 32bpp DIB（premultiplied BGRA，top-down），每行一个 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` 窗口。字形来自 `GlyphBitmapCache` 烘焙的原始像素（`byte[]`），不是 `BitmapSource`。这是 80MB vs 300MB 内存差异的来源。
+- **落点与多显示器**：`PlacementEngine` 在显示器工作区内随机放置并避让已占用矩形；所有坐标是物理像素，DIP↔像素通过每显示器 `DpiScale` 转换。显示器拓扑/DPI 变化会重建受影响的 surface 并清空字形缓存。
+- **全屏**：`FullscreenService`/`FullscreenDetector` 检测“前台窗口铺满所在显示器”。全屏时歌词不隐藏，而是每秒重压 topmost；任务栏小组件在全屏时隐藏。独占全屏无法覆盖。
+- **任务栏小组件**：独立于歌词引擎，使用自己的 `SmtcPlaybackWatcher(followAnyPlayer: false)`，只跟随网易云。控制器拥有并负责释放该 watcher；250ms 定位/刷新 + 16ms topmost 复位。
+
+## 配置
+
+- 配置模型在 Core 的 `AppConfig`（Appearance/Animation/Layout/Lyrics/System 五组），`Normalize()` 负责所有范围钳制与旧字段迁移；新增配置项必须同时更新 `Clone()` 和 `Normalize()`。
+- App 的 `ConfigService` 负责 300ms 防抖保存、`FileSystemWatcher` 热重载、自保存抑制与“启动加载失败时不覆盖用户文件”的保护。设置页与外部编辑都通过 `Changed` 事件驱动，不要直接写 `config.json`。
+- 文件位置：`%APPDATA%\FloatingLyrics\config.json`、`lyrics\`、`song-matches.json`、`update-state.json`、`logs\`（`AppPaths`）。
+- 内存中 `Current` 是共享可变对象；设置修改走 `ConfigService.Update(mutate)`，消费方只读。
+
+## 约定与约束
+
+- Core 不引用任何 UI/平台库；平台相关逻辑放 App。App.Tests 通过 `InternalsVisibleTo` 访问 internal 类型。
+- 测试用 xUnit；App.Tests 需要 STA 的用例使用 `Xunit.StaFact`。渲染/布局测试通过传入 seeded `Random` 保证确定性。
+- 环境变量 `FL_DETERMINISTIC_SEED` 可为 overlay 的随机源设定固定种子（视觉调试用）。
+- 代码注释与日志用英文；面向用户的 UI 文案/托盘提示用中文。`AppLog` 写到 `%APPDATA%\FloatingLyrics\logs\`，WPF `Trace` 已桥接。
+- WPF storyboard 帧率在启动时统一压到 60 FPS；高刷新率显示器不应让动画更快。
+- 分层窗口按像素 alpha 做命中测试：需要点击的区域背景不能是纯 `Transparent`（小组件用 `#01000000`）。
+- 长句优先换行（最多两行）而不是无限缩小字号；`LineFit` 的最小缩放有下限。
+- 设计文档与任务计划按功能存放在 `docs/superpowers/specs/` 与 `docs/superpowers/plans/`；`.superpowers/` 是 agent 工作区，已 gitignore。
+
+## 已知边界
+
+- 仅 Windows 10 19041+ / Windows 11 x64；仅主显示器水平任务栏支持小组件。
+- 全屏覆盖仅限无边框/窗口化全屏；全屏检测基于前台窗口尺寸。
+- 部分逐字歌词需要登录，匿名获取不到的 YRC 会回退为按句时长分配。
+- 歌词层只读：不接管播放、暂停、切歌或进度拖动；小组件的播放控制通过 SMTC 转发。
