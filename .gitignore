@@ -25,3 +25,6 @@ data/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Agent scratch (subagent-driven-development workspace)
+/.superpowers/
