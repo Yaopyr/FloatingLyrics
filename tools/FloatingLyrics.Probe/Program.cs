@@ -3,7 +3,6 @@ using FloatingLyrics.App;
 using FloatingLyrics.App.Audio;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Playback;
-using FloatingLyrics.Core.Audio;
 using FloatingLyrics.Core.Matching;
 using FloatingLyrics.Core.Netease;
 
@@ -221,89 +220,31 @@ internal static class Program
 
     private static async Task<int> RunAudioAsync(CancellationToken cancellationToken)
     {
-        var sink = new AudioProbeSink();
-        using var capture = new WasapiLoopbackCapture(sink);
-        sink.Attach(capture);
+        using var service = new MusicEnergyService();
 
         try
         {
-            capture.Start();
-        }
-        catch (WasapiLoopbackCaptureException ex)
-        {
-            Console.WriteLine($"采集失败: 0x{ex.ErrorCode:X8}");
-            return 1;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"采集失败: {ex.GetType().Name}: {ex.Message}");
-            return 1;
-        }
+            service.SetActive(true);
+            Console.WriteLine("监听系统声音 10 秒（Ctrl+C 提前退出）...");
 
-        Console.WriteLine(
-            $"采样率={capture.SampleRate} Hz，声道={capture.Channels}，监听 10 秒（Ctrl+C 提前退出）...");
-
-        var deadline = Environment.TickCount64 + 10_000;
-        while (Environment.TickCount64 < deadline)
-        {
-            await Task.Delay(100, cancellationToken);
-
-            var frame = sink.Latest;
-            Console.WriteLine(
-                $"Level={frame.Level.ToString("F2", CultureInfo.InvariantCulture)} "
-                + $"Punch={frame.Punch.ToString("F2", CultureInfo.InvariantCulture)} "
-                + $"Silent={frame.IsSilent}");
-        }
-
-        Console.WriteLine("监听结束。");
-        return 0;
-    }
-
-    private sealed class AudioProbeSink : ILoopbackPacketSink
-    {
-        private readonly object _gate = new();
-        private WasapiLoopbackCapture? _capture;
-        private MusicEnergyAnalyzer? _analyzer;
-        private MusicEnergyFrame _latest;
-
-        public MusicEnergyFrame Latest
-        {
-            get
+            var deadline = Environment.TickCount64 + 10_000;
+            while (Environment.TickCount64 < deadline)
             {
-                lock (_gate)
-                {
-                    return _latest;
-                }
-            }
-        }
+                var snapshot = service.Read();
+                Console.WriteLine(
+                    $"Level={snapshot.Level.ToString("F2", CultureInfo.InvariantCulture)} "
+                    + $"Punch={snapshot.Punch.ToString("F2", CultureInfo.InvariantCulture)} "
+                    + $"Available={snapshot.IsAudioAvailable}");
 
-        public void Attach(WasapiLoopbackCapture capture) => _capture = capture;
-
-        public void OnSamples(ReadOnlySpan<float> interleaved) =>
-            Publish(GetAnalyzer().Analyze(interleaved));
-
-        public void OnSilence(int frameCount) =>
-            Publish(GetAnalyzer().Decay(frameCount));
-
-        private MusicEnergyAnalyzer GetAnalyzer()
-        {
-            if (_analyzer is not null)
-            {
-                return _analyzer;
+                await Task.Delay(100, cancellationToken);
             }
 
-            var capture = _capture
-                ?? throw new InvalidOperationException("采集器尚未绑定");
-            _analyzer = new MusicEnergyAnalyzer(capture.SampleRate, capture.Channels);
-            return _analyzer;
+            Console.WriteLine("监听结束。");
+            return 0;
         }
-
-        private void Publish(MusicEnergyFrame frame)
+        finally
         {
-            lock (_gate)
-            {
-                _latest = frame;
-            }
+            service.SetActive(false);
         }
     }
 
@@ -354,6 +295,6 @@ internal static class Program
         Console.WriteLine("  smtc [--any] [--cover <path>]                    监听 SMTC 会话（--cover 在首个采样后保存封面并退出）");
         Console.WriteLine("  search --title <t> --artist <a> --duration <秒>  搜索歌曲并显示匹配结果");
         Console.WriteLine("  lyric --id <id>                                  拉取并显示歌词");
-        Console.WriteLine("  audio                                            监听系统声音 10 秒，打印 Level/Punch/Silent");
+        Console.WriteLine("  audio                                            监听系统声音 10 秒，打印 Level/Punch/Available");
     }
 }
