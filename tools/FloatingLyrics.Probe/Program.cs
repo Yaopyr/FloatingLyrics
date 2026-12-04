@@ -1,7 +1,9 @@
 using System.Globalization;
 using FloatingLyrics.App;
+using FloatingLyrics.App.Audio;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Playback;
+using FloatingLyrics.Core.Audio;
 using FloatingLyrics.Core.Matching;
 using FloatingLyrics.Core.Netease;
 
@@ -32,6 +34,7 @@ internal static class Program
                 "smtc" => await RunSmtcAsync(args, cancellation.Token),
                 "search" => await RunSearchAsync(args, cancellation.Token),
                 "lyric" => await RunLyricAsync(args, cancellation.Token),
+                "audio" => await RunAudioAsync(cancellation.Token),
                 _ => PrintUnknownCommand(args[0]),
             };
         }
@@ -216,6 +219,94 @@ internal static class Program
         return 0;
     }
 
+    private static async Task<int> RunAudioAsync(CancellationToken cancellationToken)
+    {
+        var sink = new AudioProbeSink();
+        using var capture = new WasapiLoopbackCapture(sink);
+        sink.Attach(capture);
+
+        try
+        {
+            capture.Start();
+        }
+        catch (WasapiLoopbackCaptureException ex)
+        {
+            Console.WriteLine($"采集失败: 0x{ex.ErrorCode:X8}");
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"采集失败: {ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
+
+        Console.WriteLine(
+            $"采样率={capture.SampleRate} Hz，声道={capture.Channels}，监听 10 秒（Ctrl+C 提前退出）...");
+
+        var deadline = Environment.TickCount64 + 10_000;
+        while (Environment.TickCount64 < deadline)
+        {
+            await Task.Delay(100, cancellationToken);
+
+            var frame = sink.Latest;
+            Console.WriteLine(
+                $"Level={frame.Level.ToString("F2", CultureInfo.InvariantCulture)} "
+                + $"Punch={frame.Punch.ToString("F2", CultureInfo.InvariantCulture)} "
+                + $"Silent={frame.IsSilent}");
+        }
+
+        Console.WriteLine("监听结束。");
+        return 0;
+    }
+
+    private sealed class AudioProbeSink : ILoopbackPacketSink
+    {
+        private readonly object _gate = new();
+        private WasapiLoopbackCapture? _capture;
+        private MusicEnergyAnalyzer? _analyzer;
+        private MusicEnergyFrame _latest;
+
+        public MusicEnergyFrame Latest
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _latest;
+                }
+            }
+        }
+
+        public void Attach(WasapiLoopbackCapture capture) => _capture = capture;
+
+        public void OnSamples(ReadOnlySpan<float> interleaved) =>
+            Publish(GetAnalyzer().Analyze(interleaved));
+
+        public void OnSilence(int frameCount) =>
+            Publish(GetAnalyzer().Decay(frameCount));
+
+        private MusicEnergyAnalyzer GetAnalyzer()
+        {
+            if (_analyzer is not null)
+            {
+                return _analyzer;
+            }
+
+            var capture = _capture
+                ?? throw new InvalidOperationException("采集器尚未绑定");
+            _analyzer = new MusicEnergyAnalyzer(capture.SampleRate, capture.Channels);
+            return _analyzer;
+        }
+
+        private void Publish(MusicEnergyFrame frame)
+        {
+            lock (_gate)
+            {
+                _latest = frame;
+            }
+        }
+    }
+
     private static void PrintLyric(string label, string? lyric)
     {
         Console.WriteLine($"{label}: {(string.IsNullOrWhiteSpace(lyric) ? "无" : $"{lyric.Length} 字符")}");
@@ -263,5 +354,6 @@ internal static class Program
         Console.WriteLine("  smtc [--any] [--cover <path>]                    监听 SMTC 会话（--cover 在首个采样后保存封面并退出）");
         Console.WriteLine("  search --title <t> --artist <a> --duration <秒>  搜索歌曲并显示匹配结果");
         Console.WriteLine("  lyric --id <id>                                  拉取并显示歌词");
+        Console.WriteLine("  audio                                            监听系统声音 10 秒，打印 Level/Punch/Silent");
     }
 }
