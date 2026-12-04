@@ -1,13 +1,10 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
-using Brush = System.Windows.Media.Brush;
-using Brushes = System.Windows.Media.Brushes;
 using NumberBox = Wpf.Ui.Controls.NumberBox;
 using ToggleSwitch = Wpf.Ui.Controls.ToggleSwitch;
 
@@ -160,13 +157,14 @@ public partial class LayoutPage : SettingsPageBase
         var monitors = _monitors.GetMonitors();
         if (monitors.Count == 0)
         {
-            MonitorPanel.Children.Add(new TextBlock
+            var emptyHint = new TextBlock
             {
                 Text = "未检测到显示器",
-                Foreground = TryFindResource("TextFillColorSecondaryBrush") as Brush
-                             ?? Brushes.Gray,
                 FontSize = 12,
-            });
+            };
+            emptyHint.SetResourceReference(
+                TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            MonitorPanel.Children.Add(emptyHint);
             return;
         }
 
@@ -192,22 +190,29 @@ public partial class LayoutPage : SettingsPageBase
 
             // The monitor label can be long ("\\\\.\\DISPLAY1 · 2560×1440");
             // a CardControl would clip it inside its fixed label column.
-            var row = new StackPanel
+            var row = new Grid
             {
-                Orientation = System.Windows.Controls.Orientation.Horizontal,
                 Margin = new Thickness(0, 0, 0, 8),
             };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star),
+            });
             row.Children.Add(toggle);
-            row.Children.Add(new TextBlock
+
+            var labelText = new TextBlock
             {
                 Text = label,
                 Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = TryFindResource("TextFillColorPrimaryBrush") as Brush
-                             ?? Brushes.White,
                 FontSize = 13,
                 TextWrapping = TextWrapping.Wrap,
-            });
+            };
+            labelText.SetResourceReference(
+                TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+            Grid.SetColumn(labelText, 1);
+            row.Children.Add(labelText);
             MonitorPanel.Children.Add(row);
         }
     }

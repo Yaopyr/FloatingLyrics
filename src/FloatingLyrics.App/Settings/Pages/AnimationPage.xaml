@@ -28,10 +28,10 @@
             <TextBlock Text="入场效果" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-            <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="弹性缩放"
+                        <TextBlock Text="弹性缩放" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="逐字出现时回弹"
                                    Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -42,10 +42,10 @@
                                  AutomationProperties.Name="弹性缩放" />
             </ui:CardControl>
 
-            <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="旋转"
+                        <TextBlock Text="旋转" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="逐字出现时轻微摆动"
                                    Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -56,10 +56,10 @@
                                  AutomationProperties.Name="旋转" />
             </ui:CardControl>
 
-            <ui:CardControl Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="飞入"
+                        <TextBlock Text="飞入" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="逐字从下方进入"
                                    Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -70,10 +70,10 @@
                                  AutomationProperties.Name="飞入" />
             </ui:CardControl>
 
-            <ui:CardControl>
+            <ui:CardControl Focusable="False">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="彩色光晕"
+                        <TextBlock Text="彩色光晕" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="随机彩色模式下发光"
                                    Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -160,7 +160,7 @@
             <TextBlock Text="节奏" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-            <ui:CardControl Header="动画速度倍率" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Header="动画速度倍率" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="SpeedSlider" Width="220" Minimum="0.3" Maximum="2"
                             SmallChange="0.01" VerticalAlignment="Center"
@@ -174,7 +174,7 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Header="位置抖动" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Header="位置抖动" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="JitterPixelsSlider" Width="220" Minimum="0" Maximum="8"
                             SmallChange="0.1" VerticalAlignment="Center"
@@ -188,7 +188,7 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Header="旋转抖动" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Header="旋转抖动" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="JitterDegreesSlider" Width="220" Minimum="0" Maximum="10"
                             SmallChange="0.1" VerticalAlignment="Center"
@@ -202,7 +202,7 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Header="旧句淡出时长">
+            <ui:CardControl Focusable="False" Header="旧句淡出时长">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="FadeOutSlider" Width="220" Minimum="0" Maximum="1000"
                             TickFrequency="1" IsSnapToTickEnabled="True"
@@ -219,10 +219,10 @@
 
             <ui:CardExpander Header="3D 透视" Margin="0,16,0,12">
                 <StackPanel>
-                    <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
                         <ui:CardControl.Header>
                             <StackPanel>
-                                <TextBlock Text="3D 透视"
+                                <TextBlock Text="3D 透视" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <TextBlock Text="每句随机角度"
                                            Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -233,7 +233,7 @@
                                          AutomationProperties.Name="3D 透视" />
                     </ui:CardControl>
 
-                    <ui:CardControl Header="偏航角上限" Margin="0,0,0,8"
+                    <ui:CardControl Focusable="False" Header="偏航角上限" Margin="0,0,0,8"
                                     IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Slider x:Name="PerspectiveYawSlider" Width="220" Minimum="0" Maximum="60"
@@ -249,7 +249,7 @@
                         </StackPanel>
                     </ui:CardControl>
 
-                    <ui:CardControl Header="俯仰角上限" Margin="0,0,0,8"
+                    <ui:CardControl Focusable="False" Header="俯仰角上限" Margin="0,0,0,8"
                                     IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Slider x:Name="PerspectivePitchSlider" Width="220" Minimum="0" Maximum="40"
@@ -265,7 +265,7 @@
                         </StackPanel>
                     </ui:CardControl>
 
-                    <ui:CardControl Header="滚转角上限" Margin="0,0,0,8"
+                    <ui:CardControl Focusable="False" Header="滚转角上限" Margin="0,0,0,8"
                                     IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Slider x:Name="PerspectiveRollSlider" Width="220" Minimum="0" Maximum="20"
@@ -280,7 +280,7 @@
                         </StackPanel>
                     </ui:CardControl>
 
-                    <ui:CardControl Header="透视强度" Margin="0,0,0,8"
+                    <ui:CardControl Focusable="False" Header="透视强度" Margin="0,0,0,8"
                                     IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Slider x:Name="PerspectiveStrengthSlider" Width="220" Minimum="0" Maximum="100"
@@ -296,7 +296,7 @@
                         </StackPanel>
                     </ui:CardControl>
 
-                    <ui:CardControl Header="透视方向" Margin="0,0,0,8"
+                    <ui:CardControl Focusable="False" Header="透视方向" Margin="0,0,0,8"
                                     IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
                         <ComboBox x:Name="PerspectiveDirectionBox" DisplayMemberPath="Label"
                                   SelectedValuePath="Value" MinWidth="260" VerticalAlignment="Center"
@@ -312,10 +312,10 @@
 
             <ui:CardExpander Header="漂浮与抖动">
                 <StackPanel>
-                    <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
                         <ui:CardControl.Header>
                             <StackPanel>
-                                <TextBlock Text="漂浮晃动"
+                                <TextBlock Text="漂浮晃动" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <TextBlock Text="整句：整行一起漂浮晃动；单字：每个字独立漂浮、独立抖动。"
                                            Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -328,7 +328,7 @@
                                   SelectionChanged="OnSelectionChanged" />
                     </ui:CardControl>
 
-                    <ui:CardControl Header="漂浮幅度" Margin="0,0,0,8">
+                    <ui:CardControl Focusable="False" Header="漂浮幅度" Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Slider x:Name="FloatAmplitudeSlider" Width="220" Minimum="0" Maximum="16"
                                     SmallChange="0.1" VerticalAlignment="Center"
@@ -342,10 +342,10 @@
                         </StackPanel>
                     </ui:CardControl>
 
-                    <ui:CardControl Margin="0,0,0,8">
+                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
                         <ui:CardControl.Header>
                             <StackPanel>
-                                <TextBlock Text="漂浮速度"
+                                <TextBlock Text="漂浮速度" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <TextBlock Text="歌词在纵向缓慢起伏，幅度控制距离，速度控制节奏。"
                                            Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -365,10 +365,10 @@
                         </StackPanel>
                     </ui:CardControl>
 
-                    <ui:CardControl>
+                    <ui:CardControl Focusable="False">
                         <ui:CardControl.Header>
                             <StackPanel>
-                                <TextBlock Text="抖动幅度"
+                                <TextBlock Text="抖动幅度" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                                 <TextBlock Text="叠加随机的微小位移，营造 2.5D 空间中的浮动感。"
                                            Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"

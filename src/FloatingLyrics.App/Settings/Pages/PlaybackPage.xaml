@@ -51,7 +51,7 @@
                 </StackPanel>
             </ui:Card>
 
-            <ui:CardControl Header="匹配状态" Margin="0,0,0,12">
+            <ui:CardControl Focusable="False" Header="匹配状态" Margin="0,0,0,12">
                 <TextBlock x:Name="SongStatusText"
                            Text="等待网易云音乐播放"
                            FontSize="12"
@@ -68,7 +68,7 @@
                         Title="没有检测到网易云？"
                         Message="FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取网易云播放状态。若网易云正在播放但这里一直等待：请使用网易云桌面版，打开网易云「设置 → 系统 → 开启 SMTC」，然后完全退出并重启网易云；Windows 11 按 Win+A、Windows 10 查看音量浮层，确认能看到网易云播放卡片。系统需 Windows 10 19041 或更高。" />
 
-            <ui:CardControl Header="来源 ID" Margin="0,0,0,12">
+            <ui:CardControl Focusable="False" Header="来源 ID" Margin="0,0,0,12">
                 <TextBlock x:Name="SourceIdText"
                            Text="—"
                            FontSize="12"
@@ -77,10 +77,10 @@
                            VerticalAlignment="Center" />
             </ui:CardControl>
 
-            <ui:CardControl Margin="0,0,0,12">
+            <ui:CardControl Focusable="False" Margin="0,0,0,12">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="同步偏移"
+                        <TextBlock Text="同步偏移" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="默认自动同步；偏移为正值时歌词提前，负值时延后。"
                                    Margin="0,3,0,0"
@@ -112,10 +112,10 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl>
+            <ui:CardControl Focusable="False">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="跟随任意播放器（实验性）"
+                        <TextBlock Text="跟随任意播放器（实验性）" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="开启后会尝试匹配任何正在播放的媒体，可能误匹配非网易云音乐的内容。"
                                    Margin="0,3,0,0"

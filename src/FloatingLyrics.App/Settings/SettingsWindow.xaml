@@ -50,6 +50,7 @@
 
         <ui:TitleBar x:Name="RootTitleBar"
                      Title="浮动歌词设置"
+                     Header="修改后自动保存"
                      ShowMaximize="False">
             <ui:TitleBar.Icon>
                 <ui:ImageIcon Source="pack://application:,,,/app.ico" />

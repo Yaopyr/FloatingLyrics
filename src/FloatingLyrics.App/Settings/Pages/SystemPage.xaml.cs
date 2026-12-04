@@ -2,11 +2,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
-using Brush = System.Windows.Media.Brush;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -341,7 +341,8 @@ public partial class SystemPage : SettingsPageBase
     private void SetStatus(string text, bool isError)
     {
         HotkeyStatusText.Text = text;
-        HotkeyStatusText.Foreground = (Brush)FindResource(
+        HotkeyStatusText.SetResourceReference(
+            TextBlock.ForegroundProperty,
             isError ? "SystemFillColorCriticalBrush" : "SystemFillColorSuccessBrush");
     }
 }

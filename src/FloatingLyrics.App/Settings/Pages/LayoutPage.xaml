@@ -28,7 +28,7 @@
             <TextBlock Text="歌词排布" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-            <ui:CardControl Header="同屏句数" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Header="同屏句数" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="MaxLinesSlider" Width="220" Minimum="1" Maximum="5"
                             TickFrequency="1" IsSnapToTickEnabled="True"
@@ -43,7 +43,7 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Header="屏幕边距" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Header="屏幕边距" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="MarginSlider" Width="220" Minimum="0" Maximum="200"
                             TickFrequency="1" IsSnapToTickEnabled="True"
@@ -58,7 +58,7 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Header="歌词间距" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Header="歌词间距" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="GapSlider" Width="220" Minimum="0" Maximum="100"
                             TickFrequency="1" IsSnapToTickEnabled="True"
@@ -73,7 +73,7 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Header="最大宽度比例" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Header="最大宽度比例" Margin="0,0,0,8">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Slider x:Name="WidthRatioSlider" Width="220" Minimum="30" Maximum="100"
                             TickFrequency="1" IsSnapToTickEnabled="True"
@@ -88,7 +88,7 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Header="避免歌词互相遮挡" Margin="0,0,0,16">
+            <ui:CardControl Focusable="False" Header="避免歌词互相遮挡" Margin="0,0,0,16">
                 <ui:ToggleSwitch x:Name="AvoidOverlapSwitch" VerticalAlignment="Center"
                                  AutomationProperties.Name="避免歌词互相遮挡" />
             </ui:CardControl>
@@ -104,10 +104,10 @@
                 </StackPanel>
             </ui:Card>
 
-            <ui:CardControl>
+            <ui:CardControl Focusable="False">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="显示任务栏小组件"
+                        <TextBlock Text="显示任务栏小组件" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="在任务栏上显示当前歌曲与歌词。切换后立即生效。"
                                    Margin="0,3,0,0"
