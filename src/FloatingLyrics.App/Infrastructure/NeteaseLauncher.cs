@@ -81,31 +81,42 @@ public static class NeteaseLauncher
 
     private static bool TryActivateRunning()
     {
-        foreach (var process in Process.GetProcessesByName(ProcessName))
+        var processes = Process.GetProcessesByName(ProcessName);
+        try
         {
-            using (process)
+            // Pass 1: the real client window, even when hidden to the tray.
+            foreach (var process in processes)
             {
-                // The client's MainWindowHandle often points at the mini player
-                // or is zero when the main window was closed to the tray. Prefer
-                // the hidden OrpheusBrowserHost window, then fall back to the
-                // process's reported main window.
-                var handle = FindMainWindow(process.Id);
-                if (handle == IntPtr.Zero)
+                var handle = FindWindowByClass(process.Id, MainWindowClass);
+                if (handle != IntPtr.Zero)
                 {
-                    handle = process.MainWindowHandle;
+                    BringToForeground(handle);
+                    return true;
                 }
+            }
 
-                if (handle == IntPtr.Zero)
+            // Pass 2: a visible, non-empty fallback window. Helper processes own
+            // 0x0 or message-only windows; restoring one looks like nothing
+            // happened while hiding the real client from the tray.
+            foreach (var process in processes)
+            {
+                var handle = FindFallbackWindow(process.Id);
+                if (handle != IntPtr.Zero)
                 {
-                    continue;
+                    BringToForeground(handle);
+                    return true;
                 }
+            }
 
-                BringToForeground(handle);
-                return true;
+            return false;
+        }
+        finally
+        {
+            foreach (var process in processes)
+            {
+                process.Dispose();
             }
         }
-
-        return false;
     }
 
     /// <summary>
@@ -181,40 +192,61 @@ public static class NeteaseLauncher
         return false;
     }
 
-    private static IntPtr FindMainWindow(int processId)
+    private static IntPtr FindWindowByClass(int processId, string className)
     {
-        var main = IntPtr.Zero;
-        var fallback = IntPtr.Zero;
+        var found = IntPtr.Zero;
         NativeMethods.EnumWindows(
             (hwnd, _) =>
             {
                 NativeMethods.GetWindowThreadProcessId(hwnd, out var owner);
-                if (owner != processId)
+                if (owner != processId
+                    || !string.Equals(ReadClassName(hwnd), className, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                found = hwnd;
+                return false;
+            },
+            IntPtr.Zero);
+
+        return found;
+    }
+
+    private static IntPtr FindFallbackWindow(int processId)
+    {
+        var found = IntPtr.Zero;
+        NativeMethods.EnumWindows(
+            (hwnd, _) =>
+            {
+                NativeMethods.GetWindowThreadProcessId(hwnd, out var owner);
+                if (owner != processId || !NativeMethods.IsWindowVisible(hwnd))
                 {
                     return true;
                 }
 
                 var className = ReadClassName(hwnd);
-                if (string.Equals(className, MainWindowClass, StringComparison.Ordinal))
+                if (string.Equals(className, "MiniPlayer", StringComparison.Ordinal)
+                    || string.Equals(className, "DesktopLyrics", StringComparison.Ordinal)
+                    || string.Equals(className, "IME", StringComparison.Ordinal)
+                    || string.Equals(className, "MSCTFIME UI", StringComparison.Ordinal))
                 {
-                    main = hwnd;
-                    return false;
+                    return true;
                 }
 
-                if (fallback == IntPtr.Zero
-                    && NativeMethods.IsWindowVisible(hwnd)
-                    && !string.Equals(className, "MiniPlayer", StringComparison.Ordinal)
-                    && !string.Equals(className, "DesktopLyrics", StringComparison.Ordinal)
-                    && !string.Equals(className, "IME", StringComparison.Ordinal))
+                if (!NativeMethods.GetWindowRect(hwnd, out var rect)
+                    || rect.Right - rect.Left <= 0
+                    || rect.Bottom - rect.Top <= 0)
                 {
-                    fallback = hwnd;
+                    return true;
                 }
 
-                return true;
+                found = hwnd;
+                return false;
             },
             IntPtr.Zero);
 
-        return main != IntPtr.Zero ? main : fallback;
+        return found;
     }
 
     private static string ReadClassName(IntPtr hwnd)
@@ -309,6 +341,10 @@ public static class NeteaseLauncher
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetWindowRect(IntPtr hWnd, out Rect lpRect);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool IsIconic(IntPtr hWnd);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -349,5 +385,14 @@ public static class NeteaseLauncher
             int cx,
             int cy,
             uint uFlags);
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Rect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
     }
 }
