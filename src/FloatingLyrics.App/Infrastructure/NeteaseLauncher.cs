@@ -83,6 +83,16 @@ public static class NeteaseLauncher
 
     private static bool TryActivateRunning()
     {
+        // The main window class is unique to the client. A global class search
+        // does not depend on process enumeration, which some environments
+        // restrict (observed: GetProcessesByName returned 0 while the
+        // OrpheusBrowserHost window existed and was minimized to the taskbar).
+        var global = NativeMethods.FindWindow(MainWindowClass, null);
+        if (global != IntPtr.Zero && TryActivateWindow(global))
+        {
+            return true;
+        }
+
         var processes = Process.GetProcessesByName(ProcessName);
         try
         {
@@ -90,9 +100,8 @@ public static class NeteaseLauncher
             foreach (var process in processes)
             {
                 var handle = FindWindowByClass(process.Id, MainWindowClass);
-                if (handle != IntPtr.Zero)
+                if (handle != IntPtr.Zero && TryActivateWindow(handle))
                 {
-                    BringToForeground(handle);
                     return true;
                 }
             }
@@ -103,9 +112,8 @@ public static class NeteaseLauncher
             foreach (var process in processes)
             {
                 var handle = FindFallbackWindow(process.Id);
-                if (handle != IntPtr.Zero)
+                if (handle != IntPtr.Zero && TryActivateWindow(handle))
                 {
-                    BringToForeground(handle);
                     return true;
                 }
             }
@@ -119,6 +127,18 @@ public static class NeteaseLauncher
                 process.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// Activates one window and reports whether it is no longer minimized. A
+    /// minimized client stays iconic when this process is not allowed to
+    /// restore it (for example a restricted token); the caller then falls back
+    /// to the orpheus protocol, which lets the client restore itself.
+    /// </summary>
+    private static bool TryActivateWindow(IntPtr handle)
+    {
+        BringToForeground(handle);
+        return !NativeMethods.IsIconic(handle);
     }
 
     /// <summary>
@@ -323,6 +343,9 @@ public static class NeteaseLauncher
 
     private static class NativeMethods
     {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern IntPtr FindWindow(string? className, string? windowName);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
