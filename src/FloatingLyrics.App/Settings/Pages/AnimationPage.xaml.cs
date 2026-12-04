@@ -1,7 +1,10 @@
 using System.Windows;
+using System.Windows.Controls;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
+using Wpf.Ui.Controls;
+using ToggleSwitch = Wpf.Ui.Controls.ToggleSwitch;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -12,17 +15,17 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// </summary>
 public partial class AnimationPage : SettingsPageBase
 {
-    private static readonly (string Label, object Value)[] PerspectiveDirectionOptions =
+    private static readonly SettingOption[] PerspectiveDirectionOptions =
     [
-        ("随机", PerspectiveDirection.Random),
-        ("左远右近", PerspectiveDirection.LeftFarRightNear),
-        ("右远左近", PerspectiveDirection.RightFarLeftNear),
+        new("随机", PerspectiveDirection.Random),
+        new("左远右近", PerspectiveDirection.LeftFarRightNear),
+        new("右远左近", PerspectiveDirection.RightFarLeftNear),
     ];
 
-    private static readonly (string Label, object Value)[] MotionModeOptions =
+    private static readonly SettingOption[] MotionModeOptions =
     [
-        ("整句", MotionMode.WholeLine),
-        ("单字", MotionMode.PerCharacter),
+        new("整句", MotionMode.WholeLine),
+        new("单字", MotionMode.PerCharacter),
     ];
 
     private bool _loading = true;
@@ -32,8 +35,58 @@ public partial class AnimationPage : SettingsPageBase
         : base(config, notify)
     {
         InitializeComponent();
-        PerspectiveDirectionRow.Items = PerspectiveDirectionOptions;
-        MotionModeRow.Items = MotionModeOptions;
+
+        NumericField.Wire(SpeedSlider, SpeedBox);
+        SpeedBox.ValueChanged += (_, _) =>
+            OnNumericChanged(SpeedBox, Config.Current.Animation.SpeedMultiplier);
+        NumericField.Wire(JitterPixelsSlider, JitterPixelsBox);
+        JitterPixelsBox.ValueChanged += (_, _) =>
+            OnNumericChanged(JitterPixelsBox, Config.Current.Animation.JitterPixels);
+        NumericField.Wire(JitterDegreesSlider, JitterDegreesBox);
+        JitterDegreesBox.ValueChanged += (_, _) =>
+            OnNumericChanged(JitterDegreesBox, Config.Current.Animation.JitterDegrees);
+        NumericField.Wire(FadeOutSlider, FadeOutBox);
+        FadeOutBox.ValueChanged += (_, _) =>
+            OnNumericChanged(FadeOutBox, Config.Current.Animation.FadeOutMs);
+        NumericField.Wire(PerspectiveYawSlider, PerspectiveYawBox);
+        PerspectiveYawBox.ValueChanged += (_, _) =>
+            OnNumericChanged(PerspectiveYawBox, Config.Current.Animation.PerspectiveYawMax);
+        NumericField.Wire(PerspectivePitchSlider, PerspectivePitchBox);
+        PerspectivePitchBox.ValueChanged += (_, _) =>
+            OnNumericChanged(PerspectivePitchBox, Config.Current.Animation.PerspectivePitchMax);
+        NumericField.Wire(PerspectiveRollSlider, PerspectiveRollBox);
+        PerspectiveRollBox.ValueChanged += (_, _) =>
+            OnNumericChanged(PerspectiveRollBox, Config.Current.Animation.PerspectiveRollMax);
+        NumericField.Wire(PerspectiveStrengthSlider, PerspectiveStrengthBox);
+        PerspectiveStrengthBox.ValueChanged += (_, _) =>
+            OnNumericChanged(
+                PerspectiveStrengthBox,
+                Config.Current.Animation.PerspectiveStrength * 100.0);
+        NumericField.Wire(FloatAmplitudeSlider, FloatAmplitudeBox);
+        FloatAmplitudeBox.ValueChanged += (_, _) =>
+            OnNumericChanged(FloatAmplitudeBox, Config.Current.Animation.FloatAmplitude);
+        NumericField.Wire(FloatSpeedSlider, FloatSpeedBox);
+        FloatSpeedBox.ValueChanged += (_, _) =>
+            OnNumericChanged(FloatSpeedBox, Config.Current.Animation.FloatSpeed);
+        NumericField.Wire(ShakeAmplitudeSlider, ShakeAmplitudeBox);
+        ShakeAmplitudeBox.ValueChanged += (_, _) =>
+            OnNumericChanged(ShakeAmplitudeBox, Config.Current.Animation.ShakeAmplitude);
+
+        foreach (var toggle in new ToggleSwitch[]
+                 {
+                     ElasticSwitch, RotateSwitch, FlyInSwitch, ColorGlowSwitch,
+                     ExitFadeSwitch, ExitScatterSwitch, ExitFloatUpSwitch,
+                     ExitShrinkSwitch, ExitReverseSwitch, ExitDustSwitch,
+                     Perspective3DSwitch,
+                 })
+        {
+            toggle.Checked += OnToggleChanged;
+            toggle.Unchecked += OnToggleChanged;
+        }
+
+        PerspectiveDirectionBox.ItemsSource = PerspectiveDirectionOptions;
+        MotionModeBox.ItemsSource = MotionModeOptions;
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         _loading = false;
@@ -76,24 +129,35 @@ public partial class AnimationPage : SettingsPageBase
         _loading = true;
         try
         {
-            ElasticSwitch.IsOn = animation.Elastic;
-            RotateSwitch.IsOn = animation.Rotate;
-            FlyInSwitch.IsOn = animation.FlyIn;
-            ColorGlowSwitch.IsOn = animation.ColorGlow;
-            SpeedRow.Value = animation.SpeedMultiplier;
-            JitterPixelsRow.Value = animation.JitterPixels;
-            JitterDegreesRow.Value = animation.JitterDegrees;
-            FadeOutRow.Value = animation.FadeOutMs;
-            Perspective3DSwitch.IsOn = animation.Perspective3D;
-            PerspectiveYawRow.Value = animation.PerspectiveYawMax;
-            PerspectivePitchRow.Value = animation.PerspectivePitchMax;
-            PerspectiveRollRow.Value = animation.PerspectiveRollMax;
-            PerspectiveStrengthRow.Value = animation.PerspectiveStrength * 100.0;
-            PerspectiveDirectionRow.SelectedValue = animation.PerspectiveDirection;
-            FloatAmplitudeRow.Value = animation.FloatAmplitude;
-            FloatSpeedRow.Value = animation.FloatSpeed;
-            ShakeAmplitudeRow.Value = animation.ShakeAmplitude;
-            MotionModeRow.SelectedValue = animation.MotionMode;
+            ElasticSwitch.IsChecked = animation.Elastic;
+            RotateSwitch.IsChecked = animation.Rotate;
+            FlyInSwitch.IsChecked = animation.FlyIn;
+            ColorGlowSwitch.IsChecked = animation.ColorGlow;
+            SpeedBox.Value = animation.SpeedMultiplier;
+            SpeedSlider.Value = animation.SpeedMultiplier;
+            JitterPixelsBox.Value = animation.JitterPixels;
+            JitterPixelsSlider.Value = animation.JitterPixels;
+            JitterDegreesBox.Value = animation.JitterDegrees;
+            JitterDegreesSlider.Value = animation.JitterDegrees;
+            FadeOutBox.Value = animation.FadeOutMs;
+            FadeOutSlider.Value = animation.FadeOutMs;
+            Perspective3DSwitch.IsChecked = animation.Perspective3D;
+            PerspectiveYawBox.Value = animation.PerspectiveYawMax;
+            PerspectiveYawSlider.Value = animation.PerspectiveYawMax;
+            PerspectivePitchBox.Value = animation.PerspectivePitchMax;
+            PerspectivePitchSlider.Value = animation.PerspectivePitchMax;
+            PerspectiveRollBox.Value = animation.PerspectiveRollMax;
+            PerspectiveRollSlider.Value = animation.PerspectiveRollMax;
+            PerspectiveStrengthBox.Value = animation.PerspectiveStrength * 100.0;
+            PerspectiveStrengthSlider.Value = animation.PerspectiveStrength * 100.0;
+            PerspectiveDirectionBox.SelectedValue = animation.PerspectiveDirection;
+            FloatAmplitudeBox.Value = animation.FloatAmplitude;
+            FloatAmplitudeSlider.Value = animation.FloatAmplitude;
+            FloatSpeedBox.Value = animation.FloatSpeed;
+            FloatSpeedSlider.Value = animation.FloatSpeed;
+            ShakeAmplitudeBox.Value = animation.ShakeAmplitude;
+            ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
+            MotionModeBox.SelectedValue = animation.MotionMode;
             LoadExitEffects(animation);
         }
         finally
@@ -110,7 +174,7 @@ public partial class AnimationPage : SettingsPageBase
         }
 
         var exitEffects = ExitOptionSwitches()
-            .Where(option => option.Switch.IsOn)
+            .Where(option => option.Switch.IsChecked == true)
             .Select(option => option.Effect)
             .ToList();
         if (exitEffects.Count == 0)
@@ -120,10 +184,10 @@ public partial class AnimationPage : SettingsPageBase
             return;
         }
 
-        var direction = PerspectiveDirectionRow.SelectedValue is PerspectiveDirection selectedDirection
+        var direction = PerspectiveDirectionBox.SelectedValue is PerspectiveDirection selectedDirection
             ? selectedDirection
             : PerspectiveDirection.Random;
-        var motionMode = MotionModeRow.SelectedValue is MotionMode selectedMotionMode
+        var motionMode = MotionModeBox.SelectedValue is MotionMode selectedMotionMode
             ? selectedMotionMode
             : MotionMode.WholeLine;
 
@@ -133,23 +197,34 @@ public partial class AnimationPage : SettingsPageBase
             Config.Update(config =>
             {
                 var animation = config.Animation;
-                animation.Elastic = ElasticSwitch.IsOn;
-                animation.Rotate = RotateSwitch.IsOn;
-                animation.FlyIn = FlyInSwitch.IsOn;
-                animation.ColorGlow = ColorGlowSwitch.IsOn;
-                animation.SpeedMultiplier = SpeedRow.Value;
-                animation.JitterPixels = JitterPixelsRow.Value;
-                animation.JitterDegrees = JitterDegreesRow.Value;
-                animation.FadeOutMs = (int)Math.Round(FadeOutRow.Value);
-                animation.Perspective3D = Perspective3DSwitch.IsOn;
-                animation.PerspectiveYawMax = PerspectiveYawRow.Value;
-                animation.PerspectivePitchMax = PerspectivePitchRow.Value;
-                animation.PerspectiveRollMax = PerspectiveRollRow.Value;
-                animation.PerspectiveStrength = PerspectiveStrengthRow.Value / 100.0;
+                animation.Elastic = ElasticSwitch.IsChecked == true;
+                animation.Rotate = RotateSwitch.IsChecked == true;
+                animation.FlyIn = FlyInSwitch.IsChecked == true;
+                animation.ColorGlow = ColorGlowSwitch.IsChecked == true;
+                animation.SpeedMultiplier =
+                    SpeedBox.Value ?? config.Animation.SpeedMultiplier;
+                animation.JitterPixels =
+                    JitterPixelsBox.Value ?? config.Animation.JitterPixels;
+                animation.JitterDegrees =
+                    JitterDegreesBox.Value ?? config.Animation.JitterDegrees;
+                animation.FadeOutMs =
+                    (int)Math.Round(FadeOutBox.Value ?? config.Animation.FadeOutMs);
+                animation.Perspective3D = Perspective3DSwitch.IsChecked == true;
+                animation.PerspectiveYawMax =
+                    PerspectiveYawBox.Value ?? config.Animation.PerspectiveYawMax;
+                animation.PerspectivePitchMax =
+                    PerspectivePitchBox.Value ?? config.Animation.PerspectivePitchMax;
+                animation.PerspectiveRollMax =
+                    PerspectiveRollBox.Value ?? config.Animation.PerspectiveRollMax;
+                animation.PerspectiveStrength =
+                    (PerspectiveStrengthBox.Value ?? config.Animation.PerspectiveStrength * 100.0) / 100.0;
                 animation.PerspectiveDirection = direction;
-                animation.FloatAmplitude = FloatAmplitudeRow.Value;
-                animation.FloatSpeed = FloatSpeedRow.Value;
-                animation.ShakeAmplitude = ShakeAmplitudeRow.Value;
+                animation.FloatAmplitude =
+                    FloatAmplitudeBox.Value ?? config.Animation.FloatAmplitude;
+                animation.FloatSpeed =
+                    FloatSpeedBox.Value ?? config.Animation.FloatSpeed;
+                animation.ShakeAmplitude =
+                    ShakeAmplitudeBox.Value ?? config.Animation.ShakeAmplitude;
                 animation.MotionMode = motionMode;
                 animation.ExitEffects = [.. exitEffects];
                 animation.ExitEffect = exitEffects[0];
@@ -161,7 +236,34 @@ public partial class AnimationPage : SettingsPageBase
         }
     }
 
-    private void OnSliderChanged(object sender, double e)
+    private void OnNumericChanged(NumberBox box, double currentValue)
+    {
+        if (_loading || _applying)
+        {
+            return;
+        }
+
+        if (box.Value is null)
+        {
+            // An empty box must restore the stored value instead of writing the
+            // range minimum (the old SliderRow restored on empty commits too).
+            _loading = true;
+            try
+            {
+                box.Value = currentValue;
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            return;
+        }
+
+        ApplyFromControls();
+    }
+
+    private void OnToggleChanged(object sender, RoutedEventArgs e)
     {
         if (_loading)
         {
@@ -171,17 +273,7 @@ public partial class AnimationPage : SettingsPageBase
         ApplyFromControls();
     }
 
-    private void OnToggleChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
-    {
-        if (_loading)
-        {
-            return;
-        }
-
-        ApplyFromControls();
-    }
-
-    private void OnSelectionChanged(object sender, object? e)
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading)
         {
@@ -212,7 +304,7 @@ public partial class AnimationPage : SettingsPageBase
         {
             foreach (var (toggle, effect) in ExitOptionSwitches())
             {
-                toggle.IsOn = effects.Contains(effect);
+                toggle.IsChecked = effects.Contains(effect);
             }
         }
         finally
