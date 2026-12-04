@@ -50,7 +50,6 @@ public sealed class TaskbarWidgetController : IDisposable
     private readonly IPlaybackWatcher _watcher;
     private readonly IPlaybackController _playback;
     private readonly AppMenu _menu;
-    private readonly Action<string?> _openNetease;
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _topmostTimer;
@@ -73,13 +72,11 @@ public sealed class TaskbarWidgetController : IDisposable
     public TaskbarWidgetController(
         IPlaybackWatcher watcher,
         IPlaybackController playback,
-        AppMenu menu,
-        Action<string?> openNetease)
+        AppMenu menu)
     {
         _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
         _playback = playback ?? throw new ArgumentNullException(nameof(playback));
         _menu = menu ?? throw new ArgumentNullException(nameof(menu));
-        _openNetease = openNetease ?? throw new ArgumentNullException(nameof(openNetease));
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
         _timer = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher)
@@ -426,7 +423,6 @@ public sealed class TaskbarWidgetController : IDisposable
         if (_window is null)
         {
             _window = new TaskbarWidgetWindow();
-            _window.CoverActivated += (_, _) => OpenNetease();
             _window.PreviousRequested += (_, _) => RunControl("previous", _playback.TrySkipPreviousAsync);
             _window.PlayPauseRequested += (_, _) => RunControl("play/pause", _playback.TryTogglePlayPauseAsync);
             _window.NextRequested += (_, _) => RunControl("next", _playback.TrySkipNextAsync);
@@ -490,17 +486,6 @@ public sealed class TaskbarWidgetController : IDisposable
         }
 
         AppLog.Warn($"Taskbar widget {name} command failed: {detail}");
-    }
-
-    private void OpenNetease()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        AppLog.Info("NetEase client open requested from the taskbar widget.");
-        _openNetease(_sample?.SourceId);
     }
 
     private void ShowMenu()
