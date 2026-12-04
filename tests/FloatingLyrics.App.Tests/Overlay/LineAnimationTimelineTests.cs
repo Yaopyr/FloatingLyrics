@@ -417,6 +417,114 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
+    public void PersistentGlitch_ProvidesLightParametersEveryFrame()
+    {
+        var animation = CreateAnimation(glitchPersistent: true, glitchIntensity: 1);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 42);
+
+        var sample = timeline.Sample(Zero, 0.016);
+
+        Assert.Equal(1.2, sample.Glitch.RgbSplitDip, 9);
+        Assert.Equal(0.18, sample.Glitch.ScanlineAmount, 9);
+        Assert.Equal(0.02, sample.Glitch.StaticAmount, 9);
+        Assert.Equal(0, sample.Glitch.SliceShiftDip, 9);
+        Assert.Equal(1, sample.Glitch.Opacity, 9);
+        Assert.True(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
+    public void GlitchDisabled_StaysInactiveAndDoesNotKeepTheFrameLoopAlive()
+    {
+        var timeline = CreateTimeline(CreatePlan(2), CreateAnimation(), motionAllowed: true, seed: 42);
+
+        var sample = timeline.Sample(TimeSpan.FromMilliseconds(500), 0.016);
+
+        Assert.False(sample.Glitch.Active);
+        Assert.False(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
+    public void BurstGlitch_FiresWithinTheIntervalAndClearsAfterwards()
+    {
+        var animation = CreateAnimation(
+            glitchBurst: true,
+            glitchIntensity: 1,
+            glitchIntervalSeconds: 3);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+
+        var now = Zero;
+        var sawBurst = false;
+        for (var i = 0; i < 400; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            var glitch = timeline.Sample(now, 0.016).Glitch;
+            if (glitch.SliceShiftDip > 0 || Math.Abs(glitch.LineShiftDip) > 0)
+            {
+                sawBurst = true;
+                break;
+            }
+        }
+
+        Assert.True(sawBurst);
+
+        now += TimeSpan.FromMilliseconds(400);
+        Assert.False(timeline.Sample(now, 0.016).Glitch.Active);
+    }
+
+    [StaFact]
+    public void BurstGlitch_PausesWithMotion()
+    {
+        var animation = CreateAnimation(
+            glitchBurst: true,
+            glitchIntensity: 1,
+            glitchIntervalSeconds: 3);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+
+        timeline.SetMotionEnabled(false);
+
+        for (var i = 0; i < 400; i++)
+        {
+            var sample = timeline.Sample(TimeSpan.FromMilliseconds(i * 16), 0.016);
+            Assert.False(sample.Glitch.Active);
+        }
+    }
+
+    [StaFact]
+    public void BurstGlitch_IsDeterministicForTheSameSeed()
+    {
+        var animation = CreateAnimation(
+            floatAmplitude: 0,
+            shakeAmplitude: 0,
+            glitchBurst: true,
+            glitchIntensity: 1,
+            glitchIntervalSeconds: 3);
+        var first = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+        var second = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+        var different = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 8);
+
+        var differs = false;
+        var now = Zero;
+        for (var i = 0; i < 200; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            var a = first.Sample(now, 0.016).Glitch;
+            var b = second.Sample(now, 0.016).Glitch;
+            var c = different.Sample(now, 0.016).Glitch;
+
+            Assert.Equal(a.SliceShiftDip, b.SliceShiftDip, 12);
+            Assert.Equal(a.LineShiftDip, b.LineShiftDip, 12);
+            Assert.Equal(a.Seed, b.Seed);
+
+            if (c.LineShiftDip != a.LineShiftDip || c.Seed != a.Seed)
+            {
+                differs = true;
+            }
+        }
+
+        Assert.True(differs);
+    }
+
+    [StaFact]
     public void Translation_FadesInOverThreeHundredMilliseconds()
     {
         var plan = CreatePlan(1, translationOpacity: 0.8);

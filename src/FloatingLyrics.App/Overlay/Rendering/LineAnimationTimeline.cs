@@ -29,9 +29,33 @@ public sealed class LineAnimationTimeline
     // owned by the compositor, this timeline only marks the start.
     private const double DustMaxSeconds = 2.1;
 
+    // The ambient glitch texture and the display bursts share the motion clock
+    // so pausing the animation also pauses the glitch, and neither can catch up
+    // after a stall.
+    private const double GlitchSeedPeriodSeconds = 0.12;
+    private const double BurstStepSeconds = 0.06;
+    private const double MinBurstSeconds = 0.12;
+    private const double MaxBurstSeconds = 0.2;
+    private const double MaxPersistentRgbSplitDip = 1.2;
+    private const double MaxPersistentScanline = 0.18;
+    private const double MaxPersistentStatic = 0.02;
+    private const double BurstRgbSplitDip = 6;
+    private const double BurstSliceShiftDip = 10;
+    private const double BurstStaticAmount = 0.3;
+    private const double BurstOpacityDip = 0.2;
+    private const double RgbSplitDipCapScale = 12;
+    private const double StaticAmountCap = 0.9;
+
     private readonly LineLayoutPlan _plan;
     private readonly AnimationSettings _settings;
     private readonly bool _motionAllowed;
+    private readonly bool _glitchEnabled;
+    private readonly bool _glitchBurst;
+    private readonly bool _glitchPersistent;
+    private readonly double _glitchIntensity;
+    private readonly double _glitchIntervalSeconds;
+    private readonly int _glitchSeedBase;
+    private readonly int _burstSeed;
     private readonly Random _random;
     private readonly double _textureScale;
     private readonly int _glyphCount;
@@ -67,6 +91,13 @@ public sealed class LineAnimationTimeline
     private double _lineMotionX;
     private double _lineMotionY;
     private double _lineMotionRotation;
+
+    private double _glitchClock;
+    private double _nextBurstStart;
+    private double _burstEndClock;
+    private TimeSpan _burstStart;
+    private TimeSpan _burstEnd;
+    private bool _burstScheduled;
 
     private TimeSpan? _translationStart;
     private ExitState? _exit;
@@ -104,6 +135,33 @@ public sealed class LineAnimationTimeline
         if (motionAllowed)
         {
             BuildMotion();
+        }
+
+        // Glitch effects are opt-in and share the motion clock. Their seeds are
+        // drawn after the motion setup so enabling them never changes the
+        // legacy float/shake random stream.
+        _glitchEnabled = motionAllowed && (settings.GlitchBurst || settings.GlitchPersistent);
+        _glitchBurst = motionAllowed && settings.GlitchBurst;
+        _glitchPersistent = motionAllowed && settings.GlitchPersistent;
+        _glitchIntensity = Math.Clamp(settings.GlitchIntensity, 0, 1);
+        _glitchIntervalSeconds = Math.Clamp(settings.GlitchIntervalSeconds, 3, 15);
+
+        if (_glitchPersistent)
+        {
+            _glitchSeedBase = _random.Next();
+        }
+
+        if (_glitchBurst)
+        {
+            _burstSeed = _random.Next();
+            _nextBurstStart = _glitchIntervalSeconds * (0.5 + _random.NextDouble() * 0.5);
+        }
+
+        // A line without float/shake still needs the clock when a glitch effect
+        // is on; ApplyMotion may later pause it through SetMotionEnabled.
+        if (_glitchEnabled)
+        {
+            _motionEnabled = true;
         }
     }
 
@@ -213,19 +271,24 @@ public sealed class LineAnimationTimeline
     }
 
     /// <summary>
-    /// Freezes or resumes the ambient float/shake. The clock is paused rather
-    /// than reset, so resuming never snaps the glyphs back to rest.
+    /// Freezes or resumes the shared animation clock: the ambient float/shake
+    /// and the glitch clock both stop, so hiding or pausing the line never
+    /// replays a missed burst. The clock is paused rather than reset, so
+    /// resuming never snaps the glyphs back to rest.
     /// </summary>
     public void SetMotionEnabled(bool enabled)
     {
-        if (!_motionControllable || _motionEnabled == enabled)
+        if (_motionEnabled == enabled)
         {
             return;
         }
 
         _motionEnabled = enabled;
-        FrameVersion++;
-        HasActiveFrame = true;
+        if (_motionControllable || _glitchEnabled)
+        {
+            FrameVersion++;
+            HasActiveFrame = true;
+        }
     }
 
     /// <summary>
@@ -348,6 +411,7 @@ public sealed class LineAnimationTimeline
     public LineSample Sample(TimeSpan now, double deltaSeconds)
     {
         AdvanceMotion(deltaSeconds);
+        AdvanceGlitch(deltaSeconds);
         ComputeMotion();
 
         for (var i = 0; i < _glyphCount; i++)
@@ -406,6 +470,13 @@ public sealed class LineAnimationTimeline
     /// </summary>
     private bool ComputeActiveFrame(TimeSpan now)
     {
+        // Glitch needs the 16 ms clock to schedule bursts and refresh the
+        // persistent noise seed even when float/shake are off.
+        if (_glitchEnabled && _motionEnabled)
+        {
+            return true;
+        }
+
         // An empty line has nothing ambient to animate; letting motion keep
         // reporting would hold the 16 ms clock alive with no visible change.
         if (_glyphCount > 0 && _motionControllable && _motionEnabled)
@@ -504,6 +575,30 @@ public sealed class LineAnimationTimeline
         }
 
         _motionTime += delta;
+    }
+
+    /// <summary>
+    /// Advances the glitch clock with the same 60 ms cap as the motion clock,
+    /// so a stalled UI thread cannot make the bursts or the texture jump.
+    /// </summary>
+    private void AdvanceGlitch(double deltaSeconds)
+    {
+        if (!_glitchEnabled || !_motionEnabled)
+        {
+            return;
+        }
+
+        var delta = deltaSeconds;
+        if (double.IsNaN(delta) || delta < 0)
+        {
+            delta = 0;
+        }
+        else if (delta > MaxMotionStepSeconds)
+        {
+            delta = MaxMotionStepSeconds;
+        }
+
+        _glitchClock += delta;
     }
 
     private void ComputeMotion()
@@ -677,34 +772,96 @@ public sealed class LineAnimationTimeline
     }
 
     /// <summary>
-    /// Screen-space glitch parameters for the current exit. Only the three
-    /// glitch exits produce a value; every other state resets to
-    /// <see cref="GlitchFrame.None"/> so the compositor skips all passes.
+    /// Screen-space glitch parameters for the current frame. An exit owns the
+    /// value while it runs, so its parameters stay predictable; otherwise the
+    /// ambient texture and the display bursts are combined. Everything is
+    /// <see cref="GlitchFrame.None"/> when no glitch switch is on or the clock
+    /// is paused, so the compositor skips all passes.
     /// </summary>
     private GlitchFrame EvaluateGlitch(TimeSpan now)
     {
-        if (_exit is null)
+        if (_exit is not null)
+        {
+            return EvaluateExitGlitch(now);
+        }
+
+        if (!_glitchEnabled || !_motionEnabled)
         {
             return GlitchFrame.None;
         }
 
-        var elapsed = ElapsedMs(now);
+        var intensity = _glitchIntensity;
+        var rgbSplit = 0.0;
+        var sliceShift = 0.0;
+        var staticAmount = 0.0;
+        var lineShift = 0.0;
+        var scanline = 0.0;
+        var opacity = 1.0;
+        var seed = 0;
+        var active = false;
 
-        // The frame at exactly endMs still carries the last glitch values; the
-        // effect is cleared only once the exit is past its end.
-        if (elapsed > _exit.EndMs)
+        if (_glitchPersistent)
+        {
+            rgbSplit = MaxPersistentRgbSplitDip * intensity;
+            scanline = MaxPersistentScanline * intensity;
+            staticAmount = MaxPersistentStatic * intensity;
+            seed = _glitchSeedBase + (int)(_glitchClock / GlitchSeedPeriodSeconds);
+            active = true;
+        }
+
+        if (TryBurstEnvelope(now, out var envelope))
+        {
+            var step = (int)(_glitchClock / BurstStepSeconds);
+            rgbSplit += BurstRgbSplitDip * intensity * envelope;
+            sliceShift += BurstSliceShiftDip * intensity * envelope;
+            staticAmount += BurstStaticAmount * intensity * envelope;
+            lineShift += BurstLineShift(_burstSeed, step) * intensity * envelope;
+            opacity = 1 - BurstOpacityDip * intensity * envelope;
+            seed = _burstSeed + step;
+            active = true;
+        }
+
+        if (!active)
         {
             return GlitchFrame.None;
         }
 
-        var p = Progress(elapsed, _exit.LineDurationMs);
-        return _exit.Effect switch
+        return new GlitchFrame(
+            Math.Min(rgbSplit, RgbSplitDipCapScale * intensity),
+            sliceShift,
+            Math.Min(staticAmount, StaticAmountCap),
+            lineShift,
+            scanline,
+            opacity,
+            seed);
+    }
+
+    /// <summary>
+    /// Exit glitch parameters. The frame at exactly endMs still carries the
+    /// last values; the effect is cleared only once the exit is past its end.
+    /// </summary>
+    private GlitchFrame EvaluateExitGlitch(TimeSpan now)
+    {
+        if (_exit is not { } exit)
+        {
+            return GlitchFrame.None;
+        }
+
+        var elapsed = (now - exit.Start).TotalMilliseconds;
+
+        if (elapsed > exit.EndMs)
+        {
+            return GlitchFrame.None;
+        }
+
+        var p = Progress(elapsed, exit.LineDurationMs);
+        return exit.Effect switch
         {
             ExitEffect.GlitchRgbSplit => new GlitchFrame(
                 10 * WpfEasing.QuadraticOut(Math.Min(1, p / 0.4)),
                 0,
                 0,
-                RgbSplitJolt(_exit.BurstSeed, (int)(elapsed / 70)),
+                RgbSplitJolt(exit.BurstSeed, (int)(elapsed / 70)),
                 0,
                 1,
                 0),
@@ -715,7 +872,7 @@ public sealed class LineAnimationTimeline
                 0,
                 0,
                 1,
-                _exit.BurstSeed + (int)(elapsed / 60)),
+                exit.BurstSeed + (int)(elapsed / 60)),
             ExitEffect.GlitchStatic => new GlitchFrame(
                 0,
                 0,
@@ -723,9 +880,66 @@ public sealed class LineAnimationTimeline
                 0,
                 0,
                 1,
-                _exit.BurstSeed + (int)(elapsed / 60)),
+                exit.BurstSeed + (int)(elapsed / 60)),
             _ => GlitchFrame.None,
         };
+    }
+
+    /// <summary>
+    /// Runs the burst scheduler and returns the sine envelope of the active
+    /// burst. The next start lives on the glitch clock (so a pause survives),
+    /// while the burst window lives on the sample clock, so a stalled frame or
+    /// a seek never leaves a burst stuck on screen.
+    /// </summary>
+    private bool TryBurstEnvelope(TimeSpan now, out double envelope)
+    {
+        envelope = 0;
+        if (!_glitchBurst)
+        {
+            return false;
+        }
+
+        if (_burstScheduled && now >= _burstEnd)
+        {
+            _burstScheduled = false;
+            _nextBurstStart = _burstEndClock
+                + _glitchIntervalSeconds * (0.6 + _random.NextDouble() * 0.8);
+        }
+
+        if (!_burstScheduled && _glitchClock >= _nextBurstStart)
+        {
+            var duration = MinBurstSeconds
+                + _random.NextDouble() * (MaxBurstSeconds - MinBurstSeconds);
+            _burstStart = now;
+            _burstEnd = now + TimeSpan.FromSeconds(duration);
+            _burstEndClock = _glitchClock + duration;
+            _burstScheduled = true;
+        }
+
+        if (!_burstScheduled || now < _burstStart || now >= _burstEnd)
+        {
+            return false;
+        }
+
+        var durationSeconds = (_burstEnd - _burstStart).TotalSeconds;
+        var p = durationSeconds <= 0 ? 1 : (now - _burstStart).TotalSeconds / durationSeconds;
+        envelope = Math.Sin(Math.PI * Math.Clamp(p, 0, 1));
+        return envelope > 0;
+    }
+
+    /// <summary>
+    /// Signed whole-line jolt for a display burst, one step every 60 ms. The
+    /// hash of the burst seed and the step keeps the magnitude in ±(2…5), so
+    /// the line direction flips while the burst is visible.
+    /// </summary>
+    private static double BurstLineShift(int seed, int step)
+    {
+        var hash = unchecked(seed * 73856093 + step * 19349663);
+        hash ^= hash >> 13;
+        hash = unchecked(hash * (int)0x5bd1e995);
+        hash ^= hash >> 15;
+        var magnitude = 2 + (hash & 0x7FFFFFFF) % 4;
+        return (hash & 1) == 0 ? magnitude : -magnitude;
     }
 
     /// <summary>
