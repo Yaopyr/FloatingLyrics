@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
@@ -16,49 +18,51 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// </summary>
 public partial class AppearancePage : SettingsPageBase
 {
-    private static readonly (string Label, object Value)[] WeightOptions =
+    private static readonly SettingOption[] WeightOptions =
     [
-        ("极细", "Thin"),
-        ("特轻", "ExtraLight"),
-        ("细体", "Light"),
-        ("常规", "Normal"),
-        ("中等", "Medium"),
-        ("半粗", "SemiBold"),
-        ("粗体", "Bold"),
-        ("特粗", "ExtraBold"),
-        ("黑体", "Black"),
+        new("极细", "Thin"),
+        new("特轻", "ExtraLight"),
+        new("细体", "Light"),
+        new("常规", "Normal"),
+        new("中等", "Medium"),
+        new("半粗", "SemiBold"),
+        new("粗体", "Bold"),
+        new("特粗", "ExtraBold"),
+        new("黑体", "Black"),
     ];
 
-    private static readonly (string Label, object Value)[] PaletteOptions =
+    private static readonly SettingOption[] PaletteOptions =
     [
-        ("霓虹", PalettePreset.Neon),
-        ("糖果", PalettePreset.Candy),
-        ("冷光", PalettePreset.Cool),
-        ("暖阳", PalettePreset.Warm),
+        new("霓虹", PalettePreset.Neon),
+        new("糖果", PalettePreset.Candy),
+        new("冷光", PalettePreset.Cool),
+        new("暖阳", PalettePreset.Warm),
     ];
 
-    private static readonly (string Label, object Value)[] ColorModeOptions =
+    private static readonly SettingOption[] ColorModeOptions =
     [
-        ("单色", ColorMode.SingleColor),
-        ("随机彩色", ColorMode.RandomColor),
+        new("单色", ColorMode.SingleColor),
+        new("随机彩色", ColorMode.RandomColor),
     ];
 
-    private static readonly (string Label, object Value)[] FontSizeVariationModeOptions =
+    private static readonly SettingOption[] FontSizeVariationModeOptions =
     [
-        ("关闭", FontSizeVariationMode.Off),
-        ("整句随机", FontSizeVariationMode.WholeLine),
-        ("逐字随机", FontSizeVariationMode.PerCharacter),
+        new("关闭", FontSizeVariationMode.Off),
+        new("整句随机", FontSizeVariationMode.WholeLine),
+        new("逐字随机", FontSizeVariationMode.PerCharacter),
     ];
 
-    private static readonly (string Label, object Value)[] SplitModeOptions =
+    private static readonly SettingOption[] SplitModeOptions =
     [
-        ("自动", LyricSplitMode.Auto),
-        ("按字", LyricSplitMode.Character),
-        ("按词", LyricSplitMode.Word),
+        new("自动", LyricSplitMode.Auto),
+        new("按字", LyricSplitMode.Character),
+        new("按词", LyricSplitMode.Word),
     ];
 
-    private readonly List<(string Label, object Value)> _fonts = [];
-    private readonly List<(string Label, object Value)> _weights = [.. WeightOptions];
+    private readonly List<SettingOption> _fonts = [];
+    private readonly List<SettingOption> _weights = [.. WeightOptions];
+    private readonly ColorField _singleColorField;
+    private readonly ColorField _outlineColorField;
     private bool _loading = true;
     private bool _applying;
 
@@ -66,6 +70,28 @@ public partial class AppearancePage : SettingsPageBase
         : base(config, notify)
     {
         InitializeComponent();
+
+        NumericField.Wire(FontSizeSlider, FontSizeBox);
+        FontSizeBox.ValueChanged += (_, _) => ApplyFromControls();
+        NumericField.Wire(OpacitySlider, OpacityBox);
+        OpacityBox.ValueChanged += (_, _) => ApplyFromControls();
+        NumericField.Wire(OutlineThicknessSlider, OutlineThicknessBox);
+        OutlineThicknessBox.ValueChanged += (_, _) => ApplyFromControls();
+        NumericField.Wire(GlowSlider, GlowBox);
+        GlowBox.ValueChanged += (_, _) => ApplyFromControls();
+        NumericField.Wire(VariationSlider, VariationBox);
+        VariationBox.ValueChanged += (_, _) => ApplyFromControls();
+
+        _singleColorField = new ColorField(SingleColorHex, SingleColorSwatches, SingleColorError);
+        _singleColorField.ColorChanged += OnColorChanged;
+        _outlineColorField = new ColorField(OutlineColorHex, OutlineColorSwatches, OutlineColorError);
+        _outlineColorField.ColorChanged += OnColorChanged;
+
+        OutlineEnabledSwitch.Checked += OnToggleChanged;
+        OutlineEnabledSwitch.Unchecked += OnToggleChanged;
+        TranslationSwitch.Checked += OnToggleChanged;
+        TranslationSwitch.Unchecked += OnToggleChanged;
+
         LoadFonts();
         LoadOptions();
         Loaded += OnLoaded;
@@ -120,19 +146,19 @@ public partial class AppearancePage : SettingsPageBase
 
         foreach (var name in names)
         {
-            _fonts.Add((name, name));
+            _fonts.Add(new SettingOption(name, name));
         }
 
-        FontRow.Items = _fonts;
+        FontBox.ItemsSource = _fonts.ToArray();
     }
 
     private void LoadOptions()
     {
-        WeightRow.Items = _weights;
-        ColorModeRow.Items = ColorModeOptions;
-        PaletteRow.Items = PaletteOptions;
-        FontSizeVariationModeRow.Items = FontSizeVariationModeOptions;
-        SplitModeRow.Items = SplitModeOptions;
+        WeightBox.ItemsSource = _weights.ToArray();
+        ColorModeBox.ItemsSource = ColorModeOptions;
+        PaletteBox.ItemsSource = PaletteOptions;
+        FontSizeVariationModeBox.ItemsSource = FontSizeVariationModeOptions;
+        SplitModeBox.ItemsSource = SplitModeOptions;
     }
 
     private void LoadFromConfig()
@@ -146,24 +172,31 @@ public partial class AppearancePage : SettingsPageBase
             EnsureFontOption(appearance.FontFamily);
             EnsureWeightOption(appearance.FontWeight);
 
-            FontRow.SelectedValue = appearance.FontFamily;
-            FontSizeRow.Value = appearance.FontSize;
-            WeightRow.SelectedValue = appearance.FontWeight;
-            OpacityRow.Value = appearance.Opacity * 100.0;
-            ColorModeRow.SelectedValue = appearance.ColorMode;
-            PaletteRow.SelectedValue = appearance.Palette;
-            SingleColorPicker.SelectedColor = ParseColor(appearance.SingleColor, Colors.White);
-            SingleColorPicker.IsEnabled = appearance.ColorMode == ColorMode.SingleColor;
-            OutlineEnabledSwitch.IsOn = appearance.OutlineEnabled;
-            OutlineColorPicker.SelectedColor = ParseColor(appearance.OutlineColor, Colors.Blue);
-            OutlineColorPicker.IsEnabled = appearance.OutlineEnabled;
-            OutlineThicknessRow.Value = appearance.OutlineThickness;
-            GlowRow.Value = appearance.GlowStrength * 100.0;
-            VariationRow.Value = appearance.FontSizeVariation * 100.0;
-            FontSizeVariationModeRow.SelectedValue = appearance.FontSizeVariationMode;
-            VariationRow.IsEnabled = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
-            SplitModeRow.SelectedValue = lyrics.SplitMode;
-            TranslationSwitch.IsOn = lyrics.ShowTranslation;
+            FontBox.SelectedValue = appearance.FontFamily;
+            FontSizeBox.Value = appearance.FontSize;
+            FontSizeSlider.Value = appearance.FontSize;
+            WeightBox.SelectedValue = appearance.FontWeight;
+            OpacityBox.Value = appearance.Opacity * 100.0;
+            OpacitySlider.Value = appearance.Opacity * 100.0;
+            ColorModeBox.SelectedValue = appearance.ColorMode;
+            PaletteBox.SelectedValue = appearance.Palette;
+            _singleColorField.SelectedColor = ParseColor(appearance.SingleColor, Colors.White);
+            SingleColorPanel.IsEnabled = appearance.ColorMode == ColorMode.SingleColor;
+            OutlineEnabledSwitch.IsChecked = appearance.OutlineEnabled;
+            _outlineColorField.SelectedColor = ParseColor(appearance.OutlineColor, Colors.Blue);
+            OutlineColorPanel.IsEnabled = appearance.OutlineEnabled;
+            OutlineThicknessBox.Value = appearance.OutlineThickness;
+            OutlineThicknessSlider.Value = appearance.OutlineThickness;
+            GlowBox.Value = appearance.GlowStrength * 100.0;
+            GlowSlider.Value = appearance.GlowStrength * 100.0;
+            FontSizeVariationModeBox.SelectedValue = appearance.FontSizeVariationMode;
+            VariationBox.Value = appearance.FontSizeVariation * 100.0;
+            VariationSlider.Value = appearance.FontSizeVariation * 100.0;
+            var variationEnabled = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
+            VariationSlider.IsEnabled = variationEnabled;
+            VariationBox.IsEnabled = variationEnabled;
+            SplitModeBox.SelectedValue = lyrics.SplitMode;
+            TranslationSwitch.IsChecked = lyrics.ShowTranslation;
         }
         finally
         {
@@ -178,12 +211,12 @@ public partial class AppearancePage : SettingsPageBase
             return;
         }
 
-        var fontFamily = FontRow.SelectedValue as string;
-        var weight = WeightRow.SelectedValue as string;
-        var colorMode = ColorModeRow.SelectedValue;
-        var palette = PaletteRow.SelectedValue;
-        var splitMode = SplitModeRow.SelectedValue;
-        var variationMode = FontSizeVariationModeRow.SelectedValue as FontSizeVariationMode?;
+        var fontFamily = FontBox.SelectedValue as string;
+        var weight = WeightBox.SelectedValue as string;
+        var colorMode = ColorModeBox.SelectedValue;
+        var palette = PaletteBox.SelectedValue;
+        var splitMode = SplitModeBox.SelectedValue;
+        var variationMode = FontSizeVariationModeBox.SelectedValue as FontSizeVariationMode?;
 
         _applying = true;
         try
@@ -196,13 +229,13 @@ public partial class AppearancePage : SettingsPageBase
                     appearance.FontFamily = fontFamily;
                 }
 
-                appearance.FontSize = FontSizeRow.Value;
+                appearance.FontSize = FontSizeBox.Value ?? 0;
                 if (!string.IsNullOrWhiteSpace(weight))
                 {
                     appearance.FontWeight = weight;
                 }
 
-                appearance.Opacity = OpacityRow.Value / 100.0;
+                appearance.Opacity = (OpacityBox.Value ?? 0) / 100.0;
                 if (colorMode is ColorMode mode)
                 {
                     appearance.ColorMode = mode;
@@ -213,12 +246,12 @@ public partial class AppearancePage : SettingsPageBase
                     appearance.Palette = preset;
                 }
 
-                appearance.SingleColor = ToHex(SingleColorPicker.SelectedColor);
-                appearance.OutlineEnabled = OutlineEnabledSwitch.IsOn;
-                appearance.OutlineColor = ToHex(OutlineColorPicker.SelectedColor);
-                appearance.OutlineThickness = OutlineThicknessRow.Value;
-                appearance.GlowStrength = GlowRow.Value / 100.0;
-                appearance.FontSizeVariation = VariationRow.Value / 100.0;
+                appearance.SingleColor = ToHex(_singleColorField.SelectedColor);
+                appearance.OutlineEnabled = OutlineEnabledSwitch.IsChecked == true;
+                appearance.OutlineColor = ToHex(_outlineColorField.SelectedColor);
+                appearance.OutlineThickness = OutlineThicknessBox.Value ?? 0;
+                appearance.GlowStrength = (GlowBox.Value ?? 0) / 100.0;
+                appearance.FontSizeVariation = (VariationBox.Value ?? 0) / 100.0;
                 if (variationMode is { } sizeVariationMode)
                 {
                     appearance.FontSizeVariationMode = sizeVariationMode;
@@ -229,7 +262,7 @@ public partial class AppearancePage : SettingsPageBase
                     config.Lyrics.SplitMode = split;
                 }
 
-                config.Lyrics.ShowTranslation = TranslationSwitch.IsOn;
+                config.Lyrics.ShowTranslation = TranslationSwitch.IsChecked == true;
             });
         }
         finally
@@ -239,14 +272,16 @@ public partial class AppearancePage : SettingsPageBase
 
         if (variationMode is { } mode)
         {
-            VariationRow.IsEnabled = mode != FontSizeVariationMode.Off;
+            var variationEnabled = mode != FontSizeVariationMode.Off;
+            VariationSlider.IsEnabled = variationEnabled;
+            VariationBox.IsEnabled = variationEnabled;
         }
 
-        SingleColorPicker.IsEnabled = colorMode is ColorMode.SingleColor;
-        OutlineColorPicker.IsEnabled = OutlineEnabledSwitch.IsOn;
+        SingleColorPanel.IsEnabled = colorMode is ColorMode.SingleColor;
+        OutlineColorPanel.IsEnabled = OutlineEnabledSwitch.IsChecked == true;
     }
 
-    private void OnSliderChanged(object sender, double e)
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading)
         {
@@ -256,7 +291,7 @@ public partial class AppearancePage : SettingsPageBase
         ApplyFromControls();
     }
 
-    private void OnSelectionChanged(object sender, object? e)
+    private void OnToggleChanged(object sender, RoutedEventArgs e)
     {
         if (_loading)
         {
@@ -266,17 +301,7 @@ public partial class AppearancePage : SettingsPageBase
         ApplyFromControls();
     }
 
-    private void OnToggleChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
-    {
-        if (_loading)
-        {
-            return;
-        }
-
-        ApplyFromControls();
-    }
-
-    private void OnColorChanged(object sender, Color e)
+    private void OnColorChanged(object? sender, Color e)
     {
         if (_loading)
         {
@@ -293,8 +318,8 @@ public partial class AppearancePage : SettingsPageBase
             return;
         }
 
-        _fonts.Insert(0, (fontFamily, fontFamily));
-        FontRow.Items = _fonts.ToArray();
+        _fonts.Insert(0, new SettingOption(fontFamily, fontFamily));
+        FontBox.ItemsSource = _fonts.ToArray();
     }
 
     private void EnsureWeightOption(string weight)
@@ -304,8 +329,8 @@ public partial class AppearancePage : SettingsPageBase
             return;
         }
 
-        _weights.Add((weight, weight));
-        WeightRow.Items = _weights.ToArray();
+        _weights.Add(new SettingOption(weight, weight));
+        WeightBox.ItemsSource = _weights.ToArray();
     }
 
     private static Color ParseColor(string? value, Color fallback)
