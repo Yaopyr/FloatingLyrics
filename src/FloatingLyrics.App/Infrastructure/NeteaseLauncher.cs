@@ -26,6 +26,9 @@ public static class NeteaseLauncher
     private const int SwpNoMove = 0x0002;
     private const int SwpNoSize = 0x0001;
     private const int SwpShowWindow = 0x0040;
+    private const int WmSysCommand = 0x0112;
+    private const int ScRestore = 0xF120;
+    private const int SmtoAbortIfHung = 0x0002;
 
     /// <summary>
     /// Activates a running client, otherwise starts it from disk, otherwise
@@ -138,7 +141,20 @@ public static class NeteaseLauncher
     private static bool TryActivateWindow(IntPtr handle)
     {
         BringToForeground(handle);
-        return !NativeMethods.IsIconic(handle);
+
+        // Restoring a minimized window is handled on the client's UI thread
+        // and completes asynchronously; give it a moment before deciding.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            if (!NativeMethods.IsIconic(handle))
+            {
+                return true;
+            }
+
+            Thread.Sleep(100);
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -146,7 +162,10 @@ public static class NeteaseLauncher
     /// <c>WS_EX_NOACTIVATE</c> window, so plain <c>SetForegroundWindow</c> can
     /// be refused; attaching to the foreground input queue first makes the
     /// restore reliable. The topmost pulse is reverted immediately, so the
-    /// target window is not left above other applications.
+    /// target window is not left above other applications. A minimized window
+    /// is restored with the same <c>SC_RESTORE</c> command its taskbar button
+    /// sends, because <c>ShowWindow</c> from another process is only queued and
+    /// can be dropped while the client's input queue is busy.
     /// </summary>
     private static void BringToForeground(IntPtr handle)
     {
@@ -161,7 +180,19 @@ public static class NeteaseLauncher
 
         try
         {
-            NativeMethods.ShowWindow(handle, NativeMethods.IsIconic(handle) ? SwRestore : SwShow);
+            if (NativeMethods.IsIconic(handle))
+            {
+                NativeMethods.SendMessageTimeout(
+                    handle,
+                    WmSysCommand,
+                    new IntPtr(ScRestore),
+                    IntPtr.Zero,
+                    SmtoAbortIfHung,
+                    2000,
+                    out _);
+            }
+
+            NativeMethods.ShowWindowAsync(handle, NativeMethods.IsIconic(handle) ? SwRestore : SwShow);
             NativeMethods.SetWindowPos(handle, new IntPtr(HwndTopmost), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
             NativeMethods.SetWindowPos(handle, new IntPtr(HwndNoTopmost), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
             NativeMethods.BringWindowToTop(handle);
@@ -370,7 +401,17 @@ public static class NeteaseLauncher
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        internal static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        internal static extern IntPtr SendMessageTimeout(
+            IntPtr hWnd,
+            int msg,
+            IntPtr wParam,
+            IntPtr lParam,
+            int flags,
+            int timeout,
+            out IntPtr result);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
