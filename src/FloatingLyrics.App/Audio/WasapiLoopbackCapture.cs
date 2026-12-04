@@ -119,20 +119,51 @@ public sealed class WasapiLoopbackCapture : IDisposable
 
     public void Stop()
     {
-        var thread = Interlocked.Exchange(ref _thread, null);
         _stopSignal.Set();
-        if (thread is not null && thread.IsAlive)
+
+        var thread = _thread;
+        if (thread is not null && thread.IsAlive && !thread.Join(StopJoinMilliseconds))
         {
-            thread.Join(StopJoinMilliseconds);
+            // The capture thread still holds the COM interfaces; releasing them here
+            // would race its next GetBuffer call into an access violation. Keep the
+            // state running and leave cleanup to a later Stop/Dispose or the GC.
+            AppLog.Error("WASAPI 采集线程未在 500ms 内退出，跳过 COM 释放");
+            return;
         }
 
-        if (_audioClient is not null)
+        try
         {
-            _audioClient.Stop();
+            if (_audioClient is not null)
+            {
+                var result = _audioClient.Stop();
+                if (result < 0)
+                {
+                    AppLog.Error(
+                        "IAudioClient::Stop 失败",
+                        new WasapiLoopbackCaptureException(result, "IAudioClient::Stop"));
+                }
+            }
         }
-
-        Volatile.Write(ref _isRunning, false);
-        ReleaseResources();
+        catch (Exception ex)
+        {
+            AppLog.Error("IAudioClient::Stop 异常", ex);
+        }
+        finally
+        {
+            Volatile.Write(ref _isRunning, false);
+            try
+            {
+                ReleaseResources();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("释放 WASAPI COM 资源失败", ex);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _thread, null);
+            }
+        }
     }
 
     public void Dispose()
@@ -143,8 +174,20 @@ public sealed class WasapiLoopbackCapture : IDisposable
         }
 
         _disposed = true;
-        Stop();
-        _stopSignal.Dispose();
+
+        try
+        {
+            Stop();
+        }
+        finally
+        {
+            // Disposing the event while the capture thread still waits on it would
+            // fault that thread; only tear it down once the thread has been reaped.
+            if (_thread is null)
+            {
+                _stopSignal.Dispose();
+            }
+        }
     }
 
     private void Initialize()
