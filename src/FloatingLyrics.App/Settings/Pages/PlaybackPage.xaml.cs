@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
+using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 
 namespace FloatingLyrics.App.Settings.Pages;
@@ -30,6 +31,11 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
 
         InitializeComponent();
+
+        NumericField.Wire(SyncOffsetSlider, SyncOffsetBox);
+        SyncOffsetBox.ValueChanged += (_, _) => OnSyncOffsetChanged();
+        FollowAnyPlayerSwitch.Checked += OnFollowAnyPlayerChanged;
+        FollowAnyPlayerSwitch.Unchecked += OnFollowAnyPlayerChanged;
 
         _songTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = SongRefreshInterval };
         _songTimer.Tick += OnSongTick;
@@ -114,8 +120,9 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
         _loading = true;
         try
         {
-            SyncOffsetRow.Value = Config.Current.Lyrics.SyncOffsetSeconds;
-            FollowAnyPlayerSwitch.IsOn = Config.Current.System.FollowAnyPlayer;
+            SyncOffsetBox.Value = Config.Current.Lyrics.SyncOffsetSeconds;
+            SyncOffsetSlider.Value = Config.Current.Lyrics.SyncOffsetSeconds;
+            FollowAnyPlayerSwitch.IsChecked = Config.Current.System.FollowAnyPlayer;
         }
         finally
         {
@@ -140,14 +147,14 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
         SongStatusText.Text = "正在重新匹配…";
     }
 
-    private void OnSyncOffsetChanged(object sender, double e)
+    private void OnSyncOffsetChanged()
     {
         if (_loading || _applying)
         {
             return;
         }
 
-        var offset = Math.Round(SyncOffsetRow.Value, 1);
+        var offset = Math.Round(SyncOffsetBox.Value ?? 0, 1);
         _applying = true;
         try
         {
@@ -159,14 +166,14 @@ public partial class PlaybackPage : SettingsPageBase, IDisposable
         }
     }
 
-    private void OnFollowAnyPlayerChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
+    private void OnFollowAnyPlayerChanged(object? sender, RoutedEventArgs e)
     {
         if (_loading || _applying)
         {
             return;
         }
 
-        var followAnyPlayer = FollowAnyPlayerSwitch.IsOn;
+        var followAnyPlayer = FollowAnyPlayerSwitch.IsChecked == true;
         _applying = true;
         try
         {
