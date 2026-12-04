@@ -19,8 +19,6 @@ public static class NeteaseLauncher
     private const string AppPathKey =
         @"Software\Microsoft\Windows\CurrentVersion\App Paths\cloudmusic.exe";
     private const string MainWindowClass = "OrpheusBrowserHost";
-    private const int SwShow = 5;
-    private const int SwRestore = 9;
     private const int HwndTopmost = -1;
     private const int HwndNoTopmost = -2;
     private const int SwpNoMove = 0x0002;
@@ -29,6 +27,9 @@ public static class NeteaseLauncher
     private const int WmSysCommand = 0x0112;
     private const int ScRestore = 0xF120;
     private const int SmtoAbortIfHung = 0x0002;
+    private const int SecurityMandatoryMediumRid = 0x2000;
+    private const int TokenQuery = 0x0008;
+    private const int TokenIntegrityLevel = 25;
 
     /// <summary>
     /// Activates a running client, otherwise starts it from disk, otherwise
@@ -84,14 +85,63 @@ public static class NeteaseLauncher
         return false;
     }
 
+    /// <summary>
+    /// Whether this process may send window messages to the client. Below
+    /// medium integrity (for example when a security suite sandboxes the exe)
+    /// UIPI silently drops ShowWindow/SetWindowPos, so only the shell-brokered
+    /// protocol path can surface the window.
+    /// </summary>
+    internal static bool CanControlWindows() => IsIntegritySufficient(CurrentIntegrityRid());
+
+    internal static bool IsIntegritySufficient(int integrityRid) =>
+        integrityRid >= SecurityMandatoryMediumRid;
+
+    /// <summary>
+    /// Reads the integrity RID of the current process. Failures are treated as
+    /// medium so the caller keeps the original direct-control behaviour.
+    /// </summary>
+    internal static int CurrentIntegrityRid()
+    {
+        if (!NativeMethods.OpenProcessToken(NativeMethods.GetCurrentProcess(), TokenQuery, out var token))
+        {
+            return SecurityMandatoryMediumRid;
+        }
+
+        try
+        {
+            var buffer = new byte[128];
+            if (!NativeMethods.GetTokenInformation(token, TokenIntegrityLevel, buffer, buffer.Length, out _))
+            {
+                return SecurityMandatoryMediumRid;
+            }
+
+            var sid = new IntPtr(BitConverter.ToInt64(buffer, 0));
+            var count = Marshal.ReadByte(sid, 1);
+            if (count < 1)
+            {
+                return SecurityMandatoryMediumRid;
+            }
+
+            return Marshal.ReadInt32(new IntPtr(sid.ToInt64() + 8 + ((count - 1) * 4)));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return SecurityMandatoryMediumRid;
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(token);
+        }
+    }
+
     private static bool TryActivateRunning()
     {
         // The main window class is unique to the client. A global class search
         // does not depend on process enumeration, which some environments
         // restrict (observed: GetProcessesByName returned 0 while the
         // OrpheusBrowserHost window existed and was minimized to the taskbar).
-        var global = NativeMethods.FindWindow(MainWindowClass, null);
-        if (global != IntPtr.Zero && TryActivateWindow(global))
+        var main = NativeMethods.FindWindow(MainWindowClass, null);
+        if (main != IntPtr.Zero && TryActivateWindow(main))
         {
             return true;
         }
@@ -103,7 +153,7 @@ public static class NeteaseLauncher
             foreach (var process in processes)
             {
                 var handle = FindWindowByClass(process.Id, MainWindowClass);
-                if (handle != IntPtr.Zero && TryActivateWindow(handle))
+                if (handle != IntPtr.Zero && handle != main && TryActivateWindow(handle))
                 {
                     return true;
                 }
@@ -115,7 +165,7 @@ public static class NeteaseLauncher
             foreach (var process in processes)
             {
                 var handle = FindFallbackWindow(process.Id);
-                if (handle != IntPtr.Zero && TryActivateWindow(handle))
+                if (handle != IntPtr.Zero && handle != main && TryActivateWindow(handle))
                 {
                     return true;
                 }
@@ -133,21 +183,56 @@ public static class NeteaseLauncher
     }
 
     /// <summary>
-    /// Activates one window and reports whether it is no longer minimized. A
-    /// minimized client stays iconic when this process is not allowed to
-    /// restore it (for example a restricted token); the caller then falls back
-    /// to the orpheus protocol, which lets the client restore itself.
+    /// Activates one window. Only a window that is actually visible afterwards
+    /// counts as success. A minimized client is restored with the same command
+    /// its taskbar button sends. A client hidden to the tray is left to the
+    /// orpheus protocol: showing it directly can be swallowed by its UI state
+    /// machine, and below medium integrity UIPI drops the message anyway.
     /// </summary>
     private static bool TryActivateWindow(IntPtr handle)
     {
-        BringToForeground(handle);
-
-        // Restoring a minimized window is handled on the client's UI thread
-        // and completes asynchronously; give it a moment before deciding.
-        for (var attempt = 0; attempt < 5; attempt++)
+        if (IsWindowReady(handle))
         {
-            if (!NativeMethods.IsIconic(handle))
+            BringToForeground(handle);
+            return true;
+        }
+
+        if (!CanControlWindows() || !NativeMethods.IsIconic(handle))
+        {
+            return false;
+        }
+
+        NativeMethods.SendMessageTimeout(
+            handle,
+            WmSysCommand,
+            new IntPtr(ScRestore),
+            IntPtr.Zero,
+            SmtoAbortIfHung,
+            2000,
+            out _);
+
+        return WaitForVisible(handle, TimeSpan.FromMilliseconds(1500));
+    }
+
+    /// <summary>
+    /// A window counts as usable only when it is visible and not minimized.
+    /// </summary>
+    private static bool IsWindowReady(IntPtr handle) =>
+        handle != IntPtr.Zero
+        && NativeMethods.IsWindowVisible(handle)
+        && !NativeMethods.IsIconic(handle);
+
+    /// <summary>
+    /// Polls one window until it is usable, then raises it to the foreground.
+    /// </summary>
+    private static bool WaitForVisible(IntPtr handle, TimeSpan timeout)
+    {
+        var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (IsWindowReady(handle))
             {
+                BringToForeground(handle);
                 return true;
             }
 
@@ -158,14 +243,35 @@ public static class NeteaseLauncher
     }
 
     /// <summary>
-    /// Raises an existing window to the foreground. The widget is a layered
-    /// <c>WS_EX_NOACTIVATE</c> window, so plain <c>SetForegroundWindow</c> can
-    /// be refused; attaching to the foreground input queue first makes the
-    /// restore reliable. The topmost pulse is reverted immediately, so the
-    /// target window is not left above other applications. A minimized window
-    /// is restored with the same <c>SC_RESTORE</c> command its taskbar button
-    /// sends, because <c>ShowWindow</c> from another process is only queued and
-    /// can be dropped while the client's input queue is busy.
+    /// Polls the client's main window until it is usable, then raises it.
+    /// </summary>
+    private static bool WaitForMainWindowVisible(TimeSpan timeout)
+    {
+        var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+        while (Environment.TickCount64 < deadline)
+        {
+            var handle = NativeMethods.FindWindow(MainWindowClass, null);
+            if (IsWindowReady(handle))
+            {
+                BringToForeground(handle);
+                return true;
+            }
+
+            Thread.Sleep(200);
+        }
+
+        AppLog.Warn("NetEase client window did not become visible.");
+        return false;
+    }
+
+    /// <summary>
+    /// Raises an already visible window to the foreground. The widget is a
+    /// layered <c>WS_EX_NOACTIVATE</c> window, so plain
+    /// <c>SetForegroundWindow</c> can be refused; attaching to the foreground
+    /// input queue first makes it reliable. The topmost pulse is reverted
+    /// immediately, so the target window is not left above other applications.
+    /// Never call this for a hidden window: it would become the foreground
+    /// while still invisible.
     /// </summary>
     private static void BringToForeground(IntPtr handle)
     {
@@ -180,19 +286,6 @@ public static class NeteaseLauncher
 
         try
         {
-            if (NativeMethods.IsIconic(handle))
-            {
-                NativeMethods.SendMessageTimeout(
-                    handle,
-                    WmSysCommand,
-                    new IntPtr(ScRestore),
-                    IntPtr.Zero,
-                    SmtoAbortIfHung,
-                    2000,
-                    out _);
-            }
-
-            NativeMethods.ShowWindowAsync(handle, NativeMethods.IsIconic(handle) ? SwRestore : SwShow);
             NativeMethods.SetWindowPos(handle, new IntPtr(HwndTopmost), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
             NativeMethods.SetWindowPos(handle, new IntPtr(HwndNoTopmost), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
             NativeMethods.BringWindowToTop(handle);
@@ -220,19 +313,10 @@ public static class NeteaseLauncher
             return false;
         }
 
-        // The running client creates its main window asynchronously after the
-        // protocol call and can take several seconds, so poll for up to 6 s
+        // The running client reveals its main window asynchronously after the
+        // protocol call and can take several seconds, so poll for up to 8 s
         // before declaring failure.
-        for (var attempt = 0; attempt < 30; attempt++)
-        {
-            Thread.Sleep(200);
-            if (TryActivateRunning())
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return WaitForMainWindowVisible(TimeSpan.FromSeconds(8));
     }
 
     private static IntPtr FindWindowByClass(int processId, string className)
@@ -312,13 +396,16 @@ public static class NeteaseLauncher
         {
             using var started = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             AppLog.Info($"NetEase client started from {path}.");
-            return true;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             AppLog.Error($"NetEase client could not be started from {path}.", ex);
             return false;
         }
+
+        // Starting the executable returns immediately; the client needs a few
+        // seconds to create its window. Report success only once it is visible.
+        return WaitForMainWindowVisible(TimeSpan.FromSeconds(6));
     }
 
     private static bool TryStartFromAppId(string sourceId)
@@ -327,13 +414,14 @@ public static class NeteaseLauncher
         {
             using var started = Process.Start("explorer.exe", $"shell:AppsFolder\\{sourceId}");
             AppLog.Info($"NetEase client launched through {sourceId}.");
-            return true;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             AppLog.Error($"NetEase client could not be launched through {sourceId}.", ex);
             return false;
         }
+
+        return WaitForMainWindowVisible(TimeSpan.FromSeconds(6));
     }
 
     private static string? ReadRegistryPath()
@@ -399,9 +487,25 @@ public static class NeteaseLauncher
         [DllImport("user32.dll")]
         internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
 
-        [DllImport("user32.dll")]
+        [DllImport("advapi32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+        internal static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetTokenInformation(
+            IntPtr token,
+            int informationClass,
+            byte[] information,
+            int informationLength,
+            out int returnLength);
+
+        [DllImport("kernel32.dll")]
+        internal static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CloseHandle(IntPtr handle);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern IntPtr SendMessageTimeout(
