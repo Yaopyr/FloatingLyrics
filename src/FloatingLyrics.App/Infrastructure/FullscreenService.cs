@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Threading;
@@ -15,6 +16,31 @@ public sealed class FullscreenService : IDisposable
 {
     private const uint MonitorDefaultToNearest = 0x00000002;
     private const int DwmwaCloaked = 14;
+
+    // Shell surfaces (Start, search, quick settings, notification center, task
+    // switcher, tray flyouts) can cover the monitor like a fullscreen game. They
+    // must not hide the taskbar widget: the user is still on the desktop.
+    private static readonly HashSet<string> ShellUiProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer",
+        "ShellExperienceHost",
+        "StartMenuExperienceHost",
+        "SearchHost",
+        "TextInputHost",
+        "ShellHost",
+        "LockApp",
+    };
+
+    private static readonly HashSet<string> ShellOverlayClasses = new(StringComparer.Ordinal)
+    {
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "MultitaskingViewFrame",
+        "XamlExplorerHostIslandWindow",
+        "TaskSwitcherWnd",
+        "ForegroundStaging",
+    };
 
     private readonly DispatcherTimer _timer;
     private readonly int _ownProcessId = Environment.ProcessId;
@@ -79,14 +105,30 @@ public sealed class FullscreenService : IDisposable
 
         NativeMethods.GetWindowThreadProcessId(foreground, out var processId);
         var className = GetClassName(foreground);
+        var processName = GetProcessName(processId);
+        var shell = ShellOverlayClasses.Contains(className)
+            || ShellUiProcesses.Contains(processName);
         var info = new WindowInfo(
             ToPixelRect(rect),
             NativeMethods.IsZoomed(foreground),
-            className is "Progman" or "WorkerW" or "Shell_TrayWnd",
+            shell,
             IsCloaked(foreground),
             processId == _ownProcessId);
 
         SetState(FullscreenDetector.IsFullscreen(info, ToPixelRect(monitorInfo.rcMonitor)));
+    }
+
+    private static string GetProcessName(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return process.ProcessName;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return string.Empty;
+        }
     }
 
     private void SetState(bool isFullscreen)
