@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Threading;
 using FloatingLyrics.Core.Windows;
 using Microsoft.Win32;
 
@@ -43,6 +44,16 @@ public static class NeteaseLauncher
                 }
 
                 AppLog.Info("No running NetEase client window found.");
+
+                // The 3.x client can run without any top-level window while the
+                // UI is closed to the tray. Launching the executable again does
+                // not surface the UI, but its own protocol handler does open the
+                // main window in the running instance.
+                if (HasRunningProcess() && TryActivateViaProtocol())
+                {
+                    AppLog.Info("NetEase client window restored through the orpheus protocol.");
+                    return true;
+                }
             }
             catch (Exception ex)
             {
@@ -130,6 +141,44 @@ public static class NeteaseLauncher
                 NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
             }
         }
+    }
+
+    private static bool HasRunningProcess()
+    {
+        var processes = Process.GetProcessesByName(ProcessName);
+        foreach (var process in processes)
+        {
+            process.Dispose();
+        }
+
+        return processes.Length > 0;
+    }
+
+    private static bool TryActivateViaProtocol()
+    {
+        try
+        {
+            using var started = Process.Start(new ProcessStartInfo("orpheus://") { UseShellExecute = true });
+            AppLog.Info("NetEase orpheus protocol was launched.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            AppLog.Warn($"NetEase orpheus protocol could not be launched: {ex.Message}");
+            return false;
+        }
+
+        // The running client creates its main window asynchronously after the
+        // protocol call, so give it a few seconds before declaring failure.
+        for (var attempt = 0; attempt < 15; attempt++)
+        {
+            Thread.Sleep(200);
+            if (TryActivateRunning())
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static IntPtr FindMainWindow(int processId)
