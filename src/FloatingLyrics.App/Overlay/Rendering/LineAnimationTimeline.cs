@@ -247,6 +247,16 @@ public sealed class LineAnimationTimeline
         var lineDurationMs = 0.0;
         double? translationFadeMs = null;
 
+        // The glitch exits derive every stepped value from this seed, drawn
+        // once per exit so the whole exit replays identically for one timeline
+        // seed. Non-glitch exits draw nothing and keep the old random stream.
+        var burstSeed = effect switch
+        {
+            ExitEffect.GlitchRgbSplit or ExitEffect.GlitchSlice or ExitEffect.GlitchStatic
+                => _random.Next(),
+            _ => 0,
+        };
+
         switch (effect)
         {
             case ExitEffect.Fade:
@@ -258,6 +268,14 @@ public sealed class LineAnimationTimeline
             case ExitEffect.Shrink:
                 lineDurationMs = Math.Max(100, durationMs);
                 endMs = lineDurationMs;
+                break;
+
+            case ExitEffect.GlitchRgbSplit:
+            case ExitEffect.GlitchSlice:
+            case ExitEffect.GlitchStatic:
+                lineDurationMs = Math.Max(100, durationMs);
+                endMs = lineDurationMs;
+                translationFadeMs = lineDurationMs;
                 break;
 
             case ExitEffect.Scatter:
@@ -314,7 +332,7 @@ public sealed class LineAnimationTimeline
                 break;
         }
 
-        _exit = new ExitState(effect, now, endMs, lineDurationMs, glyphExits, translationFadeMs);
+        _exit = new ExitState(effect, now, endMs, lineDurationMs, glyphExits, translationFadeMs, burstSeed);
         FrameVersion++;
         HasActiveFrame = true;
     }
@@ -376,6 +394,7 @@ public sealed class LineAnimationTimeline
         _sample.LineScale = lineScale;
         _sample.Opacity = lineOpacity;
         _sample.TranslationOpacity = EvaluateTranslation(now);
+        _sample.Glitch = EvaluateGlitch(now);
         HasActiveFrame = ComputeActiveFrame(now);
         return _sample;
     }
@@ -642,17 +661,86 @@ public sealed class LineAnimationTimeline
             return 1;
         }
 
+        var p = Progress(ElapsedMs(now), _exit.LineDurationMs);
         return _exit.Effect switch
         {
             // The old window fade used QuadraticEase EaseIn, i.e. 1 - t².
-            ExitEffect.Fade => 1 - Square(Progress(ElapsedMs(now), _exit.LineDurationMs)),
-            ExitEffect.FloatUp => 1 - WpfEasing.QuadraticOut(
-                Progress(ElapsedMs(now), _exit.LineDurationMs)),
-            ExitEffect.Shrink => 1 - WpfEasing.QuadraticOut(
-                Progress(ElapsedMs(now), _exit.LineDurationMs)),
+            ExitEffect.Fade => 1 - Square(p),
+            ExitEffect.FloatUp => 1 - WpfEasing.QuadraticOut(p),
+            ExitEffect.Shrink => 1 - WpfEasing.QuadraticOut(p),
+            ExitEffect.GlitchRgbSplit => p <= 0.4 ? 1 : 1 - (p - 0.4) / 0.6,
+            ExitEffect.GlitchSlice => p <= 0.35 ? 1 : 1 - (p - 0.35) / 0.65,
+            ExitEffect.GlitchStatic => 1 - p,
             ExitEffect.Dust => 0,
             _ => 1,
         };
+    }
+
+    /// <summary>
+    /// Screen-space glitch parameters for the current exit. Only the three
+    /// glitch exits produce a value; every other state resets to
+    /// <see cref="GlitchFrame.None"/> so the compositor skips all passes.
+    /// </summary>
+    private GlitchFrame EvaluateGlitch(TimeSpan now)
+    {
+        if (_exit is null)
+        {
+            return GlitchFrame.None;
+        }
+
+        var elapsed = ElapsedMs(now);
+
+        // The frame at exactly endMs still carries the last glitch values; the
+        // effect is cleared only once the exit is past its end.
+        if (elapsed > _exit.EndMs)
+        {
+            return GlitchFrame.None;
+        }
+
+        var p = Progress(elapsed, _exit.LineDurationMs);
+        return _exit.Effect switch
+        {
+            ExitEffect.GlitchRgbSplit => new GlitchFrame(
+                10 * WpfEasing.QuadraticOut(Math.Min(1, p / 0.4)),
+                0,
+                0,
+                RgbSplitJolt(_exit.BurstSeed, (int)(elapsed / 70)),
+                0,
+                1,
+                0),
+            ExitEffect.GlitchSlice => new GlitchFrame(
+                0,
+                16 * p,
+                0,
+                0,
+                0,
+                1,
+                _exit.BurstSeed + (int)(elapsed / 60)),
+            ExitEffect.GlitchStatic => new GlitchFrame(
+                0,
+                0,
+                0.85 * Math.Min(1, p / 0.7),
+                0,
+                0,
+                1,
+                _exit.BurstSeed + (int)(elapsed / 60)),
+            _ => GlitchFrame.None,
+        };
+    }
+
+    /// <summary>
+    /// Signed whole-line jolt for the rgb-split exit, one step every 70 ms.
+    /// The hash of the exit seed and the step keeps the magnitude in ±(2…6),
+    /// so the line never sits still while the effect is active.
+    /// </summary>
+    private static double RgbSplitJolt(int seed, int step)
+    {
+        var key = unchecked(seed + step);
+        var hash = unchecked(key * 73856093);
+        hash = unchecked(hash * (int)0x5bd1e995);
+        hash ^= hash >> 15;
+        var magnitude = 2 + (hash & 0x7FFFFFFF) % 5;
+        return (hash & 1) == 0 ? magnitude : -magnitude;
     }
 
     private double EvaluateTranslation(TimeSpan now)
@@ -725,5 +813,6 @@ public sealed class LineAnimationTimeline
         double EndMs,
         double LineDurationMs,
         GlyphExit[] Glyphs,
-        double? TranslationFadeMs);
+        double? TranslationFadeMs,
+        int BurstSeed);
 }

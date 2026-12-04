@@ -355,6 +355,68 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
+    public void GlitchRgbSplitExit_RampsSplitAndJoltsTheLine()
+    {
+        var timeline = CreateTimeline(CreatePlan(2));
+
+        timeline.BeginExit(ExitEffect.GlitchRgbSplit, 200, Zero);
+        Assert.Equal(0, timeline.Sample(Zero, 0).Glitch.RgbSplitDip, 9);
+
+        var mid = timeline.Sample(TimeSpan.FromMilliseconds(100), 0);
+        Assert.Equal(10, mid.Glitch.RgbSplitDip, 9);
+        Assert.Equal(0, mid.Glitch.SliceShiftDip, 9);
+        Assert.Equal(0, mid.Glitch.StaticAmount, 9);
+        Assert.InRange(Math.Abs(mid.Glitch.LineShiftDip), 2, 6);
+        Assert.Equal(1 - 0.1 / 0.6, mid.Opacity, 6);
+
+        timeline.Sample(TimeSpan.FromMilliseconds(201), 0);
+        Assert.True(timeline.ExitCompleted(TimeSpan.FromMilliseconds(201)));
+        Assert.False(timeline.Sample(TimeSpan.FromMilliseconds(201), 0).Glitch.Active);
+    }
+
+    [StaFact]
+    public void GlitchSliceExit_GrowsSliceShiftAndHoldsOpacityThenFades()
+    {
+        var timeline = CreateTimeline(CreatePlan(2));
+
+        timeline.BeginExit(ExitEffect.GlitchSlice, 200, Zero);
+
+        var quarter = timeline.Sample(TimeSpan.FromMilliseconds(50), 0);
+        Assert.Equal(4, quarter.Glitch.SliceShiftDip, 9);
+        Assert.Equal(1, quarter.Opacity, 9);
+
+        var end = timeline.Sample(TimeSpan.FromMilliseconds(200), 0);
+        Assert.Equal(0, end.Opacity, 9);
+        Assert.True(timeline.ExitCompleted(TimeSpan.FromMilliseconds(200)));
+    }
+
+    [StaFact]
+    public void GlitchStaticExit_RampsNoiseAndFadesTheWholeLine()
+    {
+        var timeline = CreateTimeline(CreatePlan(2));
+
+        timeline.BeginExit(ExitEffect.GlitchStatic, 200, Zero);
+
+        var mid = timeline.Sample(TimeSpan.FromMilliseconds(70), 0);
+        Assert.Equal(0.85 * 0.5, mid.Glitch.StaticAmount, 6);
+        Assert.Equal(0.65, mid.Opacity, 6);
+
+        var end = timeline.Sample(TimeSpan.FromMilliseconds(200), 0);
+        Assert.Equal(0, end.Opacity, 9);
+        Assert.Equal(0.85, end.Glitch.StaticAmount, 6);
+    }
+
+    [StaFact]
+    public void FadeExit_LeavesGlitchInactive()
+    {
+        var timeline = CreateTimeline(CreatePlan(2));
+
+        timeline.BeginExit(ExitEffect.Fade, 200, Zero);
+
+        Assert.False(timeline.Sample(TimeSpan.FromMilliseconds(100), 0).Glitch.Active);
+    }
+
+    [StaFact]
     public void Translation_FadesInOverThreeHundredMilliseconds()
     {
         var plan = CreatePlan(1, translationOpacity: 0.8);
