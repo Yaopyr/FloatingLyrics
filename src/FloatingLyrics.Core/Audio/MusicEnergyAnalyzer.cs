@@ -8,6 +8,11 @@ public sealed class MusicEnergyAnalyzer
     private const double ReferenceFloor = 0.002;
     private const double SilenceRmsThreshold = 0.001;
 
+    // Smooths the packet RMS before the punch ratio to suppress the ±6% ripple that a
+    // 1024-frame (~21 ms @48 kHz) RMS estimate shows on a steady 60 Hz bass line; without
+    // it the steady-state punch never settles below 0.05. Cost: ~50 ms group delay, so very
+    // short kicks are damped. If transients need restoring, lower this to 0.03-0.04 s and
+    // rerun the steady-state Punch < 0.05 assertion; do not bypass it with max(bassFast, raw).
     private const double BassFastSeconds = 0.05;
     private const double LevelAttackSeconds = 0.03;
     private const double LevelReleaseSeconds = 0.25;
@@ -21,6 +26,7 @@ public sealed class MusicEnergyAnalyzer
     private double _lowState;
     private double _reference;
     private double _level;
+    // Fast bass envelope fed by raw packet RMS; see BassFastSeconds for the ripple trade-off.
     private double _bassFast;
     private double _bassSlow;
     private double _punch;
