@@ -109,6 +109,39 @@
                                    Foreground="{DynamicResource BrushText}"
                                    FontSize="13" />
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitGlitchRgbSplitSwitch"
+                                               AccessibleName="故障色差"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="故障色差"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitGlitchSliceSwitch"
+                                               AccessibleName="故障切片"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="故障切片"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,24,10">
+                        <controls:ToggleSwitch x:Name="ExitGlitchStaticSwitch"
+                                               AccessibleName="故障雪花"
+                                               IsOnChanged="OnToggleChanged"
+                                               VerticalAlignment="Center" />
+                        <TextBlock Text="故障雪花"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource BrushText}"
+                                   FontSize="13" />
+                    </StackPanel>
                 </WrapPanel>
                 <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）；“淡出”的时长由“旧句淡出时长”控制。"
                            Style="{DynamicResource SettingHint}" />
@@ -271,6 +304,51 @@
                                         AccessibleName="抖动幅度"
                                         ValueChanged="OnSliderChanged" />
                 </controls:SettingRow>
+            </StackPanel>
+        </controls:Expander>
+
+        <controls:Expander Header="故障特效">
+            <StackPanel>
+                <controls:SettingRow Label="显示期故障抽动"
+                                     Hint="歌词显示时偶尔抽一下，随即恢复清晰"
+                                     Margin="0,0,0,10">
+                    <controls:ToggleSwitch x:Name="GlitchBurstSwitch"
+                                           AccessibleName="显示期故障抽动"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="常驻故障质感"
+                                     Hint="持续轻微色差与扫描线，可能影响可读性"
+                                     Margin="0,0,0,10">
+                    <controls:ToggleSwitch x:Name="GlitchPersistentSwitch"
+                                           AccessibleName="常驻故障质感"
+                                           IsOnChanged="OnToggleChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="故障强度" Margin="0,0,0,10">
+                    <controls:SliderRow x:Name="GlitchIntensityRow"
+                                        Minimum="0"
+                                        Maximum="100"
+                                        Unit="%"
+                                        ValueFormat="0"
+                                        Step="1"
+                                        AccessibleName="故障强度"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <controls:SettingRow Label="故障间隔">
+                    <controls:SliderRow x:Name="GlitchIntervalRow"
+                                        Minimum="3"
+                                        Maximum="15"
+                                        Unit="s"
+                                        ValueFormat="0"
+                                        Step="1"
+                                        AccessibleName="故障间隔"
+                                        ValueChanged="OnSliderChanged" />
+                </controls:SettingRow>
+
+                <TextBlock Text="抽动只在瞬间出现，不遮挡整句阅读；关闭时完全不生效。常驻质感会持续占用少量渲染开销。"
+                           Style="{DynamicResource SettingHint}" />
             </StackPanel>
         </controls:Expander>
 

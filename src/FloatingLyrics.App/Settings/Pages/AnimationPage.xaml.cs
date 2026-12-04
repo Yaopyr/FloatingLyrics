@@ -90,7 +90,12 @@ public partial class AnimationPage : UserControl
             FloatSpeedRow.Value = animation.FloatSpeed;
             ShakeAmplitudeRow.Value = animation.ShakeAmplitude;
             MotionModeRow.SelectedValue = animation.MotionMode;
+            GlitchBurstSwitch.IsOn = animation.GlitchBurst;
+            GlitchPersistentSwitch.IsOn = animation.GlitchPersistent;
+            GlitchIntensityRow.Value = animation.GlitchIntensity * 100.0;
+            GlitchIntervalRow.Value = animation.GlitchIntervalSeconds;
             LoadExitEffects(animation);
+            UpdateGlitchControlState();
         }
         finally
         {
@@ -147,6 +152,10 @@ public partial class AnimationPage : UserControl
                 animation.FloatSpeed = FloatSpeedRow.Value;
                 animation.ShakeAmplitude = ShakeAmplitudeRow.Value;
                 animation.MotionMode = motionMode;
+                animation.GlitchBurst = GlitchBurstSwitch.IsOn;
+                animation.GlitchPersistent = GlitchPersistentSwitch.IsOn;
+                animation.GlitchIntensity = GlitchIntensityRow.Value / 100.0;
+                animation.GlitchIntervalSeconds = GlitchIntervalRow.Value;
                 animation.ExitEffects = [.. exitEffects];
                 animation.ExitEffect = exitEffects[0];
             });
@@ -156,6 +165,7 @@ public partial class AnimationPage : UserControl
             _applying = false;
         }
 
+        UpdateGlitchControlState();
         _onSaved();
     }
 
@@ -197,6 +207,16 @@ public partial class AnimationPage : UserControl
         yield return (ExitShrinkSwitch, ExitEffect.Shrink);
         yield return (ExitReverseSwitch, ExitEffect.ReversePerCharacter);
         yield return (ExitDustSwitch, ExitEffect.Dust);
+        yield return (ExitGlitchRgbSplitSwitch, ExitEffect.GlitchRgbSplit);
+        yield return (ExitGlitchSliceSwitch, ExitEffect.GlitchSlice);
+        yield return (ExitGlitchStaticSwitch, ExitEffect.GlitchStatic);
+    }
+
+    private void UpdateGlitchControlState()
+    {
+        var anyGlitch = GlitchBurstSwitch.IsOn || GlitchPersistentSwitch.IsOn;
+        GlitchIntensityRow.IsEnabled = anyGlitch;
+        GlitchIntervalRow.IsEnabled = GlitchBurstSwitch.IsOn;
     }
 
     private void LoadExitEffects(AnimationConfig animation)
