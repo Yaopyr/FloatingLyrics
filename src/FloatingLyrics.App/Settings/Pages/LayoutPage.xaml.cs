@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
@@ -7,6 +8,8 @@ using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
+using NumberBox = Wpf.Ui.Controls.NumberBox;
+using ToggleSwitch = Wpf.Ui.Controls.ToggleSwitch;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -28,6 +31,25 @@ public partial class LayoutPage : SettingsPageBase
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
 
         InitializeComponent();
+
+        NumericField.Wire(MaxLinesSlider, MaxLinesBox);
+        MaxLinesBox.ValueChanged += (_, _) =>
+            OnNumericChanged(MaxLinesBox, Config.Current.Layout.MaxVisibleLines);
+        NumericField.Wire(MarginSlider, MarginBox);
+        MarginBox.ValueChanged += (_, _) =>
+            OnNumericChanged(MarginBox, Config.Current.Layout.Margin);
+        NumericField.Wire(GapSlider, GapBox);
+        GapBox.ValueChanged += (_, _) =>
+            OnNumericChanged(GapBox, Config.Current.Layout.Gap);
+        NumericField.Wire(WidthRatioSlider, WidthRatioBox);
+        WidthRatioBox.ValueChanged += (_, _) =>
+            OnNumericChanged(WidthRatioBox, Config.Current.Layout.MaxWidthRatio * 100.0);
+
+        AvoidOverlapSwitch.Checked += OnToggleChanged;
+        AvoidOverlapSwitch.Unchecked += OnToggleChanged;
+        ShowTaskbarWidgetSwitch.Checked += OnToggleChanged;
+        ShowTaskbarWidgetSwitch.Unchecked += OnToggleChanged;
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         _loading = false;
@@ -98,12 +120,16 @@ public partial class LayoutPage : SettingsPageBase
         _loading = true;
         try
         {
-            MaxLinesRow.Value = layout.MaxVisibleLines;
-            MarginRow.Value = layout.Margin;
-            GapRow.Value = layout.Gap;
-            WidthRatioRow.Value = layout.MaxWidthRatio * 100.0;
-            AvoidOverlapSwitch.IsOn = layout.AvoidOverlap;
-            ShowTaskbarWidgetSwitch.IsOn = Config.Current.System.ShowTaskbarWidget;
+            MaxLinesBox.Value = layout.MaxVisibleLines;
+            MaxLinesSlider.Value = layout.MaxVisibleLines;
+            MarginBox.Value = layout.Margin;
+            MarginSlider.Value = layout.Margin;
+            GapBox.Value = layout.Gap;
+            GapSlider.Value = layout.Gap;
+            WidthRatioBox.Value = layout.MaxWidthRatio * 100.0;
+            WidthRatioSlider.Value = layout.MaxWidthRatio * 100.0;
+            AvoidOverlapSwitch.IsChecked = layout.AvoidOverlap;
+            ShowTaskbarWidgetSwitch.IsChecked = Config.Current.System.ShowTaskbarWidget;
             RebuildMonitors();
             _snapshot = CaptureSnapshot();
         }
@@ -137,7 +163,8 @@ public partial class LayoutPage : SettingsPageBase
             MonitorPanel.Children.Add(new TextBlock
             {
                 Text = "未检测到显示器",
-                Foreground = TryFindResource("BrushMuted") as Brush ?? Brushes.Gray,
+                Foreground = TryFindResource("TextFillColorSecondaryBrush") as Brush
+                             ?? Brushes.Gray,
                 FontSize = 12,
             });
             return;
@@ -155,15 +182,16 @@ public partial class LayoutPage : SettingsPageBase
             var toggle = new ToggleSwitch
             {
                 Tag = monitor.Id,
-                AccessibleName = label,
-                IsOn = selected.Contains(monitor.Id, StringComparer.OrdinalIgnoreCase),
+                IsChecked = selected.Contains(monitor.Id, StringComparer.OrdinalIgnoreCase),
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            toggle.IsOnChanged += OnMonitorChanged;
+            AutomationProperties.SetName(toggle, label);
+            toggle.Checked += OnToggleChanged;
+            toggle.Unchecked += OnToggleChanged;
             _monitorSwitches.Add(toggle);
 
             // The monitor label can be long ("\\\\.\\DISPLAY1 · 2560×1440");
-            // a SettingRow would clip it inside its fixed label column.
+            // a CardControl would clip it inside its fixed label column.
             var row = new StackPanel
             {
                 Orientation = System.Windows.Controls.Orientation.Horizontal,
@@ -175,7 +203,8 @@ public partial class LayoutPage : SettingsPageBase
                 Text = label,
                 Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = TryFindResource("BrushText") as Brush ?? Brushes.White,
+                Foreground = TryFindResource("TextFillColorPrimaryBrush") as Brush
+                             ?? Brushes.White,
                 FontSize = 13,
                 TextWrapping = TextWrapping.Wrap,
             });
@@ -191,7 +220,7 @@ public partial class LayoutPage : SettingsPageBase
         }
 
         var selectedMonitors = _monitorSwitches
-            .Where(toggle => toggle.IsOn && toggle.Tag is string)
+            .Where(toggle => toggle.IsChecked == true && toggle.Tag is string)
             .Select(toggle => (string)toggle.Tag)
             .ToList();
 
@@ -201,13 +230,15 @@ public partial class LayoutPage : SettingsPageBase
             Config.Update(config =>
             {
                 var layout = config.Layout;
-                layout.MaxVisibleLines = (int)Math.Round(MaxLinesRow.Value);
-                layout.Margin = MarginRow.Value;
-                layout.Gap = GapRow.Value;
-                layout.MaxWidthRatio = WidthRatioRow.Value / 100.0;
-                layout.AvoidOverlap = AvoidOverlapSwitch.IsOn;
+                layout.MaxVisibleLines =
+                    (int)Math.Round(MaxLinesBox.Value ?? config.Layout.MaxVisibleLines);
+                layout.Margin = MarginBox.Value ?? config.Layout.Margin;
+                layout.Gap = GapBox.Value ?? config.Layout.Gap;
+                layout.MaxWidthRatio =
+                    (WidthRatioBox.Value ?? config.Layout.MaxWidthRatio * 100.0) / 100.0;
+                layout.AvoidOverlap = AvoidOverlapSwitch.IsChecked == true;
                 layout.Monitors = selectedMonitors;
-                config.System.ShowTaskbarWidget = ShowTaskbarWidgetSwitch.IsOn;
+                config.System.ShowTaskbarWidget = ShowTaskbarWidgetSwitch.IsChecked == true;
             });
         }
         finally
@@ -219,27 +250,34 @@ public partial class LayoutPage : SettingsPageBase
         _snapshot = CaptureSnapshot();
     }
 
-    private void OnSliderChanged(object sender, double e)
+    private void OnNumericChanged(NumberBox box, double currentValue)
     {
-        if (_loading)
+        if (_loading || _applying)
         {
+            return;
+        }
+
+        if (box.Value is null)
+        {
+            // An empty box must restore the stored value instead of writing the
+            // range minimum (the old SliderRow restored on empty commits too).
+            _loading = true;
+            try
+            {
+                box.Value = currentValue;
+            }
+            finally
+            {
+                _loading = false;
+            }
+
             return;
         }
 
         ApplyFromControls();
     }
 
-    private void OnToggleChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
-    {
-        if (_loading)
-        {
-            return;
-        }
-
-        ApplyFromControls();
-    }
-
-    private void OnMonitorChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
+    private void OnToggleChanged(object sender, RoutedEventArgs e)
     {
         if (_loading)
         {

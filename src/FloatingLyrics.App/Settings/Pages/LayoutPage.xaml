@@ -2,7 +2,6 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:settings="clr-namespace:FloatingLyrics.App.Settings"
-             xmlns:controls="clr-namespace:FloatingLyrics.App.Settings.Controls"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Background="Transparent">
     <StackPanel>
@@ -23,74 +22,100 @@
                        VerticalAlignment="Center" Click="OnResetPageClick" />
         </Grid>
 
-        <controls:SettingCard Header="歌词排布" Margin="0,0,0,12">
-            <StackPanel>
-                <controls:SettingRow Label="同屏句数" Margin="0,0,0,10">
-                    <controls:SliderRow x:Name="MaxLinesRow"
-                                        Minimum="1"
-                                        Maximum="5"
-                                        Unit="句"
-                                        ValueFormat="0"
-                                        Step="1"
-                                        AccessibleName="同屏句数"
-                                        ValueChanged="OnSliderChanged" />
-                </controls:SettingRow>
+        <TextBlock Text="歌词排布" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-                <controls:SettingRow Label="屏幕边距" Margin="0,0,0,10">
-                    <controls:SliderRow x:Name="MarginRow"
-                                        Minimum="0"
-                                        Maximum="200"
-                                        Unit="px"
-                                        ValueFormat="0"
-                                        Step="1"
-                                        AccessibleName="屏幕边距"
-                                        ValueChanged="OnSliderChanged" />
-                </controls:SettingRow>
-
-                <controls:SettingRow Label="歌词间距" Margin="0,0,0,10">
-                    <controls:SliderRow x:Name="GapRow"
-                                        Minimum="0"
-                                        Maximum="100"
-                                        Unit="px"
-                                        ValueFormat="0"
-                                        Step="1"
-                                        AccessibleName="歌词间距"
-                                        ValueChanged="OnSliderChanged" />
-                </controls:SettingRow>
-
-                <controls:SettingRow Label="最大宽度比例" Margin="0,0,0,10">
-                    <controls:SliderRow x:Name="WidthRatioRow"
-                                        Minimum="30"
-                                        Maximum="100"
-                                        Unit="%"
-                                        ValueFormat="0"
-                                        Step="1"
-                                        AccessibleName="最大宽度比例"
-                                        ValueChanged="OnSliderChanged" />
-                </controls:SettingRow>
-
-                <controls:SettingRow Label="避免歌词互相遮挡">
-                    <controls:ToggleSwitch x:Name="AvoidOverlapSwitch"
-                                           AccessibleName="避免歌词互相遮挡"
-                                           IsOnChanged="OnToggleChanged" />
-                </controls:SettingRow>
+        <ui:CardControl Header="同屏句数" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Slider x:Name="MaxLinesSlider" Width="220" Minimum="1" Maximum="5"
+                        TickFrequency="1" IsSnapToTickEnabled="True"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="同屏句数" />
+                <ui:NumberBox x:Name="MaxLinesBox" Width="90" Minimum="1" Maximum="5"
+                              MaxDecimalPlaces="0" Margin="12,0,0,0"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="同屏句数（数值输入）" />
+                <TextBlock Text="句" Margin="6,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             </StackPanel>
-        </controls:SettingCard>
+        </ui:CardControl>
 
-        <controls:SettingCard Header="显示器"
-                              Description="不勾选任何显示器时，歌词可出现在全部显示器上。"
-                              Margin="0,0,0,12">
-            <StackPanel x:Name="MonitorPanel" />
-        </controls:SettingCard>
+        <ui:CardControl Header="屏幕边距" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Slider x:Name="MarginSlider" Width="220" Minimum="0" Maximum="200"
+                        TickFrequency="1" IsSnapToTickEnabled="True"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="屏幕边距" />
+                <ui:NumberBox x:Name="MarginBox" Width="90" Minimum="0" Maximum="200"
+                              MaxDecimalPlaces="0" Margin="12,0,0,0"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="屏幕边距（数值输入）" />
+                <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </ui:CardControl>
 
-        <controls:SettingCard Header="任务栏小组件">
-            <controls:SettingRow Label="显示任务栏小组件"
-                                 Hint="在任务栏上显示当前歌曲与歌词。切换后立即生效。">
-                <controls:ToggleSwitch x:Name="ShowTaskbarWidgetSwitch"
-                                       AccessibleName="显示任务栏小组件"
-                                       IsOnChanged="OnToggleChanged" />
-            </controls:SettingRow>
-        </controls:SettingCard>
+        <ui:CardControl Header="歌词间距" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Slider x:Name="GapSlider" Width="220" Minimum="0" Maximum="100"
+                        TickFrequency="1" IsSnapToTickEnabled="True"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="歌词间距" />
+                <ui:NumberBox x:Name="GapBox" Width="90" Minimum="0" Maximum="100"
+                              MaxDecimalPlaces="0" Margin="12,0,0,0"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="歌词间距（数值输入）" />
+                <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </ui:CardControl>
+
+        <ui:CardControl Header="最大宽度比例" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Slider x:Name="WidthRatioSlider" Width="220" Minimum="30" Maximum="100"
+                        TickFrequency="1" IsSnapToTickEnabled="True"
+                        VerticalAlignment="Center"
+                        AutomationProperties.Name="最大宽度比例" />
+                <ui:NumberBox x:Name="WidthRatioBox" Width="90" Minimum="30" Maximum="100"
+                              MaxDecimalPlaces="0" Margin="12,0,0,0"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="最大宽度比例（数值输入）" />
+                <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </ui:CardControl>
+
+        <ui:CardControl Header="避免歌词互相遮挡" Margin="0,0,0,16">
+            <ui:ToggleSwitch x:Name="AvoidOverlapSwitch" VerticalAlignment="Center"
+                             AutomationProperties.Name="避免歌词互相遮挡" />
+        </ui:CardControl>
+
+        <ui:Card Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="显示器" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Text="不勾选任何显示器时，歌词可出现在全部显示器上。"
+                           Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <StackPanel x:Name="MonitorPanel" Margin="0,8,0,0" />
+            </StackPanel>
+        </ui:Card>
+
+        <ui:CardControl>
+            <ui:CardControl.Header>
+                <StackPanel>
+                    <TextBlock Text="显示任务栏小组件"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="在任务栏上显示当前歌曲与歌词。切换后立即生效。"
+                               Margin="0,3,0,0"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </ui:CardControl.Header>
+            <ui:ToggleSwitch x:Name="ShowTaskbarWidgetSwitch" VerticalAlignment="Center"
+                             AutomationProperties.Name="显示任务栏小组件" />
+        </ui:CardControl>
 
     </StackPanel>
 </settings:SettingsPageBase>
