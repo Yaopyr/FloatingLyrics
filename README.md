@@ -56,20 +56,20 @@ dotnet build FloatingLyrics.sln -c Release
 dotnet test FloatingLyrics.sln -c Debug
 ```
 
-生成单文件、自包含的 Windows x64 版本：
+生成自包含的 Windows x64 版本：
 
 ```powershell
 dotnet publish src/FloatingLyrics.App/FloatingLyrics.App.csproj `
   -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:EnableCompressionInSingleFile=false `
-  -p:IncludeNativeLibrariesForSelfExtract=true `
-  -o artifacts/publish
+  -p:IncludeNativeLibrariesForSelfExtract=false `
+  -o artifacts/publish-flat
 ```
 
-产物位于 `artifacts/publish/FloatingLyrics.exe`。
+产物为 `FloatingLyrics.exe` 加 5 个原生运行时库（`wpfgfx_cor3.dll`、`PresentationNative_cor3.dll`、`D3DCompiler_47_cor3.dll`、`PenImc_cor3.dll`、`vcruntime140_cor3.dll`）。托管程序集仍打包在 exe 内并从内存加载，原生库放在 exe 旁由系统直接加载，因此**启动时不会在 `%TEMP%` 下创建解压目录**——某些机器禁止该写入（错误码 5），会导致单文件 exe 无法启动。分发时把整个目录打包成 zip。
 
-单文件压缩关闭后，exe 体积约为 190MB（开启压缩时约 78MB）。这是有意的取舍：同一渲染负载的探针实测，开启压缩会多占约 55MB 私有内存；关闭压缩后运行时直接从可执行文件映射，内存更稳定。产物仍然是单个自包含 exe。
+单文件压缩关闭后，exe 体积约为 190MB（开启压缩时约 78MB）。这是有意的取舍：同一渲染负载的探针实测，开启压缩会多占约 55MB 私有内存；关闭压缩后运行时直接从可执行文件映射，内存更稳定。托管程序集仍存放在单个 exe 中。
 
 1.4 重写了歌词渲染层：不再使用 WPF 的逐行视觉树与 3D 视口，改为直接向 Win32 分层窗口的 DIB 合成。播放 3D 透视歌词时，任务管理器「内存」约为 80MB（1.3.x 约 300MB），CPU 占用也低于 1.3.x。`tools/measure-memory.ps1` 可复现该测量。1.5 在此之上增加了逐字/整句随机字号与随机 3D 透视中心。
 
