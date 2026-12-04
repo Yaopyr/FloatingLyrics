@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.Core.Config;
 
@@ -12,11 +14,78 @@ namespace FloatingLyrics.App.Settings;
 public abstract class SettingsPageBase : System.Windows.Controls.Page
 {
     private readonly Action<string, bool> _notify;
+    private ScrollViewer? _pageScroll;
+    private Window? _hostWindow;
 
     protected SettingsPageBase(ConfigService config, Action<string, bool> notify)
     {
         Config = config ?? throw new ArgumentNullException(nameof(config));
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
+
+        // Without a stretched page the hosting Frame sizes to content and the
+        // ScrollViewer never gets a bounded viewport, so pages cannot scroll.
+        // Page has no content-alignment properties; stretch the page itself.
+        VerticalAlignment = System.Windows.VerticalAlignment.Stretch;
+        HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+
+        Loaded += OnPageLoaded;
+        Unloaded += OnPageUnloaded;
+    }
+
+    private void OnPageLoaded(object? sender, RoutedEventArgs e)
+    {
+        _pageScroll ??= FindDescendant<ScrollViewer>(this);
+        _hostWindow = Window.GetWindow(this);
+        if (_hostWindow is not null)
+        {
+            _hostWindow.SizeChanged -= OnHostSizeChanged;
+            _hostWindow.SizeChanged += OnHostSizeChanged;
+        }
+
+        UpdateScrollLimit();
+    }
+
+    private void OnPageUnloaded(object? sender, RoutedEventArgs e)
+    {
+        if (_hostWindow is not null)
+        {
+            _hostWindow.SizeChanged -= OnHostSizeChanged;
+            _hostWindow = null;
+        }
+    }
+
+    private void OnHostSizeChanged(object? sender, SizeChangedEventArgs e) => UpdateScrollLimit();
+
+    // The NavigationView Frame does not constrain a content-sized Page, so cap
+    // the page's ScrollViewer directly; 52 DIP is the TitleBar plus content
+    // offset. Tune if the visual check shows clipping.
+    private void UpdateScrollLimit()
+    {
+        if (_pageScroll is null || _hostWindow is null)
+        {
+            return;
+        }
+
+        _pageScroll.MaxHeight = Math.Max(0, _hostWindow.ActualHeight - 52);
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (FindDescendant<T>(child) is { } descendant)
+            {
+                return descendant;
+            }
+        }
+
+        return null;
     }
 
     protected ConfigService Config { get; }

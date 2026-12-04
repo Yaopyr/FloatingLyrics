@@ -31,7 +31,7 @@
             <ui:CardControl Focusable="False" Margin="0,0,0,8">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock Text="开机自动启动" FontWeight="SemiBold"
+                        <TextBlock Text="开机自动启动" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                         <TextBlock Text="写入当前用户的启动项（HKCU Run）。仅在切换该选项时修改注册表。"
                                    Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
@@ -49,7 +49,13 @@
             <TextBlock Text="全局热键" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-            <ui:CardControl Focusable="False" Header="显示/隐藏歌词" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="显示/隐藏歌词" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
                 <StackPanel Width="260" VerticalAlignment="Center">
                     <ui:TextBox x:Name="ToggleHotkeyBox"
                                 PlaceholderText="点击后按下组合键" />
@@ -61,7 +67,13 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Focusable="False" Header="暂停/恢复歌词" Margin="0,0,0,8">
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="暂停/恢复歌词" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
                 <StackPanel Width="260" VerticalAlignment="Center">
                     <ui:TextBox x:Name="PauseHotkeyBox"
                                 PlaceholderText="点击后按下组合键" />
@@ -73,7 +85,13 @@
                 </StackPanel>
             </ui:CardControl>
 
-            <ui:CardControl Focusable="False" Header="打开设置" Margin="0,0,0,12">
+            <ui:CardControl Focusable="False" Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="打开设置" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
                 <StackPanel Width="260" VerticalAlignment="Center">
                     <ui:TextBox x:Name="SettingsHotkeyBox"
                                 PlaceholderText="点击后按下组合键" />
@@ -133,7 +151,7 @@
             <ui:Card>
                 <StackPanel>
                     <TextBlock Text="FloatingLyrics 浮动歌词"
-                               FontSize="16"
+                               FontSize="14"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBlock x:Name="AboutVersionText"
@@ -150,7 +168,7 @@
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <TextBlock Text=".NET 10 · WPF · SMTC"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                FontSize="12"
                                Margin="0,12,0,0" />
                     <TextBlock Text="本应用仅访问 music.163.com 获取正在播放的歌曲与歌词信息，无需登录，不包含任何遥测、统计或数据上传。配置仅保存在本机（%APPDATA%\FloatingLyrics）。"

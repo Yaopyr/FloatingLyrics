@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
@@ -50,8 +51,25 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
         _snackbar = new SnackbarService();
         _snackbar.SetSnackbarPresenter(SnackbarPresenter);
 
+        // WPF-UI's theme watcher writes ApplicationBackgroundBrush into
+        // Application.Current.MainWindow; with no explicit MainWindow that is
+        // the first-created window (overlay/taskbar widget), which it paints
+        // opaque white. Target this window instead.
+        System.Windows.Application.Current.MainWindow = this;
         SystemThemeWatcher.Watch(this);
-        Loaded += (_, _) => RootNavigation.Navigate(typeof(PlaybackPage));
+        Loaded += (_, _) =>
+        {
+            // The NavigationView content Frame must stretch its page too;
+            // otherwise it sizes to the page's content and nothing scrolls.
+            RootNavigation.ApplyTemplate();
+            if (RootNavigation.Template.FindName("PART_NavigationViewContentPresenter", RootNavigation) is Frame frame)
+            {
+                frame.VerticalContentAlignment = System.Windows.VerticalAlignment.Stretch;
+                frame.HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch;
+            }
+
+            RootNavigation.Navigate(typeof(PlaybackPage));
+        };
     }
 
     /// <summary>Shows the window and brings it to the foreground without making it topmost.</summary>

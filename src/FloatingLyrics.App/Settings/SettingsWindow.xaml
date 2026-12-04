@@ -18,7 +18,8 @@
     <Grid>
         <ui:NavigationView x:Name="RootNavigation"
                            TitleBar="{Binding ElementName=RootTitleBar}"
-                           PaneDisplayMode="Left">
+                           PaneDisplayMode="LeftMinimal"
+                           IsPaneOpen="False">
             <ui:NavigationView.MenuItems>
                 <ui:NavigationViewItem Content="播放"
                                        Icon="{ui:SymbolIcon Play24}"
