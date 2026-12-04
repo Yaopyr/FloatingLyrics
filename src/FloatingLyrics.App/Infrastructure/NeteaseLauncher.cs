@@ -48,8 +48,10 @@ public static class NeteaseLauncher
                 // The 3.x client can run without any top-level window while the
                 // UI is closed to the tray. Launching the executable again does
                 // not surface the UI, but its own protocol handler does open the
-                // main window in the running instance.
-                if (HasRunningProcess() && TryActivateViaProtocol())
+                // main window in the running instance. This is attempted even
+                // when the process list looks empty, because that check is racy
+                // while the client is still starting.
+                if (TryActivateViaProtocol())
                 {
                     AppLog.Info("NetEase client window restored through the orpheus protocol.");
                     return true;
@@ -154,17 +156,6 @@ public static class NeteaseLauncher
         }
     }
 
-    private static bool HasRunningProcess()
-    {
-        var processes = Process.GetProcessesByName(ProcessName);
-        foreach (var process in processes)
-        {
-            process.Dispose();
-        }
-
-        return processes.Length > 0;
-    }
-
     private static bool TryActivateViaProtocol()
     {
         try
@@ -179,8 +170,9 @@ public static class NeteaseLauncher
         }
 
         // The running client creates its main window asynchronously after the
-        // protocol call, so give it a few seconds before declaring failure.
-        for (var attempt = 0; attempt < 15; attempt++)
+        // protocol call and can take several seconds, so poll for up to 6 s
+        // before declaring failure.
+        for (var attempt = 0; attempt < 30; attempt++)
         {
             Thread.Sleep(200);
             if (TryActivateRunning())

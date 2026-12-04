@@ -49,6 +49,7 @@ public partial class App : System.Windows.Application
     private bool _exitRequested;
     private bool _exiting;
     private bool _neteaseWarningShown;
+    private bool _neteaseOpenInFlight;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -510,30 +511,45 @@ public partial class App : System.Windows.Application
 
     private async Task OpenNeteaseAsync(string? sourceId)
     {
-        bool opened;
+        // A launch can poll for several seconds; ignore repeated clicks while
+        // one is still running so they do not stack protocol launches.
+        if (_neteaseOpenInFlight)
+        {
+            return;
+        }
+
+        _neteaseOpenInFlight = true;
         try
         {
-            opened = await Task.Run(() => NeteaseLauncher.TryOpen(sourceId)).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("NetEase client open failed unexpectedly.", ex);
-            opened = false;
-        }
+            bool opened;
+            try
+            {
+                opened = await Task.Run(() => NeteaseLauncher.TryOpen(sourceId)).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("NetEase client open failed unexpectedly.", ex);
+                opened = false;
+            }
 
-        if (opened)
-        {
-            AppLog.Info("NetEase client opened.");
-            return;
-        }
+            if (opened)
+            {
+                AppLog.Info("NetEase client opened.");
+                return;
+            }
 
-        if (_neteaseWarningShown)
-        {
-            return;
-        }
+            if (_neteaseWarningShown)
+            {
+                return;
+            }
 
-        _neteaseWarningShown = true;
-        _tray?.ShowWarning("无法打开网易云音乐客户端，请手动启动");
+            _neteaseWarningShown = true;
+            _tray?.ShowWarning("无法打开网易云音乐客户端，请手动启动");
+        }
+        finally
+        {
+            _neteaseOpenInFlight = false;
+        }
     }
 
     private void RequestExit()
