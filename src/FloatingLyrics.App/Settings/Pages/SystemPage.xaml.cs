@@ -2,14 +2,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows;
-using System.Windows.Media;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
-using Color = System.Windows.Media.Color;
-using MessageBox = System.Windows.MessageBox;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -22,10 +19,10 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// </summary>
 public partial class SystemPage : SettingsPageBase
 {
-    private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(0x7B, 0xD8, 0x8F));
-    private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x94));
-
     private readonly HotkeyManager _hotkeys;
+    private readonly HotkeyField _toggleHotkey;
+    private readonly HotkeyField _pauseHotkey;
+    private readonly HotkeyField _settingsHotkey;
     private bool _loading = true;
     private bool _applying;
 
@@ -38,7 +35,17 @@ public partial class SystemPage : SettingsPageBase
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
 
         InitializeComponent();
+
+        _toggleHotkey = new HotkeyField(ToggleHotkeyBox, ToggleHotkeyError, "显示/隐藏歌词");
+        _pauseHotkey = new HotkeyField(PauseHotkeyBox, PauseHotkeyError, "暂停/恢复歌词");
+        _settingsHotkey = new HotkeyField(SettingsHotkeyBox, SettingsHotkeyError, "打开设置");
+
+        AutoStartSwitch.Checked += OnAutoStartChanged;
+        AutoStartSwitch.Unchecked += OnAutoStartChanged;
+
         AboutVersionText.Text = $"版本 {GetVersion()}";
+        AboutConfigPathText.Text = AppPaths.ConfigFile;
+        AboutConfigPathText.ToolTip = AppPaths.ConfigFile;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         _loading = false;
@@ -110,32 +117,33 @@ public partial class SystemPage : SettingsPageBase
         _loading = true;
         try
         {
-            AutoStartSwitch.IsOn = AutoStart.IsEnabled();
-            if (HotkeyLoadPolicy.ShouldApply(force, ToggleHotkeyBox.IsDirty))
+            AutoStartSwitch.IsChecked = AutoStart.IsEnabled();
+            if (HotkeyLoadPolicy.ShouldApply(force, _toggleHotkey.IsDirty))
             {
-                ToggleHotkeyBox.Combination = system.ToggleHotkey;
-                ToggleHotkeyBox.HasError = false;
+                _toggleHotkey.Combination = system.ToggleHotkey;
+                _toggleHotkey.HasError = false;
             }
 
-            if (HotkeyLoadPolicy.ShouldApply(force, PauseHotkeyBox.IsDirty))
+            if (HotkeyLoadPolicy.ShouldApply(force, _pauseHotkey.IsDirty))
             {
-                PauseHotkeyBox.Combination = system.PauseHotkey;
-                PauseHotkeyBox.HasError = false;
+                _pauseHotkey.Combination = system.PauseHotkey;
+                _pauseHotkey.HasError = false;
             }
 
-            if (HotkeyLoadPolicy.ShouldApply(force, SettingsHotkeyBox.IsDirty))
+            if (HotkeyLoadPolicy.ShouldApply(force, _settingsHotkey.IsDirty))
             {
-                SettingsHotkeyBox.Combination = system.SettingsHotkey;
-                SettingsHotkeyBox.HasError = false;
+                _settingsHotkey.Combination = system.SettingsHotkey;
+                _settingsHotkey.HasError = false;
             }
 
             if (force)
             {
                 // A forced reload supersedes pending edits even when the value
-                // did not change, in which case the DP callback never runs.
-                ToggleHotkeyBox.ClearDirty();
-                PauseHotkeyBox.ClearDirty();
-                SettingsHotkeyBox.ClearDirty();
+                // did not change, in which case the external assignment leaves
+                // the dirty flag untouched.
+                _toggleHotkey.ClearDirty();
+                _pauseHotkey.ClearDirty();
+                _settingsHotkey.ClearDirty();
             }
         }
         finally
@@ -144,14 +152,14 @@ public partial class SystemPage : SettingsPageBase
         }
     }
 
-    private void OnAutoStartChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
+    private void OnAutoStartChanged(object? sender, RoutedEventArgs e)
     {
         if (_loading || _applying)
         {
             return;
         }
 
-        var requested = AutoStartSwitch.IsOn;
+        var requested = AutoStartSwitch.IsChecked == true;
         AutoStart.SetEnabled(requested);
         var actual = AutoStart.IsEnabled();
 
@@ -170,20 +178,20 @@ public partial class SystemPage : SettingsPageBase
             _loading = true;
             try
             {
-                AutoStartSwitch.IsOn = actual;
+                AutoStartSwitch.IsChecked = actual;
             }
             finally
             {
                 _loading = false;
             }
 
-            SetStatus("开机自启设置失败，请检查系统权限", ErrorBrush);
+            SetStatus("开机自启设置失败，请检查系统权限", isError: true);
             Notify("开机自启设置失败，请检查系统权限", true);
             return;
         }
 
         var message = actual ? "已开启开机自启" : "已关闭开机自启";
-        SetStatus(message, SuccessBrush);
+        SetStatus(message, isError: false);
         Notify(message);
     }
 
@@ -194,9 +202,9 @@ public partial class SystemPage : SettingsPageBase
             return;
         }
 
-        var toggle = ToggleHotkeyBox.Combination.Trim();
-        var pause = PauseHotkeyBox.Combination.Trim();
-        var settings = SettingsHotkeyBox.Combination.Trim();
+        var toggle = _toggleHotkey.Combination.Trim();
+        var pause = _pauseHotkey.Combination.Trim();
+        var settings = _settingsHotkey.Combination.Trim();
 
         var result = _hotkeys.TryRegister(toggle, pause, settings);
         if (!result.AllSucceeded)
@@ -212,7 +220,7 @@ public partial class SystemPage : SettingsPageBase
                 result.Failures.Select(failure => $"{failure.Action}“{failure.Combination}”：{failure.Message}"));
             MarkHotkeyErrors(result.Failures);
             var message = $"热键未保存，已回滚：{details}";
-            SetStatus(message, ErrorBrush);
+            SetStatus(message, isError: true);
             Notify(message, true);
             return;
         }
@@ -233,7 +241,7 @@ public partial class SystemPage : SettingsPageBase
         }
 
         LoadFromConfig(force: true);
-        SetStatus("热键已保存并生效", SuccessBrush);
+        SetStatus("热键已保存并生效", isError: false);
         Notify("热键已保存并生效");
     }
 
@@ -244,13 +252,13 @@ public partial class SystemPage : SettingsPageBase
             switch (failure.Action)
             {
                 case "显示/隐藏歌词":
-                    ToggleHotkeyBox.HasError = true;
+                    _toggleHotkey.HasError = true;
                     break;
                 case "暂停/恢复歌词":
-                    PauseHotkeyBox.HasError = true;
+                    _pauseHotkey.HasError = true;
                     break;
                 case "打开设置":
-                    SettingsHotkeyBox.HasError = true;
+                    _settingsHotkey.HasError = true;
                     break;
             }
         }
@@ -265,31 +273,33 @@ public partial class SystemPage : SettingsPageBase
             {
                 UseShellExecute = true,
             });
-            SetStatus("已打开配置目录", SuccessBrush);
+            SetStatus("已打开配置目录", isError: false);
         }
         catch (Exception ex) when (ex is IOException
             or UnauthorizedAccessException
             or InvalidOperationException
             or System.ComponentModel.Win32Exception)
         {
-            SetStatus($"无法打开配置目录：{ex.Message}", ErrorBrush);
+            SetStatus($"无法打开配置目录：{ex.Message}", isError: true);
         }
     }
 
-    private void OnResetDefaultsClick(object sender, RoutedEventArgs e)
+    private async void OnResetDefaultsClick(object sender, RoutedEventArgs e)
     {
         if (_loading || _applying)
         {
             return;
         }
 
-        var confirmed = MessageBox.Show(
-            "将恢复所有设置为默认值，确定继续吗？",
-            "恢复默认设置",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning,
-            MessageBoxResult.No) == MessageBoxResult.Yes;
-        if (!confirmed)
+        var confirm = new Wpf.Ui.Controls.MessageBox
+        {
+            Owner = Window.GetWindow(this),
+            Title = "恢复默认设置",
+            Content = "将恢复所有设置为默认值，确定继续吗？",
+            PrimaryButtonText = "恢复",
+            CloseButtonText = "取消",
+        };
+        if (await confirm.ShowDialogAsync() != Wpf.Ui.Controls.MessageBoxResult.Primary)
         {
             return;
         }
@@ -320,12 +330,13 @@ public partial class SystemPage : SettingsPageBase
         }
 
         LoadFromConfig(force: true);
-        SetStatus("已恢复默认设置", SuccessBrush);
+        SetStatus("已恢复默认设置", isError: false);
     }
 
-    private void SetStatus(string text, Brush brush)
+    private void SetStatus(string text, bool isError)
     {
         HotkeyStatusText.Text = text;
-        HotkeyStatusText.Foreground = brush;
+        HotkeyStatusText.Foreground = (Brush)FindResource(
+            isError ? "SystemFillColorCriticalBrush" : "SystemFillColorSuccessBrush");
     }
 }
