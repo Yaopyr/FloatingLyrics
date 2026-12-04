@@ -1178,7 +1178,11 @@ public sealed partial class OverlayManager : IDisposable
             animation.ShakeAmplitude,
             animation.PerspectiveDirection,
             animation.MotionMode,
-            animation.ExitEffect);
+            animation.ExitEffect,
+            animation.GlitchBurst,
+            animation.GlitchPersistent,
+            animation.GlitchIntensity,
+            animation.GlitchIntervalSeconds);
     }
 
     private static Random CreateRandom()

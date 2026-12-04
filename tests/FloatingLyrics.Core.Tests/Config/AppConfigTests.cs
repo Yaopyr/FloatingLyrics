@@ -414,6 +414,71 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void Defaults_IncludeGlitchSettings()
+    {
+        var c = AppConfig.CreateDefault();
+
+        Assert.False(c.Animation.GlitchBurst);
+        Assert.False(c.Animation.GlitchPersistent);
+        Assert.Equal(0.5, c.Animation.GlitchIntensity);
+        Assert.Equal(7, c.Animation.GlitchIntervalSeconds);
+        Assert.DoesNotContain(ExitEffect.GlitchRgbSplit, c.Animation.ExitEffects);
+        Assert.DoesNotContain(ExitEffect.GlitchSlice, c.Animation.ExitEffects);
+        Assert.DoesNotContain(ExitEffect.GlitchStatic, c.Animation.ExitEffects);
+    }
+
+    [Fact]
+    public void Normalize_ClampsGlitchSettingsAndKeepsGlitchExits()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.GlitchIntensity = 5;
+        c.Animation.GlitchIntervalSeconds = 0;
+        c.Animation.ExitEffects =
+            [ExitEffect.GlitchRgbSplit, ExitEffect.GlitchRgbSplit, ExitEffect.GlitchStatic];
+
+        c.Normalize();
+
+        Assert.Equal(1, c.Animation.GlitchIntensity);
+        Assert.Equal(3, c.Animation.GlitchIntervalSeconds);
+        Assert.Equal(
+            new[] { ExitEffect.GlitchRgbSplit, ExitEffect.GlitchStatic },
+            c.Animation.ExitEffects);
+        Assert.Equal(ExitEffect.GlitchRgbSplit, c.Animation.ExitEffect);
+    }
+
+    [Fact]
+    public void Clone_CopiesGlitchSettings()
+    {
+        var config = new AppConfig();
+        config.Animation.GlitchBurst = true;
+        config.Animation.GlitchPersistent = true;
+        config.Animation.GlitchIntensity = 0.8;
+        config.Animation.GlitchIntervalSeconds = 12;
+
+        var clone = config.Clone();
+
+        Assert.True(clone.Animation.GlitchBurst);
+        Assert.True(clone.Animation.GlitchPersistent);
+        Assert.Equal(0.8, clone.Animation.GlitchIntensity);
+        Assert.Equal(12, clone.Animation.GlitchIntervalSeconds);
+    }
+
+    [Fact]
+    public void DeserializedLegacyConfig_GetsGlitchDefaults()
+    {
+        const string json = """{"Animation":{"Elastic":false},"Lyrics":{"ShowTranslation":true}}""";
+
+        var config = JsonSerializer.Deserialize<AppConfig>(json)!;
+        config.Normalize();
+
+        Assert.False(config.Animation.Elastic);
+        Assert.False(config.Animation.GlitchBurst);
+        Assert.False(config.Animation.GlitchPersistent);
+        Assert.Equal(0.5, config.Animation.GlitchIntensity);
+        Assert.Equal(7, config.Animation.GlitchIntervalSeconds);
+    }
+
+    [Fact]
     public void LegacyJson_WithHideOnFullscreen_DeserializesWithoutThrowing()
     {
         const string json = """

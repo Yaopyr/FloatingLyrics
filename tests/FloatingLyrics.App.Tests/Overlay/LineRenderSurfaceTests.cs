@@ -238,7 +238,11 @@ public class LineRenderSurfaceTests
         ShakeAmplitude: 0,
         Direction: PerspectiveDirection.Random,
         Mode: MotionMode.WholeLine,
-        Exit: ExitEffect.Fade);
+        Exit: ExitEffect.Fade,
+        GlitchBurst: false,
+        GlitchPersistent: false,
+        GlitchIntensity: 0.5,
+        GlitchIntervalSeconds: 7);
 
     private static GlyphBitmap CreateWhiteBitmap(int width, int height)
     {

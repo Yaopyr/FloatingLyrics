@@ -535,7 +535,11 @@ public class LineAnimationTimelineTests
         double speed = 1,
         double floatAmplitude = 0,
         double shakeAmplitude = 0,
-        MotionMode mode = MotionMode.WholeLine) => new(
+        MotionMode mode = MotionMode.WholeLine,
+        bool glitchBurst = false,
+        bool glitchPersistent = false,
+        double glitchIntensity = 0.5,
+        double glitchIntervalSeconds = 7) => new(
         Elastic: true,
         Rotate: true,
         FlyIn: true,
@@ -554,5 +558,9 @@ public class LineAnimationTimelineTests
         ShakeAmplitude: shakeAmplitude,
         Direction: PerspectiveDirection.Random,
         Mode: mode,
-        Exit: ExitEffect.Fade);
+        Exit: ExitEffect.Fade,
+        GlitchBurst: glitchBurst,
+        GlitchPersistent: glitchPersistent,
+        GlitchIntensity: glitchIntensity,
+        GlitchIntervalSeconds: glitchIntervalSeconds);
 }
