@@ -151,58 +151,21 @@
                     </Grid>
                 </Border>
 
-                <Grid Grid.Column="1">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <!-- Fixed page header: title, one-line description and the
-                         per-page reset button. -->
-                    <Border Grid.Row="0" Style="{StaticResource PageHeader}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock x:Name="PageTitleText"
-                                           Style="{StaticResource PageHeaderTitle}"
-                                           AutomationProperties.HeadingLevel="Level1" />
-                                <TextBlock x:Name="PageDescriptionText"
-                                           Style="{StaticResource PageHeaderDescription}" />
-                            </StackPanel>
-
-                            <Button x:Name="RestorePageButton"
-                                    Grid.Column="1"
-                                    Content="恢复默认"
-                                    Style="{StaticResource GhostButton}"
-                                    Height="32"
-                                    Padding="14,0"
-                                    Margin="16,0,0,0"
-                                    VerticalAlignment="Center"
-                                    ToolTip="只将本页设置恢复为默认值"
-                                    Click="OnRestorePageClick" />
-                        </Grid>
-                    </Border>
-
-                    <ScrollViewer x:Name="ContentScrollViewer"
-                                  Grid.Row="1"
-                                  Margin="24,0,20,16"
-                                  Padding="0,0,4,0"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  Focusable="False">
-                        <Grid>
-                            <Grid x:Name="PlaybackContentHost" Visibility="Visible" />
-                            <Grid x:Name="AppearanceContentHost" Visibility="Collapsed" />
-                            <Grid x:Name="AnimationContentHost" Visibility="Collapsed" />
-                            <Grid x:Name="LayoutContentHost" Visibility="Collapsed" />
-                            <Grid x:Name="SystemContentHost" Visibility="Collapsed" />
-                        </Grid>
-                    </ScrollViewer>
-                </Grid>
+                <ScrollViewer x:Name="ContentScrollViewer"
+                              Grid.Column="1"
+                              Margin="24,20,20,16"
+                              Padding="0,0,4,0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False">
+                    <Grid>
+                        <Grid x:Name="PlaybackContentHost" Visibility="Visible" />
+                        <Grid x:Name="AppearanceContentHost" Visibility="Collapsed" />
+                        <Grid x:Name="AnimationContentHost" Visibility="Collapsed" />
+                        <Grid x:Name="LayoutContentHost" Visibility="Collapsed" />
+                        <Grid x:Name="SystemContentHost" Visibility="Collapsed" />
+                    </Grid>
+                </ScrollViewer>
             </Grid>
 
             <!-- Status bar -->

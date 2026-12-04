@@ -2,7 +2,6 @@ using System.Windows;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
-using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -11,7 +10,7 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// loading the config never schedules a save, and any user change writes the
 /// complete animation block through <see cref="ConfigService.Update"/>.
 /// </summary>
-public partial class AnimationPage : UserControl
+public partial class AnimationPage : SettingsPageBase
 {
     private static readonly (string Label, object Value)[] PerspectiveDirectionOptions =
     [
@@ -26,16 +25,12 @@ public partial class AnimationPage : UserControl
         ("单字", MotionMode.PerCharacter),
     ];
 
-    private readonly ConfigService _config;
-    private readonly Action _onSaved;
     private bool _loading = true;
     private bool _applying;
 
-    public AnimationPage(ConfigService config, Action onSaved)
+    public AnimationPage(ConfigService config, Action<string, bool> notify)
+        : base(config, notify)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
-        _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
-
         InitializeComponent();
         PerspectiveDirectionRow.Items = PerspectiveDirectionOptions;
         MotionModeRow.Items = MotionModeOptions;
@@ -44,15 +39,24 @@ public partial class AnimationPage : UserControl
         _loading = false;
     }
 
+    protected override string SectionTitle => "动效";
+
+    protected override void ResetScope(AppConfig config) =>
+        SettingsResetScopes.ResetAnimation(config);
+
+    protected override void ReloadFromConfig() => LoadFromConfig();
+
+    private async void OnResetPageClick(object sender, RoutedEventArgs e) => await ResetPageAsync();
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed += OnConfigChanged;
+        Config.Changed += OnConfigChanged;
         LoadFromConfig();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed -= OnConfigChanged;
+        Config.Changed -= OnConfigChanged;
     }
 
     private void OnConfigChanged(AppConfig config)
@@ -67,7 +71,7 @@ public partial class AnimationPage : UserControl
 
     private void LoadFromConfig()
     {
-        var animation = _config.Current.Animation;
+        var animation = Config.Current.Animation;
 
         _loading = true;
         try
@@ -112,7 +116,7 @@ public partial class AnimationPage : UserControl
         if (exitEffects.Count == 0)
         {
             // Keep at least one exit effect selected.
-            LoadExitEffects(_config.Current.Animation);
+            LoadExitEffects(Config.Current.Animation);
             return;
         }
 
@@ -126,7 +130,7 @@ public partial class AnimationPage : UserControl
         _applying = true;
         try
         {
-            _config.Update(config =>
+            Config.Update(config =>
             {
                 var animation = config.Animation;
                 animation.Elastic = ElasticSwitch.IsOn;
@@ -155,8 +159,6 @@ public partial class AnimationPage : UserControl
         {
             _applying = false;
         }
-
-        _onSaved();
     }
 
     private void OnSliderChanged(object sender, double e)

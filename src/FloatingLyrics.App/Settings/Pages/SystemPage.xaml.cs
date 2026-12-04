@@ -10,7 +10,6 @@ using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
 using MessageBox = System.Windows.MessageBox;
-using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -21,25 +20,22 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// are written to the configuration; a rejected combination restores both the
 /// manager and the hotkey boxes.
 /// </summary>
-public partial class SystemPage : UserControl
+public partial class SystemPage : SettingsPageBase
 {
     private static readonly Brush SuccessBrush = new SolidColorBrush(Color.FromRgb(0x7B, 0xD8, 0x8F));
     private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x94));
 
-    private readonly ConfigService _config;
     private readonly HotkeyManager _hotkeys;
-    private readonly Action _onSaved;
     private bool _loading = true;
     private bool _applying;
 
     public SystemPage(
         ConfigService config,
         HotkeyManager hotkeys,
-        Action onSaved)
+        Action<string, bool> notify)
+        : base(config, notify)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
-        _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         InitializeComponent();
         AboutVersionText.Text = $"版本 {GetVersion()}";
@@ -47,6 +43,25 @@ public partial class SystemPage : UserControl
         Unloaded += OnUnloaded;
         _loading = false;
     }
+
+    protected override string SectionTitle => "系统";
+
+    protected override void ResetScope(AppConfig config) =>
+        SettingsResetScopes.ResetSystem(config);
+
+    protected override void BeforeReset()
+    {
+        // Defaults have autostart off; clear the Run entry before the page
+        // reloads so it does not briefly show the stale state.
+        if (AutoStart.IsEnabled())
+        {
+            AutoStart.SetEnabled(false);
+        }
+    }
+
+    protected override void ReloadFromConfig() => LoadFromConfig(force: true);
+
+    private async void OnResetPageClick(object sender, RoutedEventArgs e) => await ResetPageAsync();
 
     private static string GetVersion()
     {
@@ -64,13 +79,13 @@ public partial class SystemPage : UserControl
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed += OnConfigChanged;
+        Config.Changed += OnConfigChanged;
         LoadFromConfig(force: true);
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed -= OnConfigChanged;
+        Config.Changed -= OnConfigChanged;
     }
 
     private void OnConfigChanged(AppConfig config)
@@ -90,7 +105,7 @@ public partial class SystemPage : UserControl
     /// </summary>
     private void LoadFromConfig(bool force)
     {
-        var system = _config.Current.System;
+        var system = Config.Current.System;
 
         _loading = true;
         try
@@ -129,13 +144,6 @@ public partial class SystemPage : UserControl
         }
     }
 
-    /// <summary>
-    /// Reapplies every hotkey from the configuration, including dirty boxes.
-    /// Used after a page-level reset so pending edits cannot survive the
-    /// default values.
-    /// </summary>
-    public void ReloadFromConfig() => LoadFromConfig(force: true);
-
     private void OnAutoStartChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
     {
         if (_loading || _applying)
@@ -150,7 +158,7 @@ public partial class SystemPage : UserControl
         _applying = true;
         try
         {
-            _config.Update(config => config.System.AutoStart = actual);
+            Config.Update(config => config.System.AutoStart = actual);
         }
         finally
         {
@@ -170,11 +178,13 @@ public partial class SystemPage : UserControl
             }
 
             SetStatus("开机自启设置失败，请检查系统权限", ErrorBrush);
+            Notify("开机自启设置失败，请检查系统权限", true);
             return;
         }
 
-        SetStatus(actual ? "已开启开机自启" : "已关闭开机自启", SuccessBrush);
-        _onSaved();
+        var message = actual ? "已开启开机自启" : "已关闭开机自启";
+        SetStatus(message, SuccessBrush);
+        Notify(message);
     }
 
     private void OnSaveHotkeysClick(object sender, RoutedEventArgs e)
@@ -193,7 +203,7 @@ public partial class SystemPage : UserControl
         {
             // Restore the manager to the persisted combinations so a partial
             // registration cannot leave the running app inconsistent.
-            var current = _config.Current.System;
+            var current = Config.Current.System;
             _hotkeys.TryRegister(current.ToggleHotkey, current.PauseHotkey, current.SettingsHotkey);
             LoadFromConfig(force: true);
 
@@ -201,14 +211,16 @@ public partial class SystemPage : UserControl
                 "；",
                 result.Failures.Select(failure => $"{failure.Action}“{failure.Combination}”：{failure.Message}"));
             MarkHotkeyErrors(result.Failures);
-            SetStatus($"热键未保存，已回滚：{details}", ErrorBrush);
+            var message = $"热键未保存，已回滚：{details}";
+            SetStatus(message, ErrorBrush);
+            Notify(message, true);
             return;
         }
 
         _applying = true;
         try
         {
-            _config.Update(config =>
+            Config.Update(config =>
             {
                 config.System.ToggleHotkey = toggle;
                 config.System.PauseHotkey = pause;
@@ -222,7 +234,7 @@ public partial class SystemPage : UserControl
 
         LoadFromConfig(force: true);
         SetStatus("热键已保存并生效", SuccessBrush);
-        _onSaved();
+        Notify("热键已保存并生效");
     }
 
     private void MarkHotkeyErrors(IReadOnlyList<HotkeyFailure> failures)
@@ -285,7 +297,7 @@ public partial class SystemPage : UserControl
         _applying = true;
         try
         {
-            _config.Update(config =>
+            Config.Update(config =>
             {
                 var defaults = AppConfig.CreateDefault();
                 config.Appearance = defaults.Appearance;
@@ -309,7 +321,6 @@ public partial class SystemPage : UserControl
 
         LoadFromConfig(force: true);
         SetStatus("已恢复默认设置", SuccessBrush);
-        _onSaved();
     }
 
     private void SetStatus(string text, Brush brush)

@@ -1,9 +1,27 @@
-<UserControl x:Class="FloatingLyrics.App.Settings.Pages.PlaybackPage"
+<settings:SettingsPageBase x:Class="FloatingLyrics.App.Settings.Pages.PlaybackPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:settings="clr-namespace:FloatingLyrics.App.Settings"
              xmlns:controls="clr-namespace:FloatingLyrics.App.Settings.Controls"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Background="Transparent">
     <StackPanel>
+
+        <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="播放" FontSize="20" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Text="查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"
+                           Margin="0,4,0,0" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
+                       VerticalAlignment="Center" Click="OnResetPageClick" />
+        </Grid>
 
         <controls:SettingCard Header="当前歌曲" Margin="0,0,0,12">
             <StackPanel>
@@ -83,4 +101,4 @@
         </controls:SettingCard>
 
     </StackPanel>
-</UserControl>
+</settings:SettingsPageBase>

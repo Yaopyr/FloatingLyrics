@@ -3,7 +3,6 @@ using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.Core.Config;
-using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -13,13 +12,11 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// runs while the page is loaded and visible; all state lives on the dispatcher
 /// thread.
 /// </summary>
-public partial class PlaybackPage : UserControl, IDisposable
+public partial class PlaybackPage : SettingsPageBase, IDisposable
 {
     private static readonly TimeSpan SongRefreshInterval = TimeSpan.FromSeconds(1);
 
-    private readonly ConfigService _config;
     private readonly LyricEngine _engine;
-    private readonly Action _onSaved;
     private readonly DispatcherTimer _songTimer;
 
     private bool _loading = true;
@@ -27,11 +24,10 @@ public partial class PlaybackPage : UserControl, IDisposable
     private bool _disposed;
     private bool _lastNoSample;
 
-    public PlaybackPage(ConfigService config, LyricEngine engine, Action onSaved)
+    public PlaybackPage(ConfigService config, LyricEngine engine, Action<string, bool> notify)
+        : base(config, notify)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
-        _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         InitializeComponent();
 
@@ -55,15 +51,24 @@ public partial class PlaybackPage : UserControl, IDisposable
         Loaded -= OnLoaded;
         Unloaded -= OnUnloaded;
         IsVisibleChanged -= OnIsVisibleChanged;
-        _config.Changed -= OnConfigChanged;
+        Config.Changed -= OnConfigChanged;
         _engine.StatusChanged -= OnEngineStatusChanged;
 
         StopSongTimer();
     }
 
+    protected override string SectionTitle => "播放";
+
+    protected override void ResetScope(AppConfig config) =>
+        SettingsResetScopes.ResetPlayback(config);
+
+    protected override void ReloadFromConfig() => LoadFromConfig();
+
+    private async void OnResetPageClick(object sender, RoutedEventArgs e) => await ResetPageAsync();
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed += OnConfigChanged;
+        Config.Changed += OnConfigChanged;
         _engine.StatusChanged += OnEngineStatusChanged;
         LoadFromConfig();
         RefreshSong();
@@ -72,7 +77,7 @@ public partial class PlaybackPage : UserControl, IDisposable
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed -= OnConfigChanged;
+        Config.Changed -= OnConfigChanged;
         _engine.StatusChanged -= OnEngineStatusChanged;
         StopSongTimer();
     }
@@ -109,8 +114,8 @@ public partial class PlaybackPage : UserControl, IDisposable
         _loading = true;
         try
         {
-            SyncOffsetRow.Value = _config.Current.Lyrics.SyncOffsetSeconds;
-            FollowAnyPlayerSwitch.IsOn = _config.Current.System.FollowAnyPlayer;
+            SyncOffsetRow.Value = Config.Current.Lyrics.SyncOffsetSeconds;
+            FollowAnyPlayerSwitch.IsOn = Config.Current.System.FollowAnyPlayer;
         }
         finally
         {
@@ -146,14 +151,12 @@ public partial class PlaybackPage : UserControl, IDisposable
         _applying = true;
         try
         {
-            _config.Update(config => config.Lyrics.SyncOffsetSeconds = offset);
+            Config.Update(config => config.Lyrics.SyncOffsetSeconds = offset);
         }
         finally
         {
             _applying = false;
         }
-
-        _onSaved();
     }
 
     private void OnFollowAnyPlayerChanged(object sender, RoutedPropertyChangedEventArgs<bool> e)
@@ -167,14 +170,12 @@ public partial class PlaybackPage : UserControl, IDisposable
         _applying = true;
         try
         {
-            _config.Update(config => config.System.FollowAnyPlayer = followAnyPlayer);
+            Config.Update(config => config.System.FollowAnyPlayer = followAnyPlayer);
         }
         finally
         {
             _applying = false;
         }
-
-        _onSaved();
     }
 
     private void OnEngineStatusChanged(string status) => Dispatch(() =>

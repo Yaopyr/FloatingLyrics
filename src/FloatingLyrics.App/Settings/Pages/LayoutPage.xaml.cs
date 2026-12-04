@@ -7,7 +7,6 @@ using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
-using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -15,21 +14,18 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// Layout settings. The monitor list is rebuilt from
 /// <see cref="MonitorService"/>; an empty selection means "all monitors".
 /// </summary>
-public partial class LayoutPage : UserControl
+public partial class LayoutPage : SettingsPageBase
 {
-    private readonly ConfigService _config;
     private readonly MonitorService _monitors;
-    private readonly Action _onSaved;
     private readonly List<ToggleSwitch> _monitorSwitches = [];
     private bool _loading = true;
     private bool _applying;
     private LayoutSnapshot _snapshot;
 
-    public LayoutPage(ConfigService config, MonitorService monitors, Action onSaved)
+    public LayoutPage(ConfigService config, MonitorService monitors, Action<string, bool> notify)
+        : base(config, notify)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
-        _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
         InitializeComponent();
         Loaded += OnLoaded;
@@ -37,16 +33,25 @@ public partial class LayoutPage : UserControl
         _loading = false;
     }
 
+    protected override string SectionTitle => "布局";
+
+    protected override void ResetScope(AppConfig config) =>
+        SettingsResetScopes.ResetLayout(config);
+
+    protected override void ReloadFromConfig() => LoadFromConfig();
+
+    private async void OnResetPageClick(object sender, RoutedEventArgs e) => await ResetPageAsync();
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed += OnConfigChanged;
+        Config.Changed += OnConfigChanged;
         _monitors.Changed += OnMonitorsChanged;
         LoadFromConfig();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed -= OnConfigChanged;
+        Config.Changed -= OnConfigChanged;
         _monitors.Changed -= OnMonitorsChanged;
     }
 
@@ -88,7 +93,7 @@ public partial class LayoutPage : UserControl
 
     private void LoadFromConfig()
     {
-        var layout = _config.Current.Layout;
+        var layout = Config.Current.Layout;
 
         _loading = true;
         try
@@ -98,7 +103,7 @@ public partial class LayoutPage : UserControl
             GapRow.Value = layout.Gap;
             WidthRatioRow.Value = layout.MaxWidthRatio * 100.0;
             AvoidOverlapSwitch.IsOn = layout.AvoidOverlap;
-            ShowTaskbarWidgetSwitch.IsOn = _config.Current.System.ShowTaskbarWidget;
+            ShowTaskbarWidgetSwitch.IsOn = Config.Current.System.ShowTaskbarWidget;
             RebuildMonitors();
             _snapshot = CaptureSnapshot();
         }
@@ -110,7 +115,7 @@ public partial class LayoutPage : UserControl
 
     private LayoutSnapshot CaptureSnapshot()
     {
-        var layout = _config.Current.Layout;
+        var layout = Config.Current.Layout;
         return new LayoutSnapshot(
             layout.MaxVisibleLines,
             layout.Margin,
@@ -118,7 +123,7 @@ public partial class LayoutPage : UserControl
             layout.MaxWidthRatio,
             layout.AvoidOverlap,
             string.Join('\u001F', layout.Monitors),
-            _config.Current.System.ShowTaskbarWidget);
+            Config.Current.System.ShowTaskbarWidget);
     }
 
     private void RebuildMonitors()
@@ -138,7 +143,7 @@ public partial class LayoutPage : UserControl
             return;
         }
 
-        var selected = _config.Current.Layout.Monitors;
+        var selected = Config.Current.Layout.Monitors;
         foreach (var monitor in monitors)
         {
             var label = $"{monitor.Id} · {monitor.WorkArea.Width:0}×{monitor.WorkArea.Height:0}";
@@ -193,7 +198,7 @@ public partial class LayoutPage : UserControl
         _applying = true;
         try
         {
-            _config.Update(config =>
+            Config.Update(config =>
             {
                 var layout = config.Layout;
                 layout.MaxVisibleLines = (int)Math.Round(MaxLinesRow.Value);
@@ -212,7 +217,6 @@ public partial class LayoutPage : UserControl
 
         // This page's own write must not look like an external layout change.
         _snapshot = CaptureSnapshot();
-        _onSaved();
     }
 
     private void OnSliderChanged(object sender, double e)

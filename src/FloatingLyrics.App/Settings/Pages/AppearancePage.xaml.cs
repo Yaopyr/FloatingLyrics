@@ -5,7 +5,6 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.Core.Config;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
-using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
@@ -15,7 +14,7 @@ namespace FloatingLyrics.App.Settings.Pages;
 /// overlay. <see cref="_loading"/> suppresses the change handlers while the
 /// controls are being populated from the current configuration.
 /// </summary>
-public partial class AppearancePage : UserControl
+public partial class AppearancePage : SettingsPageBase
 {
     private static readonly (string Label, object Value)[] WeightOptions =
     [
@@ -58,18 +57,14 @@ public partial class AppearancePage : UserControl
         ("按词", LyricSplitMode.Word),
     ];
 
-    private readonly ConfigService _config;
-    private readonly Action _onSaved;
     private readonly List<(string Label, object Value)> _fonts = [];
     private readonly List<(string Label, object Value)> _weights = [.. WeightOptions];
     private bool _loading = true;
     private bool _applying;
 
-    public AppearancePage(ConfigService config, Action onSaved)
+    public AppearancePage(ConfigService config, Action<string, bool> notify)
+        : base(config, notify)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
-        _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
-
         InitializeComponent();
         LoadFonts();
         LoadOptions();
@@ -78,15 +73,24 @@ public partial class AppearancePage : UserControl
         _loading = false;
     }
 
+    protected override string SectionTitle => "外观";
+
+    protected override void ResetScope(AppConfig config) =>
+        SettingsResetScopes.ResetAppearance(config);
+
+    protected override void ReloadFromConfig() => LoadFromConfig();
+
+    private async void OnResetPageClick(object sender, RoutedEventArgs e) => await ResetPageAsync();
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed += OnConfigChanged;
+        Config.Changed += OnConfigChanged;
         LoadFromConfig();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        _config.Changed -= OnConfigChanged;
+        Config.Changed -= OnConfigChanged;
     }
 
     private void OnConfigChanged(AppConfig config)
@@ -101,7 +105,7 @@ public partial class AppearancePage : UserControl
 
     private void LoadFonts()
     {
-        var current = _config.Current.Appearance.FontFamily;
+        var current = Config.Current.Appearance.FontFamily;
         var names = Fonts.SystemFontFamilies
             .Select(family => family.Source)
             .Where(name => !string.IsNullOrWhiteSpace(name))
@@ -133,8 +137,8 @@ public partial class AppearancePage : UserControl
 
     private void LoadFromConfig()
     {
-        var appearance = _config.Current.Appearance;
-        var lyrics = _config.Current.Lyrics;
+        var appearance = Config.Current.Appearance;
+        var lyrics = Config.Current.Lyrics;
 
         _loading = true;
         try
@@ -184,7 +188,7 @@ public partial class AppearancePage : UserControl
         _applying = true;
         try
         {
-            _config.Update(config =>
+            Config.Update(config =>
             {
                 var appearance = config.Appearance;
                 if (!string.IsNullOrWhiteSpace(fontFamily))
@@ -240,8 +244,6 @@ public partial class AppearancePage : UserControl
 
         SingleColorPicker.IsEnabled = colorMode is ColorMode.SingleColor;
         OutlineColorPicker.IsEnabled = OutlineEnabledSwitch.IsOn;
-
-        _onSaved();
     }
 
     private void OnSliderChanged(object sender, double e)

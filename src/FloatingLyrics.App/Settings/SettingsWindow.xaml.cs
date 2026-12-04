@@ -10,7 +10,6 @@ using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Pages;
 using Brush = System.Windows.Media.Brush;
-using MessageBox = System.Windows.MessageBox;
 
 namespace FloatingLyrics.App.Settings;
 
@@ -263,14 +262,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
         LayoutContentHost.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
         SystemContentHost.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (index >= 0 && index < NavItems.Count)
-        {
-            PageTitleText.Text = NavItems[index].Title;
-            PageDescriptionText.Text = NavItems[index].Description;
-        }
-
-        RestorePageButton.IsEnabled = index >= 0 && index < NavItems.Count;
-
         // The hosts share one scroll viewer, so reset the offset per page.
         ContentScrollViewer.ScrollToTop();
     }
@@ -284,83 +275,32 @@ public sealed partial class SettingsWindow : Window, IDisposable
         switch (index)
         {
             case 0 when _playbackPage is null:
-                _playbackPage = new PlaybackPage(_config, _engine, ShowSavedStatus);
+                _playbackPage = new PlaybackPage(_config, _engine, Notify);
                 PlaybackContentHost.Children.Add(_playbackPage);
                 break;
             case 1 when _appearancePage is null:
-                _appearancePage = new AppearancePage(_config, ShowSavedStatus);
+                _appearancePage = new AppearancePage(_config, Notify);
                 AppearanceContentHost.Children.Add(_appearancePage);
                 break;
             case 2 when _animationPage is null:
-                _animationPage = new AnimationPage(_config, ShowSavedStatus);
+                _animationPage = new AnimationPage(_config, Notify);
                 AnimationContentHost.Children.Add(_animationPage);
                 break;
             case 3 when _layoutPage is null:
-                _layoutPage = new LayoutPage(_config, _monitors, ShowSavedStatus);
+                _layoutPage = new LayoutPage(_config, _monitors, Notify);
                 LayoutContentHost.Children.Add(_layoutPage);
                 break;
             case 4 when _systemPage is null:
-                _systemPage = new SystemPage(_config, _hotkeys, ShowSavedStatus);
+                _systemPage = new SystemPage(_config, _hotkeys, Notify);
                 SystemContentHost.Children.Add(_systemPage);
                 break;
         }
     }
 
-    private void OnRestorePageClick(object sender, RoutedEventArgs e)
+    private void Notify(string message, bool isError)
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        var index = NavList.SelectedIndex;
-        if (index < 0 || index >= NavItems.Count)
-        {
-            return;
-        }
-
-        var section = NavItems[index].Label;
-
-        var confirmed = MessageBox.Show(
-            this,
-            $"将只恢复「{section}」设置为默认值，确定继续吗？",
-            "恢复本页默认",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning,
-            MessageBoxResult.No) == MessageBoxResult.Yes;
-        if (!confirmed)
-        {
-            return;
-        }
-
-        switch (index)
-        {
-            case 0:
-                _config.Update(SettingsResetScopes.ResetPlayback);
-                break;
-            case 1:
-                _config.Update(SettingsResetScopes.ResetAppearance);
-                break;
-            case 2:
-                _config.Update(SettingsResetScopes.ResetAnimation);
-                break;
-            case 3:
-                _config.Update(SettingsResetScopes.ResetLayout);
-                break;
-            case 4:
-                // Defaults have autostart off; clear the Run entry before the
-                // page reloads so it does not briefly show the stale state.
-                if (AutoStart.IsEnabled())
-                {
-                    AutoStart.SetEnabled(false);
-                }
-
-                _config.Update(SettingsResetScopes.ResetSystem);
-                _systemPage?.ReloadFromConfig();
-                break;
-        }
-
-        StatusText.Text = $"已恢复「{section}」默认设置 · {DateTime.Now:HH:mm:ss}";
+        StatusText.Text = message;
+        StatusText.Foreground = (Brush)FindResource(isError ? "BrushError" : "BrushSuccess");
     }
 
     private void OnTitleBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -415,11 +355,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
         PreviewButton.Content = "实时预览";
         _overlay.StopPreview();
         StatusText.Text = "就绪";
-    }
-
-    private void ShowSavedStatus()
-    {
-        StatusText.Text = $"已保存 · {DateTime.Now:HH:mm:ss}";
     }
 
     private static class NativeMethods
