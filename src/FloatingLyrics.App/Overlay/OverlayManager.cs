@@ -957,6 +957,7 @@ public sealed partial class OverlayManager : IDisposable
                 UpdateClockState();
             }
 
+            UpdateMusicReactiveState();
             return;
         }
 
@@ -982,6 +983,8 @@ public sealed partial class OverlayManager : IDisposable
                 RebuildPreview(preview, eligible);
             }
         }
+
+        UpdateMusicReactiveState();
     }
 
     private IReadOnlyList<MonitorInfo> GetEligibleMonitors()
