@@ -208,7 +208,7 @@ git commit -m "fix(widget): re-assert topmost every frame"
 
 **Interfaces:**
 - Consumes: 现有 `TaskbarWidgetWindow.OnCoverClick`、`NeteaseLauncher.TryActivateRunning()`。
-- Produces: 根背景 `#01000000`；`private static void BringToForeground(IntPtr handle)`。
+- Produces: 根背景 `#04000000`；`private static void BringToForeground(IntPtr handle)`。
 
 - [ ] **Step 1: 让整个小组件都可命中**
 
@@ -221,10 +221,14 @@ git commit -m "fix(widget): re-assert topmost every frame"
 改为
 
 ```xml
-<Border x:Name="RootBorder" Background="#01000000">
+<Border x:Name="RootBorder" Background="#04000000">
 ```
 
-（alpha=1 肉眼不可见；分层窗口只在 alpha>0 的像素接收鼠标，因此整块 84×26 都可点击。）
+（alpha=4 肉眼不可见；分层窗口只在 alpha>0 的像素接收鼠标，因此整块 84×26 都可点击。
+无播放状态 `Opacity=0.4` 时 4 × 0.4 = 1.6 仍 ≥1，不会量化为 0。）
+
+验收补充：spec 同节记录了 `orpheus://` 协议回退、跨进程两轮窗口选择与 `OpenNeteaseAsync`
+in-flight 守卫三项 NetEase 扩展，实现以此为准。
 
 - [ ] **Step 2: 网易云激活复用 AttachThreadInput 前台方案**
 

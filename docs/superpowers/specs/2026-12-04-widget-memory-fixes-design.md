@@ -45,11 +45,20 @@
 
 ### 3. 整块可点击 + 网易云前台激活
 
-- `TaskbarWidgetWindow.xaml` 的 `RootBorder.Background` 由 `Transparent` 改为 `#01000000`：
-  alpha=1 肉眼不可见，但整个 84×26 区域都能接收鼠标，封面缺失/按钮间隙不再穿透。
+- `TaskbarWidgetWindow.xaml` 的 `RootBorder.Background` 由 `Transparent` 改为 `#04000000`：
+  alpha=4 在全不透明时仍肉眼不可见，整个 84×26 区域都能接收鼠标，封面缺失/按钮间隙不再穿透。
+  之所以不用更小的 alpha=1：无播放状态会把 `RootBorder.Opacity` 调到 0.4，4 × 0.4 = 1.6
+  取整后仍 ≥1，分层窗口在变暗时也保持整块可点击，而 alpha=1 会被量化为 0 导致点击穿透。
 - `NeteaseLauncher.TryActivateRunning` 复用设置窗口的前台方案：`AttachThreadInput` 到当前前台线程后
   `ShowWindow` + topmost/非 topmost 脉冲 + `BringWindowToTop` + `SetForegroundWindow`，最后解除 attach。
   不把网易云永久设为 topmost。
+- 验收阶段补充的 NetEase 扩展：
+  - 3.x 客户端收起到托盘时可能没有任何顶层窗口，此时通过 `orpheus://` 协议唤起 UI，再按上面的前台方案激活；
+    协议窗口可能需数秒出现，因此轮询约 6 秒。
+  - 窗口选择改为跨全部 cloudmusic 进程的两轮：优先 `OrpheusBrowserHost`（隐藏也可），否则只接受可见且
+    尺寸非零的兜底窗口，并排除 `MiniPlayer`/`DesktopLyrics`/`IME`/`MSCTFIME UI`，避免误选 GPU/渲染进程的
+    0×0 或消息窗口。
+  - `App.OpenNeteaseAsync` 增加 in-flight 守卫，避免连续点击叠加多次协议启动。
 
 ## 验证
 

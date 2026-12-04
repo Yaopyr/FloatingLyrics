@@ -141,6 +141,20 @@ public class GlyphBitmapCacheTests
         Assert.NotSame(b, cache.Get("A", green));
     }
 
+    [StaTheory]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public void Width_EqualsPixelWidthOverDpiScale(double dpiScale)
+    {
+        var cache = new GlyphBitmapCache();
+        var style = CreateStyle() with { DpiScale = dpiScale };
+
+        var bitmap = cache.Get("字", style);
+
+        Assert.Equal(bitmap.PixelWidth / dpiScale, bitmap.Width, 6);
+        Assert.Equal(bitmap.PixelHeight / dpiScale, bitmap.Height, 6);
+    }
+
     private static GlyphStyle CreateStyle() => new(
         "Segoe UI",
         96,

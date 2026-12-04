@@ -69,6 +69,10 @@
         </Style>
     </Window.Resources>
 
+    <!-- Alpha 4 stays non-zero after RootBorder.Opacity=0.4 (4 x 0.4 = 1.6),
+         so this layered window keeps whole-pill hit testing even when dimmed.
+         It is invisible at full opacity; do not change back to Transparent or
+         #01000000. -->
     <Border x:Name="RootBorder" Background="#04000000">
         <Grid>
             <Grid Margin="2,0,2,0">
