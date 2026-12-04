@@ -120,18 +120,23 @@ WPF-UI 4.3.0 **没有可用的 `ColorPicker`**（`Wpf.Ui.Controls.ColorPicker` �
                        TitleBar="{Binding ElementName=RootTitleBar}"
                        PaneDisplayMode="Left">
       <!-- MenuItems 见下一节；页面 Frame 由控件内部提供 -->
+      <ui:NavigationView.ContentOverlay>
+        <Grid>
+          <ui:SnackbarPresenter x:Name="SnackbarPresenter" />
+        </Grid>
+      </ui:NavigationView.ContentOverlay>
     </ui:NavigationView>
     <ui:TitleBar x:Name="RootTitleBar"
                  Title="浮动歌词设置"
-                 Icon="..."
                  ShowMaximize="False">
+      <ui:TitleBar.Icon>
+        <ui:ImageIcon Source="pack://application:,,,/app.ico" />
+      </ui:TitleBar.Icon>
       <ui:TitleBar.TrailingContent>
         <ui:Button x:Name="PreviewButton" Content="实时预览"
                    Appearance="Transparent" Click="OnPreviewClick" />
       </ui:TitleBar.TrailingContent>
     </ui:TitleBar>
-    <ui:SnackbarPresenter x:Name="SnackbarPresenter"
-                          VerticalAlignment="Bottom" />
   </Grid>
 </ui:FluentWindow>
 ```
@@ -147,15 +152,17 @@ WPF-UI 4.3.0 **没有可用的 `ColorPicker`**（`Wpf.Ui.Controls.ColorPicker` �
 
 - 使用 `ui:NavigationView` 的 `MenuItems`，5 个 `ui:NavigationViewItem`：
   `Content`、`Icon="{ui:SymbolIcon ...}"`、`TargetPageType="{x:Type pages:...}"`、
-  `NavigationCacheMode="Remember"`。`PaneDisplayMode="Left"`
+  `NavigationCacheMode="Required"`（类型是 `Wpf.Ui.Controls.NavigationCacheMode`，
+  值为 `Disabled`/`Enabled`/`Required`）。`PaneDisplayMode="Left"`
   （`LeftFluent` 在 4.3.0 不支持 MenuItems）。
 
 ```xml
 <ui:NavigationViewItem Content="播放" Icon="{ui:SymbolIcon Play24}"
                        TargetPageType="{x:Type pages:PlaybackPage}"
-                       NavigationCacheMode="Remember" />
+                       NavigationCacheMode="Required" />
 ```
-- 实现 `INavigationViewPageProvider`（`Wpf.Ui.Abstractions.Controls`）的
+- 实现 `INavigationViewPageProvider`（命名空间 `Wpf.Ui.Abstractions`，
+  方法 `object? GetPage(Type pageType)`）的
   `SettingsPageProvider`，用类型字典缓存页面实例：
 
 ```csharp
@@ -173,11 +180,14 @@ internal sealed class SettingsPageProvider : INavigationViewPageProvider
 ```
 
   在 `SettingsWindow` 构造时调用 `RootNavigation.SetPageProviderService(provider)`。
-  页面复用由每个 `ui:NavigationViewItem` 的 `NavigationCacheMode="Remember"` 驱动
+  页面复用由每个 `ui:NavigationViewItem` 的 `NavigationCacheMode="Required"` 驱动
   （WPF-UI 4.3.0 不读取 Page 上的 `NavigationCacheMode`）；Provider 自身的字典缓存
   作为第二道保证，切换页面不会重建控件、未保存的热键编辑不会丢失。
 - `NavigationView` 内部固定使用 `Frame`，不能当作纯菜单再外接自己的内容宿主；
   页面必须通过 `TargetPageType`/provider 进入它内部的 Frame。
+- 初始页在窗口 `Loaded` 后调用 `RootNavigation.Navigate(typeof(PlaybackPage))`；
+  该调用会设置 `SelectedItem` 并触发 `SelectionChanged`。`SelectedItem` 对外只读，
+  不能直接赋值。
 - 页面继续用构造函数注入现有服务，不引入 DI 容器。
 - 页面继续在 `Loaded` 订阅、`Unloaded` 取消订阅；`PlaybackPage` 的定时器在 `Unloaded`
   停止，行为与现在一致。
@@ -269,7 +279,8 @@ internal sealed class SettingsPageProvider : INavigationViewPageProvider
 
 ### 9. 反馈与对话框
 
-- `SettingsWindow` 用 `SnackbarPresenter` + `SnackbarService` 显示短暂的成功/错误提示
+- `SettingsWindow` 用 `SnackbarPresenter`（放在 `NavigationView.ContentOverlay`）+
+  `SnackbarService.Show(title, message, appearance, icon, timeout)` 显示短暂的成功/错误提示
   （约 2 秒）；连续拖动滑块不弹提示，保持安静。
 - 每页重置、全局重置和恢复默认确认用 `ui:MessageBox`（异步、设置 Owner）。
 - 热键保存失败、热键注册回滚、开机自启失败等需要阅读的错误仍用页面内
