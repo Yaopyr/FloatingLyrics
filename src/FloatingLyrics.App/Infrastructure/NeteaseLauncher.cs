@@ -129,14 +129,24 @@ public static class NeteaseLauncher
                 return SecurityMandatoryMediumRid;
             }
 
-            var sid = new IntPtr(BitConverter.ToInt64(buffer, 0));
-            var count = Marshal.ReadByte(sid, 1);
-            if (count < 1)
+            var sidPointer = BitConverter.ToInt64(buffer, 0);
+            if (sidPointer == 0)
             {
                 return SecurityMandatoryMediumRid;
             }
 
-            return Marshal.ReadInt32(new IntPtr(sid.ToInt64() + 8 + ((count - 1) * 4)));
+            var sid = new IntPtr(sidPointer);
+            var count = Marshal.ReadByte(sid, 1);
+            if (count < 1 || count > 15)
+            {
+                return SecurityMandatoryMediumRid;
+            }
+
+            var sidBytes = new byte[8 + (count * 4)];
+            Marshal.Copy(sid, sidBytes, 0, sidBytes.Length);
+            return TryParseIntegritySid(sidBytes, out var integrityRid)
+                ? integrityRid
+                : SecurityMandatoryMediumRid;
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
@@ -146,6 +156,28 @@ public static class NeteaseLauncher
         {
             NativeMethods.CloseHandle(token);
         }
+    }
+
+    /// <summary>
+    /// Extracts the last sub-authority (the integrity RID) from a SID copied out
+    /// of a <c>TOKEN_MANDATORY_LABEL</c>.
+    /// </summary>
+    internal static bool TryParseIntegritySid(byte[] sid, out int integrityRid)
+    {
+        integrityRid = SecurityMandatoryMediumRid;
+        if (sid is null || sid.Length < 8)
+        {
+            return false;
+        }
+
+        var count = sid[1];
+        if (count < 1 || count > 15 || sid.Length < 8 + (count * 4))
+        {
+            return false;
+        }
+
+        integrityRid = BitConverter.ToInt32(sid, 8 + ((count - 1) * 4));
+        return true;
     }
 
     private static bool TryActivateRunning(out bool mainWindowFound)

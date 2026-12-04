@@ -27,7 +27,7 @@ internal sealed class LogFileWriter
 
     public bool TryAppend(string fileName, string line)
     {
-        if (TryAppendTo(_activeDirectory, fileName, line))
+        if (TryAppendTo(_activeDirectory, fileName, line, out var permanentFailure))
         {
             return true;
         }
@@ -37,28 +37,57 @@ internal sealed class LogFileWriter
             return false;
         }
 
-        if (!TryAppendTo(_fallbackDirectory, fileName, line))
+        if (!TryAppendTo(_fallbackDirectory, fileName, line, out _))
         {
             return false;
         }
 
-        // The primary is not writable in this environment (for example a
-        // low-integrity process); keep using the fallback for the session.
-        _activeDirectory = _fallbackDirectory;
+        // Only a directory or permission problem (for example a low-integrity
+        // process writing under Roaming AppData) moves the writer for the
+        // session. A transient sharing violation retries the primary next time.
+        if (permanentFailure)
+        {
+            _activeDirectory = _fallbackDirectory;
+        }
+
         return true;
     }
 
-    private bool TryAppendTo(string directory, string fileName, string line)
+    private bool TryAppendTo(string directory, string fileName, string line, out bool permanentFailure)
     {
+        permanentFailure = false;
         try
         {
             Directory.CreateDirectory(directory);
-            PruneOldLogs(directory);
-            File.AppendAllText(Path.Combine(directory, fileName), line, Encoding.UTF8);
-            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            permanentFailure = true;
+            return false;
+        }
+
+        try
+        {
+            PruneOldLogs(directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Retention cleanup is best effort; the line still gets written.
+        }
+
+        try
+        {
+            File.AppendAllText(Path.Combine(directory, fileName), line, Encoding.UTF8);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            permanentFailure = true;
+            return false;
+        }
+        catch (IOException)
+        {
+            // The file is open elsewhere; try the fallback for this line only.
             return false;
         }
     }

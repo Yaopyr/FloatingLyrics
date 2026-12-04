@@ -56,6 +56,36 @@ public class LogFileWriterTests
         }
     }
 
+    [Fact]
+    public void TryAppend_WhenPrimaryIsTemporarilyLocked_DoesNotSwitchToFallback()
+    {
+        var root = CreateRoot();
+        try
+        {
+            var primary = Path.Combine(root, "primary");
+            Directory.CreateDirectory(primary);
+            var fallback = Path.Combine(root, "fallback");
+            var logFile = Path.Combine(primary, "app-test.log");
+            var writer = new LogFileWriter(primary, fallback);
+
+            using (new FileStream(logFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.True(writer.TryAppend("app-test.log", "locked\n"));
+            }
+
+            // A transient sharing violation must not move the writer for good.
+            Assert.Equal(primary, writer.ActiveDirectory);
+            Assert.True(File.Exists(Path.Combine(fallback, "app-test.log")));
+
+            Assert.True(writer.TryAppend("app-test.log", "unlocked\n"));
+            Assert.Contains("unlocked", File.ReadAllText(logFile));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string CreateRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), "fl-log-" + Guid.NewGuid().ToString("N"));

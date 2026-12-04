@@ -1,4 +1,5 @@
 using System.IO;
+using FloatingLyrics.App.Infrastructure;
 
 namespace FloatingLyrics.App;
 
@@ -31,8 +32,26 @@ public static class AppPaths
 
     public static void EnsureCreated()
     {
-        Directory.CreateDirectory(Root);
-        Directory.CreateDirectory(LyricsDirectory);
-        Directory.CreateDirectory(LogsDirectory);
+        TryCreateDirectory(Root);
+        TryCreateDirectory(LyricsDirectory);
+        TryCreateDirectory(LogsDirectory);
+    }
+
+    /// <summary>
+    /// Creates one directory, tolerating restricted environments where the
+    /// Roaming profile is not writable (logs then fall back to LocalLow).
+    /// </summary>
+    internal static bool TryCreateDirectory(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Warn($"Directory could not be created: {path} ({ex.Message})");
+            return false;
+        }
     }
 }

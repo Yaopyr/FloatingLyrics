@@ -22,15 +22,39 @@ public class NeteaseLauncherTests
         Assert.True(NeteaseLauncher.IsIntegritySufficient(integrityRid));
     }
 
-    [Fact]
-    public void CurrentIntegrityRid_ReportsThisProcess()
+    [Theory]
+    [InlineData(1, new byte[] { 0x00, 0x10, 0x00, 0x00 })]
+    [InlineData(2, new byte[] { 0x10, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00 })]
+    public void TryParseIntegritySid_ReadsTheLastSubAuthority(byte subAuthorityCount, byte[] subAuthorities)
     {
-        var integrityRid = NeteaseLauncher.CurrentIntegrityRid();
+        var sid = BuildSid(subAuthorityCount, subAuthorities);
 
-        // Test runners here execute at low integrity because the local security
-        // suite sandboxes binaries under the user profile; medium is the normal case.
-        Assert.True(
-            integrityRid == 0x1000 || integrityRid >= 0x2000,
-            $"unexpected integrity 0x{integrityRid:X}");
+        Assert.True(NeteaseLauncher.TryParseIntegritySid(sid, out var integrityRid));
+        Assert.Equal(0x1000, integrityRid);
+    }
+
+    [Fact]
+    public void TryParseIntegritySid_RejectsTruncatedBuffer()
+    {
+        var sid = BuildSid(2, new byte[] { 0x10, 0x00, 0x00, 0x00 });
+
+        Assert.False(NeteaseLauncher.TryParseIntegritySid(sid, out _));
+    }
+
+    [Fact]
+    public void TryParseIntegritySid_RejectsZeroSubAuthorities()
+    {
+        var sid = BuildSid(0, Array.Empty<byte>());
+
+        Assert.False(NeteaseLauncher.TryParseIntegritySid(sid, out _));
+    }
+
+    private static byte[] BuildSid(byte subAuthorityCount, byte[] subAuthorities)
+    {
+        var sid = new byte[8 + subAuthorities.Length];
+        sid[0] = 1;
+        sid[1] = subAuthorityCount;
+        subAuthorities.CopyTo(sid, 8);
+        return sid;
     }
 }
