@@ -544,7 +544,9 @@ public partial class App : System.Windows.Application
             }
 
             _neteaseWarningShown = true;
-            _tray?.ShowWarning("无法打开网易云音乐客户端，请手动启动");
+            _tray?.ShowWarning(NeteaseLauncher.CanControlWindows()
+                ? "无法打开网易云音乐客户端，请手动启动"
+                : "当前程序以受限权限运行，无法唤起网易云。请将 FloatingLyrics.exe 加入安全软件信任区后重启应用");
         }
         finally
         {

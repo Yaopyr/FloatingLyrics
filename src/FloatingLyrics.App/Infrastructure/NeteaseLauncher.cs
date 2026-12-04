@@ -39,9 +39,14 @@ public static class NeteaseLauncher
     {
         try
         {
+            if (!CanControlWindows())
+            {
+                AppLog.Warn("Restricted integrity: direct window control is unavailable; the orpheus protocol may not surface the client.");
+            }
+
             try
             {
-                if (TryActivateRunning())
+                if (TryActivateRunning(out var mainWindowFound))
                 {
                     AppLog.Info("NetEase client window restored.");
                     return true;
@@ -59,6 +64,15 @@ public static class NeteaseLauncher
                 {
                     AppLog.Info("NetEase client window restored through the orpheus protocol.");
                     return true;
+                }
+
+                if (!CanControlWindows() && mainWindowFound)
+                {
+                    // A restricted process cannot surface the existing client
+                    // window; the launch fallbacks below cannot either and would
+                    // only delay the failure hint.
+                    AppLog.Warn("NetEase client is running but cannot be surfaced from a restricted process.");
+                    return false;
                 }
             }
             catch (Exception ex)
@@ -134,14 +148,15 @@ public static class NeteaseLauncher
         }
     }
 
-    private static bool TryActivateRunning()
+    private static bool TryActivateRunning(out bool mainWindowFound)
     {
         // The main window class is unique to the client. A global class search
         // does not depend on process enumeration, which some environments
         // restrict (observed: GetProcessesByName returned 0 while the
         // OrpheusBrowserHost window existed and was minimized to the taskbar).
         var main = NativeMethods.FindWindow(MainWindowClass, null);
-        if (main != IntPtr.Zero && TryActivateWindow(main))
+        mainWindowFound = main != IntPtr.Zero;
+        if (mainWindowFound && TryActivateWindow(main))
         {
             return true;
         }
@@ -314,9 +329,9 @@ public static class NeteaseLauncher
         }
 
         // The running client reveals its main window asynchronously after the
-        // protocol call and can take several seconds, so poll for up to 8 s
-        // before declaring failure.
-        return WaitForMainWindowVisible(TimeSpan.FromSeconds(8));
+        // protocol call, measured at roughly 1.5 s here; 5 s leaves margin
+        // without keeping the user waiting when the call is silently dropped.
+        return WaitForMainWindowVisible(TimeSpan.FromSeconds(5));
     }
 
     private static IntPtr FindWindowByClass(int processId, string className)
@@ -403,9 +418,10 @@ public static class NeteaseLauncher
             return false;
         }
 
-        // Starting the executable returns immediately; the client needs a few
-        // seconds to create its window. Report success only once it is visible.
-        return WaitForMainWindowVisible(TimeSpan.FromSeconds(6));
+        // Starting the executable returns immediately; the client needs up to
+        // several seconds to create its window. Report success only once it is
+        // visible.
+        return WaitForMainWindowVisible(TimeSpan.FromSeconds(8));
     }
 
     private static bool TryStartFromAppId(string sourceId)
@@ -421,7 +437,7 @@ public static class NeteaseLauncher
             return false;
         }
 
-        return WaitForMainWindowVisible(TimeSpan.FromSeconds(6));
+        return WaitForMainWindowVisible(TimeSpan.FromSeconds(8));
     }
 
     private static string? ReadRegistryPath()
