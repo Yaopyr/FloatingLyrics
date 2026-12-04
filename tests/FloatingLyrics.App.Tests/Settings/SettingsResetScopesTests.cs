@@ -101,6 +101,8 @@ public class SettingsResetScopesTests
                 Perspective3D = false,
                 ExitEffect = ExitEffect.Fade,
                 ExitEffects = [ExitEffect.Fade],
+                MusicReactiveEnabled = true,
+                MusicReactiveIntensity = 0.25,
             },
             Appearance = { FontSize = 40 },
             Lyrics = { SyncOffsetSeconds = 2.5 },
@@ -114,6 +116,8 @@ public class SettingsResetScopesTests
         Assert.True(config.Animation.Perspective3D);
         Assert.Equal(expected.ExitEffect, config.Animation.ExitEffect);
         Assert.Equal(expected.ExitEffects, config.Animation.ExitEffects);
+        Assert.False(config.Animation.MusicReactiveEnabled);
+        Assert.Equal(0.1, config.Animation.MusicReactiveIntensity);
         Assert.Equal(40, config.Appearance.FontSize);
         Assert.Equal(2.5, config.Lyrics.SyncOffsetSeconds);
         Assert.False(config.System.ShowTaskbarWidget);

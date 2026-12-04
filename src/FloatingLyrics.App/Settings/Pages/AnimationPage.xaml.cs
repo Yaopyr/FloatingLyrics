@@ -80,6 +80,8 @@ public partial class AnimationPage : UserControl
             JitterPixelsRow.Value = animation.JitterPixels;
             JitterDegreesRow.Value = animation.JitterDegrees;
             FadeOutRow.Value = animation.FadeOutMs;
+            MusicReactiveSwitch.IsOn = animation.MusicReactiveEnabled;
+            MusicReactiveIntensityRow.Value = animation.MusicReactiveIntensity * 100.0;
             Perspective3DSwitch.IsOn = animation.Perspective3D;
             PerspectiveYawRow.Value = animation.PerspectiveYawMax;
             PerspectivePitchRow.Value = animation.PerspectivePitchMax;
@@ -137,6 +139,8 @@ public partial class AnimationPage : UserControl
                 animation.JitterPixels = JitterPixelsRow.Value;
                 animation.JitterDegrees = JitterDegreesRow.Value;
                 animation.FadeOutMs = (int)Math.Round(FadeOutRow.Value);
+                animation.MusicReactiveEnabled = MusicReactiveSwitch.IsOn;
+                animation.MusicReactiveIntensity = MusicReactiveIntensityRow.Value / 100.0;
                 animation.Perspective3D = Perspective3DSwitch.IsOn;
                 animation.PerspectiveYawMax = PerspectiveYawRow.Value;
                 animation.PerspectivePitchMax = PerspectivePitchRow.Value;
