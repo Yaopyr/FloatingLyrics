@@ -1,57 +1,34 @@
-using System.Reflection;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Interop;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Pages;
-using Brush = System.Windows.Media.Brush;
+using Wpf.Ui;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
 
 namespace FloatingLyrics.App.Settings;
-
-/// <summary>
-/// One settings section: the rail glyph/label plus the page header copy. The
-/// navigation rail and the fixed page header both read this single list.
-/// </summary>
-public sealed record NavItem(string Glyph, string Label, string Title, string Description);
 
 /// <summary>
 /// Settings window hosted by the WPF dispatcher. The window is destroyed when
 /// the user closes it: preview stops, the idle glyph cache is cleared and the
 /// pages unsubscribe before the app drops its reference, so the next request
-/// builds a fresh instance. The shell is a custom borderless acrylic
-/// window with fluent-style navigation; each page lives in a named content
-/// host and is created the first time it is navigated to. Pages write through
+/// builds a fresh instance. The shell is a FluentWindow whose NavigationView
+/// hosts one page per section; <see cref="SettingsPageProvider"/> creates each
+/// page on first navigation and keeps it alive. Pages write through
 /// <see cref="ConfigService"/>; the app host debounces
 /// <see cref="OverlayManager.RefreshStyle"/> so slider drags do not thrash the
 /// overlay.
 /// </summary>
-public sealed partial class SettingsWindow : Window, IDisposable
+public sealed partial class SettingsWindow : FluentWindow, IDisposable
 {
-    /// <summary>Navigation entries in display order; index maps to a content host.</summary>
-    public IReadOnlyList<NavItem> NavItems { get; } = new NavItem[]
-    {
-        new("\uE768", "播放", "播放", "查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"),
-        new("\uE790", "外观", "外观", "调整字体、配色、描边与光晕，让歌词更贴合桌面。"),
-        new("\uE945", "动效", "动效", "配置歌词的入场、退场与漂浮节奏。"),
-        new("\uE8A9", "布局", "布局", "设定同屏句数、边距、显示器与任务栏小组件。"),
-        new("\uE713", "系统", "系统", "管理窗口行为、全局热键与更新维护。"),
-    };
-
-    private readonly ConfigService _config;
     private readonly OverlayManager _overlay;
-    private readonly MonitorService _monitors;
-    private readonly LyricEngine _engine;
-    private readonly HotkeyManager _hotkeys;
-    private PlaybackPage? _playbackPage;
-    private AppearancePage? _appearancePage;
-    private AnimationPage? _animationPage;
-    private LayoutPage? _layoutPage;
-    private SystemPage? _systemPage;
+    private readonly SettingsPageProvider _pageProvider;
+    private readonly SnackbarService _snackbar;
     private bool _disposed;
     private bool _closed;
     private bool _cleanedUp;
@@ -63,24 +40,18 @@ public sealed partial class SettingsWindow : Window, IDisposable
         LyricEngine engine,
         HotkeyManager hotkeys)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
-        _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
-        _engine = engine ?? throw new ArgumentNullException(nameof(engine));
-        _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
 
         InitializeComponent();
 
-        ConfigPathText.Text = $"配置文件：{AppPaths.ConfigFile}";
-        SidebarConfigPathText.Text = AppPaths.ConfigFile;
-        SidebarConfigPathText.ToolTip = AppPaths.ConfigFile;
-        SidebarVersionText.Text = $"版本 {GetVersion()}";
+        _pageProvider = new SettingsPageProvider(config, monitors, engine, hotkeys, Notify);
+        RootNavigation.SetPageProviderService(_pageProvider);
 
-        NavList.ItemsSource = NavItems;
-        NavList.SelectedIndex = 0;
-        ShowContent(0);
+        _snackbar = new SnackbarService();
+        _snackbar.SetSnackbarPresenter(SnackbarPresenter);
 
-        SourceInitialized += OnSourceInitialized;
+        SystemThemeWatcher.Watch(this);
+        Loaded += (_, _) => RootNavigation.Navigate(typeof(PlaybackPage));
     }
 
     /// <summary>Shows the window and brings it to the foreground without making it topmost.</summary>
@@ -196,24 +167,17 @@ public sealed partial class SettingsWindow : Window, IDisposable
         }
 
         _cleanedUp = true;
-        StopPreview();
+        _pageProvider.Dispose();
         _overlay.ClearIdleGlyphCache();
+        StopPreview();
+    }
 
-        // Detach the hosted pages before the window goes away. Their Unloaded
-        // handlers unsubscribe from the long-lived config/monitor services, so
-        // WPF can collect the whole page tree instead of keeping it alive.
-        PlaybackContentHost.Children.Clear();
-        AppearanceContentHost.Children.Clear();
-        AnimationContentHost.Children.Clear();
-        LayoutContentHost.Children.Clear();
-        SystemContentHost.Children.Clear();
-
-        _playbackPage?.Dispose();
-        _playbackPage = null;
-        _appearancePage = null;
-        _animationPage = null;
-        _layoutPage = null;
-        _systemPage = null;
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            SystemThemeWatcher.UnWatch(this);
+        }
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)
@@ -223,107 +187,15 @@ public sealed partial class SettingsWindow : Window, IDisposable
         Cleanup();
     }
 
-    private static string GetVersion()
-    {
-        var assembly = typeof(SettingsWindow).Assembly;
-        var informational = assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-            ?.InformationalVersion;
-        if (!string.IsNullOrWhiteSpace(informational))
-        {
-            return informational.Split('+')[0];
-        }
-
-        return assembly.GetName().Version?.ToString(3) ?? "1.0.0";
-    }
-
-    private void OnSourceInitialized(object? sender, EventArgs e)
-    {
-        var acrylic = AcrylicBackdrop.Apply(this);
-        RootSurface.Background = (Brush)FindResource(
-            acrylic ? "BrushSurfaceAcrylic" : "BrushSurfaceFallback");
-    }
-
-    private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (NavList.SelectedIndex >= 0)
-        {
-            ShowContent(NavList.SelectedIndex);
-        }
-    }
-
-    private void ShowContent(int index)
-    {
-        EnsurePage(index);
-
-        PlaybackContentHost.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        AppearanceContentHost.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        AnimationContentHost.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
-        LayoutContentHost.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
-        SystemContentHost.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
-
-        // The hosts share one scroll viewer, so reset the offset per page.
-        ContentScrollViewer.ScrollToTop();
-    }
-
-    /// <summary>
-    /// Creates the page the first time it is navigated to and keeps it alive so
-    /// switching pages does not rebuild controls or re-read fonts.
-    /// </summary>
-    private void EnsurePage(int index)
-    {
-        switch (index)
-        {
-            case 0 when _playbackPage is null:
-                _playbackPage = new PlaybackPage(_config, _engine, Notify);
-                PlaybackContentHost.Children.Add(_playbackPage);
-                break;
-            case 1 when _appearancePage is null:
-                _appearancePage = new AppearancePage(_config, Notify);
-                AppearanceContentHost.Children.Add(_appearancePage);
-                break;
-            case 2 when _animationPage is null:
-                _animationPage = new AnimationPage(_config, Notify);
-                AnimationContentHost.Children.Add(_animationPage);
-                break;
-            case 3 when _layoutPage is null:
-                _layoutPage = new LayoutPage(_config, _monitors, Notify);
-                LayoutContentHost.Children.Add(_layoutPage);
-                break;
-            case 4 when _systemPage is null:
-                _systemPage = new SystemPage(_config, _hotkeys, Notify);
-                SystemContentHost.Children.Add(_systemPage);
-                break;
-        }
-    }
-
     private void Notify(string message, bool isError)
     {
-        StatusText.Text = message;
-        StatusText.Foreground = (Brush)FindResource(isError ? "BrushError" : "BrushSuccess");
+        _snackbar.Show(
+            isError ? "错误" : "提示",
+            message,
+            isError ? ControlAppearance.Danger : ControlAppearance.Success,
+            new SymbolIcon(isError ? SymbolRegular.ErrorCircle24 : SymbolRegular.CheckmarkCircle24),
+            TimeSpan.FromSeconds(2));
     }
-
-    private void OnTitleBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ButtonState != MouseButtonState.Pressed)
-        {
-            return;
-        }
-
-        try
-        {
-            DragMove();
-        }
-        catch (InvalidOperationException)
-        {
-            // The mouse button was released before the drag could start.
-        }
-    }
-
-    private void OnMinimizeClick(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
-
-    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
     private void OnPreviewClick(object sender, RoutedEventArgs e)
     {
@@ -340,7 +212,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
         _overlay.ShowPreview("让歌词漂浮在屏幕之上", "实时预览");
         PreviewButton.Content = "停止预览";
-        StatusText.Text = "正在显示预览歌词";
     }
 
     private void StopPreview()
@@ -354,7 +225,6 @@ public sealed partial class SettingsWindow : Window, IDisposable
 
         PreviewButton.Content = "实时预览";
         _overlay.StopPreview();
-        StatusText.Text = "就绪";
     }
 
     private static class NativeMethods

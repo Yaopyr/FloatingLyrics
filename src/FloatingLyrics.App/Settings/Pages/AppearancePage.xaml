@@ -4,218 +4,222 @@
              xmlns:settings="clr-namespace:FloatingLyrics.App.Settings"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Background="Transparent">
-    <StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="32,24">
+        <StackPanel MaxWidth="900">
 
-        <Grid Margin="0,0,0,16">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Text="外观" FontSize="20" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Text="调整字体、配色、描边与光晕，让歌词更贴合桌面。"
-                           Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-            <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
-                       VerticalAlignment="Center" Click="OnResetPageClick" />
-        </Grid>
-
-        <TextBlock Text="字体与字号" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-        <ui:CardControl Header="字体" Margin="0,0,0,8">
-            <ComboBox x:Name="FontBox" DisplayMemberPath="Label" SelectedValuePath="Value"
-                      MinWidth="260" VerticalAlignment="Center"
-                      AutomationProperties.Name="字体"
-                      SelectionChanged="OnSelectionChanged" />
-        </ui:CardControl>
-
-        <ui:CardControl Header="字号" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider x:Name="FontSizeSlider" Width="220" Minimum="20" Maximum="160"
-                        TickFrequency="1" IsSnapToTickEnabled="True"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="字号" />
-                <ui:NumberBox x:Name="FontSizeBox" Width="90" Minimum="20" Maximum="160"
-                              MaxDecimalPlaces="0" Margin="12,0,0,0"
-                              VerticalAlignment="Center"
-                              AutomationProperties.Name="字号（数值输入）" />
-                <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <ui:CardControl Header="字重" Margin="0,0,0,8">
-            <ComboBox x:Name="WeightBox" DisplayMemberPath="Label" SelectedValuePath="Value"
-                      MinWidth="260" VerticalAlignment="Center"
-                      AutomationProperties.Name="字重"
-                      SelectionChanged="OnSelectionChanged" />
-        </ui:CardControl>
-
-        <ui:CardControl Header="整体透明度">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider x:Name="OpacitySlider" Width="220" Minimum="20" Maximum="100"
-                        TickFrequency="1" IsSnapToTickEnabled="True"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="整体透明度" />
-                <ui:NumberBox x:Name="OpacityBox" Width="90" Minimum="20" Maximum="100"
-                              MaxDecimalPlaces="0" Margin="12,0,0,0"
-                              VerticalAlignment="Center"
-                              AutomationProperties.Name="整体透明度（数值输入）" />
-                <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <TextBlock Text="颜色" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-        <ui:CardControl Header="颜色模式" Margin="0,0,0,8">
-            <ComboBox x:Name="ColorModeBox" DisplayMemberPath="Label" SelectedValuePath="Value"
-                      MinWidth="260" VerticalAlignment="Center"
-                      AutomationProperties.Name="颜色模式"
-                      SelectionChanged="OnSelectionChanged" />
-        </ui:CardControl>
-
-        <ui:CardControl Header="调色板" Margin="0,0,0,8">
-            <ComboBox x:Name="PaletteBox" DisplayMemberPath="Label" SelectedValuePath="Value"
-                      MinWidth="260" VerticalAlignment="Center"
-                      AutomationProperties.Name="调色板"
-                      SelectionChanged="OnSelectionChanged" />
-        </ui:CardControl>
-
-        <ui:CardControl Header="单色">
-            <StackPanel x:Name="SingleColorPanel" VerticalAlignment="Center">
-                <ui:TextBox x:Name="SingleColorHex" MaxLength="7" PlaceholderText="#RRGGBB"
-                            AutomationProperties.Name="单色 HEX" />
-                <WrapPanel x:Name="SingleColorSwatches" Margin="0,8,0,0" />
-                <TextBlock x:Name="SingleColorError" Text="请输入 #RRGGBB 格式的颜色值。"
-                           Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                           Visibility="Collapsed" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <TextBlock Text="描边与光晕" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-        <ui:CardControl Header="启用描边" Margin="0,0,0,8">
-            <ui:ToggleSwitch x:Name="OutlineEnabledSwitch" VerticalAlignment="Center"
-                             AutomationProperties.Name="启用描边" />
-        </ui:CardControl>
-
-        <ui:CardControl Header="描边颜色" Margin="0,0,0,8">
-            <StackPanel x:Name="OutlineColorPanel" VerticalAlignment="Center">
-                <ui:TextBox x:Name="OutlineColorHex" MaxLength="7" PlaceholderText="#RRGGBB"
-                            AutomationProperties.Name="描边颜色 HEX" />
-                <WrapPanel x:Name="OutlineColorSwatches" Margin="0,8,0,0" />
-                <TextBlock x:Name="OutlineColorError" Text="请输入 #RRGGBB 格式的颜色值。"
-                           Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                           Visibility="Collapsed" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <ui:CardControl Header="描边粗细" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider x:Name="OutlineThicknessSlider" Width="220" Minimum="0" Maximum="5"
-                        SmallChange="0.1" VerticalAlignment="Center"
-                        AutomationProperties.Name="描边粗细" />
-                <ui:NumberBox x:Name="OutlineThicknessBox" Width="90" Minimum="0" Maximum="5"
-                              MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0"
-                              VerticalAlignment="Center"
-                              AutomationProperties.Name="描边粗细（数值输入）" />
-                <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <ui:CardControl Header="光晕强度" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider x:Name="GlowSlider" Width="220" Minimum="0" Maximum="100"
-                        TickFrequency="1" IsSnapToTickEnabled="True"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="光晕强度" />
-                <ui:NumberBox x:Name="GlowBox" Width="90" Minimum="0" Maximum="100"
-                              MaxDecimalPlaces="0" Margin="12,0,0,0"
-                              VerticalAlignment="Center"
-                              AutomationProperties.Name="光晕强度（数值输入）" />
-                <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <StackPanel>
-                    <TextBlock Text="大小随机方式"
+                    <TextBlock Text="外观" FontSize="20" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="整句：每句一个随机字号；逐字：每个字独立随机，按字重新排版。"
-                               Margin="0,3,0,0"
-                               FontSize="12"
-                               TextWrapping="Wrap"
+                    <TextBlock Text="调整字体、配色、描边与光晕，让歌词更贴合桌面。"
+                               Margin="0,4,0,0" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ComboBox x:Name="FontSizeVariationModeBox" DisplayMemberPath="Label"
-                      SelectedValuePath="Value" MinWidth="260" VerticalAlignment="Center"
-                      AutomationProperties.Name="大小随机方式"
-                      SelectionChanged="OnSelectionChanged" />
-        </ui:CardControl>
+                <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
+                           VerticalAlignment="Center" Click="OnResetPageClick" />
+            </Grid>
 
-        <ui:CardControl Header="字号随机幅度">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider x:Name="VariationSlider" Width="220" Minimum="0" Maximum="30"
-                        TickFrequency="1" IsSnapToTickEnabled="True"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="字号随机幅度" />
-                <ui:NumberBox x:Name="VariationBox" Width="90" Minimum="0" Maximum="30"
-                              MaxDecimalPlaces="0" Margin="12,0,0,0"
-                              VerticalAlignment="Center"
-                              AutomationProperties.Name="字号随机幅度（数值输入）" />
-                <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </ui:CardControl>
+            <TextBlock Text="字体与字号" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-        <TextBlock Text="文字内容" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ui:CardControl Header="字体" Margin="0,0,0,8">
+                <ComboBox x:Name="FontBox" DisplayMemberPath="Label" SelectedValuePath="Value"
+                          MinWidth="260" VerticalAlignment="Center"
+                          AutomationProperties.Name="字体"
+                          SelectionChanged="OnSelectionChanged" />
+            </ui:CardControl>
 
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
-                <StackPanel>
-                    <TextBlock Text="拆分方式"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="自动：中文按字、英文按词；也可以强制按字或按词。"
-                               Margin="0,3,0,0"
-                               FontSize="12"
-                               TextWrapping="Wrap"
+            <ui:CardControl Header="字号" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider x:Name="FontSizeSlider" Width="220" Minimum="20" Maximum="160"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="字号" />
+                    <ui:NumberBox x:Name="FontSizeBox" Width="90" Minimum="20" Maximum="160"
+                                  MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="字号（数值输入）" />
+                    <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ComboBox x:Name="SplitModeBox" DisplayMemberPath="Label" SelectedValuePath="Value"
-                      MinWidth="260" VerticalAlignment="Center"
-                      AutomationProperties.Name="拆分方式"
-                      SelectionChanged="OnSelectionChanged" />
-        </ui:CardControl>
+            </ui:CardControl>
 
-        <ui:CardControl>
-            <ui:CardControl.Header>
-                <StackPanel>
-                    <TextBlock Text="翻译副行"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="在歌词下方附带翻译，未匹配到翻译时自动隐藏。"
-                               Margin="0,3,0,0"
-                               FontSize="12"
-                               TextWrapping="Wrap"
+            <ui:CardControl Header="字重" Margin="0,0,0,8">
+                <ComboBox x:Name="WeightBox" DisplayMemberPath="Label" SelectedValuePath="Value"
+                          MinWidth="260" VerticalAlignment="Center"
+                          AutomationProperties.Name="字重"
+                          SelectionChanged="OnSelectionChanged" />
+            </ui:CardControl>
+
+            <ui:CardControl Header="整体透明度">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider x:Name="OpacitySlider" Width="220" Minimum="20" Maximum="100"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="整体透明度" />
+                    <ui:NumberBox x:Name="OpacityBox" Width="90" Minimum="20" Maximum="100"
+                                  MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="整体透明度（数值输入）" />
+                    <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="TranslationSwitch" VerticalAlignment="Center"
-                             AutomationProperties.Name="翻译副行" />
-        </ui:CardControl>
+            </ui:CardControl>
 
-    </StackPanel>
+            <TextBlock Text="颜色" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+            <ui:CardControl Header="颜色模式" Margin="0,0,0,8">
+                <ComboBox x:Name="ColorModeBox" DisplayMemberPath="Label" SelectedValuePath="Value"
+                          MinWidth="260" VerticalAlignment="Center"
+                          AutomationProperties.Name="颜色模式"
+                          SelectionChanged="OnSelectionChanged" />
+            </ui:CardControl>
+
+            <ui:CardControl Header="调色板" Margin="0,0,0,8">
+                <ComboBox x:Name="PaletteBox" DisplayMemberPath="Label" SelectedValuePath="Value"
+                          MinWidth="260" VerticalAlignment="Center"
+                          AutomationProperties.Name="调色板"
+                          SelectionChanged="OnSelectionChanged" />
+            </ui:CardControl>
+
+            <ui:CardControl Header="单色">
+                <StackPanel x:Name="SingleColorPanel" VerticalAlignment="Center">
+                    <ui:TextBox x:Name="SingleColorHex" MaxLength="7" PlaceholderText="#RRGGBB"
+                                AutomationProperties.Name="单色 HEX" />
+                    <WrapPanel x:Name="SingleColorSwatches" Margin="0,8,0,0" />
+                    <TextBlock x:Name="SingleColorError" Text="请输入 #RRGGBB 格式的颜色值。"
+                               Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <TextBlock Text="描边与光晕" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+            <ui:CardControl Header="启用描边" Margin="0,0,0,8">
+                <ui:ToggleSwitch x:Name="OutlineEnabledSwitch" VerticalAlignment="Center"
+                                 AutomationProperties.Name="启用描边" />
+            </ui:CardControl>
+
+            <ui:CardControl Header="描边颜色" Margin="0,0,0,8">
+                <StackPanel x:Name="OutlineColorPanel" VerticalAlignment="Center">
+                    <ui:TextBox x:Name="OutlineColorHex" MaxLength="7" PlaceholderText="#RRGGBB"
+                                AutomationProperties.Name="描边颜色 HEX" />
+                    <WrapPanel x:Name="OutlineColorSwatches" Margin="0,8,0,0" />
+                    <TextBlock x:Name="OutlineColorError" Text="请输入 #RRGGBB 格式的颜色值。"
+                               Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <ui:CardControl Header="描边粗细" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider x:Name="OutlineThicknessSlider" Width="220" Minimum="0" Maximum="5"
+                            SmallChange="0.1" VerticalAlignment="Center"
+                            AutomationProperties.Name="描边粗细" />
+                    <ui:NumberBox x:Name="OutlineThicknessBox" Width="90" Minimum="0" Maximum="5"
+                                  MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="描边粗细（数值输入）" />
+                    <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <ui:CardControl Header="光晕强度" Margin="0,0,0,8">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider x:Name="GlowSlider" Width="220" Minimum="0" Maximum="100"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="光晕强度" />
+                    <ui:NumberBox x:Name="GlowBox" Width="90" Minimum="0" Maximum="100"
+                                  MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="光晕强度（数值输入）" />
+                    <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <ui:CardControl Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="大小随机方式"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="整句：每句一个随机字号；逐字：每个字独立随机，按字重新排版。"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ComboBox x:Name="FontSizeVariationModeBox" DisplayMemberPath="Label"
+                          SelectedValuePath="Value" MinWidth="260" VerticalAlignment="Center"
+                          AutomationProperties.Name="大小随机方式"
+                          SelectionChanged="OnSelectionChanged" />
+            </ui:CardControl>
+
+            <ui:CardControl Header="字号随机幅度">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider x:Name="VariationSlider" Width="220" Minimum="0" Maximum="30"
+                            TickFrequency="1" IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="字号随机幅度" />
+                    <ui:NumberBox x:Name="VariationBox" Width="90" Minimum="0" Maximum="30"
+                                  MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.Name="字号随机幅度（数值输入）" />
+                    <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <TextBlock Text="文字内容" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+            <ui:CardControl Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="拆分方式"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="自动：中文按字、英文按词；也可以强制按字或按词。"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ComboBox x:Name="SplitModeBox" DisplayMemberPath="Label" SelectedValuePath="Value"
+                          MinWidth="260" VerticalAlignment="Center"
+                          AutomationProperties.Name="拆分方式"
+                          SelectionChanged="OnSelectionChanged" />
+            </ui:CardControl>
+
+            <ui:CardControl>
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="翻译副行"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="在歌词下方附带翻译，未匹配到翻译时自动隐藏。"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="TranslationSwitch" VerticalAlignment="Center"
+                                 AutomationProperties.Name="翻译副行" />
+            </ui:CardControl>
+
+        </StackPanel>
+    </ScrollViewer>
 </settings:SettingsPageBase>

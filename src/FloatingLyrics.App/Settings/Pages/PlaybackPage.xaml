@@ -4,127 +4,131 @@
              xmlns:settings="clr-namespace:FloatingLyrics.App.Settings"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Background="Transparent">
-    <StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="32,24">
+        <StackPanel MaxWidth="900">
 
-        <Grid Margin="0,0,0,16">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Text="播放" FontSize="20" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Text="查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"
-                           Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-            <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
-                       VerticalAlignment="Center" Click="OnResetPageClick" />
-        </Grid>
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="播放" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="查看正在播放的歌曲、重新匹配歌词并校正同步偏移。"
+                               Margin="0,4,0,0" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
+                           VerticalAlignment="Center" Click="OnResetPageClick" />
+            </Grid>
 
-        <ui:Card Margin="0,0,0,12">
-            <StackPanel>
-                <TextBlock Text="当前歌曲" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock x:Name="TitleText"
-                           Text="未检测到正在播放的歌曲"
-                           Margin="0,8,0,0"
-                           FontSize="17"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="ArtistText"
-                           Margin="0,4,0,0"
+            <ui:Card Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="当前歌曲" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock x:Name="TitleText"
+                               Text="未检测到正在播放的歌曲"
+                               Margin="0,8,0,0"
+                               FontSize="17"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="ArtistText"
+                               Margin="0,4,0,0"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <ui:Button x:Name="RematchButton"
+                               Content="重新匹配当前歌曲"
+                               Appearance="Primary"
+                               HorizontalAlignment="Left"
+                               MinWidth="150"
+                               Margin="0,14,0,0"
+                               Click="OnRematchClick" />
+                </StackPanel>
+            </ui:Card>
+
+            <ui:CardControl Header="匹配状态" Margin="0,0,0,12">
+                <TextBlock x:Name="SongStatusText"
+                           Text="等待网易云音乐播放"
                            FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           TextTrimming="CharacterEllipsis" />
-                <ui:Button x:Name="RematchButton"
-                           Content="重新匹配当前歌曲"
-                           Appearance="Primary"
-                           HorizontalAlignment="Left"
-                           MinWidth="150"
-                           Margin="0,14,0,0"
-                           Click="OnRematchClick" />
-            </StackPanel>
-        </ui:Card>
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center" />
+            </ui:CardControl>
 
-        <ui:CardControl Header="匹配状态" Margin="0,0,0,12">
-            <TextBlock x:Name="SongStatusText"
-                       Text="等待网易云音乐播放"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                       TextWrapping="Wrap"
-                       VerticalAlignment="Center" />
-        </ui:CardControl>
+            <ui:InfoBar x:Name="SmtcInfoBar"
+                        Margin="0,0,0,12"
+                        Severity="Warning"
+                        IsClosable="True"
+                        IsOpen="False"
+                        Title="没有检测到网易云？"
+                        Message="FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取网易云播放状态。若网易云正在播放但这里一直等待：请使用网易云桌面版，打开网易云「设置 → 系统 → 开启 SMTC」，然后完全退出并重启网易云；Windows 11 按 Win+A、Windows 10 查看音量浮层，确认能看到网易云播放卡片。系统需 Windows 10 19041 或更高。" />
 
-        <ui:InfoBar x:Name="SmtcInfoBar"
-                    Margin="0,0,0,12"
-                    Severity="Warning"
-                    IsClosable="True"
-                    IsOpen="False"
-                    Title="没有检测到网易云？"
-                    Message="FloatingLyrics 通过 Windows 系统媒体控制（SMTC）读取网易云播放状态。若网易云正在播放但这里一直等待：请使用网易云桌面版，打开网易云「设置 → 系统 → 开启 SMTC」，然后完全退出并重启网易云；Windows 11 按 Win+A、Windows 10 查看音量浮层，确认能看到网易云播放卡片。系统需 Windows 10 19041 或更高。" />
+            <ui:CardControl Header="来源 ID" Margin="0,0,0,12">
+                <TextBlock x:Name="SourceIdText"
+                           Text="—"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+            </ui:CardControl>
 
-        <ui:CardControl Header="来源 ID" Margin="0,0,0,12">
-            <TextBlock x:Name="SourceIdText"
-                       Text="—"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                       TextTrimming="CharacterEllipsis"
-                       VerticalAlignment="Center" />
-        </ui:CardControl>
-
-        <ui:CardControl Margin="0,0,0,12">
-            <ui:CardControl.Header>
-                <StackPanel>
-                    <TextBlock Text="同步偏移"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="默认自动同步；偏移为正值时歌词提前，负值时延后。"
-                               Margin="0,3,0,0"
-                               FontSize="12"
-                               TextWrapping="Wrap"
+            <ui:CardControl Margin="0,0,0,12">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="同步偏移"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="默认自动同步；偏移为正值时歌词提前，负值时延后。"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Slider x:Name="SyncOffsetSlider"
+                            Width="220"
+                            Minimum="-5"
+                            Maximum="5"
+                            SmallChange="0.1"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="同步偏移" />
+                    <ui:NumberBox x:Name="SyncOffsetBox"
+                                  Width="90"
+                                  Minimum="-5"
+                                  Maximum="5"
+                                  MaxDecimalPlaces="1"
+                                  SmallChange="0.1"
+                                  Margin="12,0,0,0"
+                                  AutomationProperties.Name="同步偏移（数值输入）" />
+                    <TextBlock Text="秒"
+                               Margin="6,0,0,0"
+                               VerticalAlignment="Center"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-            </ui:CardControl.Header>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Slider x:Name="SyncOffsetSlider"
-                        Width="220"
-                        Minimum="-5"
-                        Maximum="5"
-                        SmallChange="0.1"
-                        VerticalAlignment="Center"
-                        AutomationProperties.Name="同步偏移" />
-                <ui:NumberBox x:Name="SyncOffsetBox"
-                              Width="90"
-                              Minimum="-5"
-                              Maximum="5"
-                              MaxDecimalPlaces="1"
-                              SmallChange="0.1"
-                              Margin="12,0,0,0"
-                              AutomationProperties.Name="同步偏移（数值输入）" />
-                <TextBlock Text="秒"
-                           Margin="6,0,0,0"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </ui:CardControl>
+            </ui:CardControl>
 
-        <ui:CardControl>
-            <ui:CardControl.Header>
-                <StackPanel>
-                    <TextBlock Text="跟随任意播放器（实验性）"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="开启后会尝试匹配任何正在播放的媒体，可能误匹配非网易云音乐的内容。"
-                               Margin="0,3,0,0"
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="FollowAnyPlayerSwitch"
-                             VerticalAlignment="Center"
-                             AutomationProperties.Name="跟随任意播放器" />
-        </ui:CardControl>
+            <ui:CardControl>
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="跟随任意播放器（实验性）"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="开启后会尝试匹配任何正在播放的媒体，可能误匹配非网易云音乐的内容。"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="FollowAnyPlayerSwitch"
+                                 VerticalAlignment="Center"
+                                 AutomationProperties.Name="跟随任意播放器" />
+            </ui:CardControl>
 
-    </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </settings:SettingsPageBase>

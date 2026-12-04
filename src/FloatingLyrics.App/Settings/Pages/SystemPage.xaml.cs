@@ -25,6 +25,7 @@ public partial class SystemPage : SettingsPageBase
     private readonly HotkeyField _settingsHotkey;
     private bool _loading = true;
     private bool _applying;
+    private bool _loadedOnce;
 
     public SystemPage(
         ConfigService config,
@@ -87,7 +88,11 @@ public partial class SystemPage : SettingsPageBase
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         Config.Changed += OnConfigChanged;
-        LoadFromConfig(force: true);
+
+        // The cached page unloads when another section is shown; only the
+        // first load may override hotkey edits the user has not saved yet.
+        LoadFromConfig(force: !_loadedOnce);
+        _loadedOnce = true;
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)

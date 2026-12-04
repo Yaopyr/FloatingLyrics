@@ -4,152 +4,156 @@
              xmlns:settings="clr-namespace:FloatingLyrics.App.Settings"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Background="Transparent">
-    <StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="32,24">
+        <StackPanel MaxWidth="900">
 
-        <Grid Margin="0,0,0,16">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Text="系统" FontSize="20" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock Text="管理窗口行为、全局热键与更新维护。"
-                           Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-            <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
-                       VerticalAlignment="Center" Click="OnResetPageClick" />
-        </Grid>
-
-        <TextBlock Text="窗口与启动" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-        <ui:CardControl Margin="0,0,0,8">
-            <ui:CardControl.Header>
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <StackPanel>
-                    <TextBlock Text="开机自动启动"
+                    <TextBlock Text="系统" FontSize="20" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="写入当前用户的启动项（HKCU Run）。仅在切换该选项时修改注册表。"
-                               Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Text="管理窗口行为、全局热键与更新维护。"
+                               Margin="0,4,0,0" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-            </ui:CardControl.Header>
-            <ui:ToggleSwitch x:Name="AutoStartSwitch" VerticalAlignment="Center"
-                             AutomationProperties.Name="开机自动启动" />
-        </ui:CardControl>
+                <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
+                           VerticalAlignment="Center" Click="OnResetPageClick" />
+            </Grid>
 
-        <TextBlock Text="全屏时歌词保持置顶：仅支持无边框/窗口化全屏，独占全屏无法覆盖。"
-                   Margin="0,0,0,16" FontSize="12" TextWrapping="Wrap"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="窗口与启动" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-        <TextBlock Text="全局热键" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ui:CardControl Margin="0,0,0,8">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock Text="开机自动启动"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="写入当前用户的启动项（HKCU Run）。仅在切换该选项时修改注册表。"
+                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch x:Name="AutoStartSwitch" VerticalAlignment="Center"
+                                 AutomationProperties.Name="开机自动启动" />
+            </ui:CardControl>
 
-        <ui:CardControl Header="显示/隐藏歌词" Margin="0,0,0,8">
-            <StackPanel Width="260" VerticalAlignment="Center">
-                <ui:TextBox x:Name="ToggleHotkeyBox"
-                            PlaceholderText="点击后按下组合键" />
-                <TextBlock x:Name="ToggleHotkeyError"
-                           Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
-                           Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                           Visibility="Collapsed" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <ui:CardControl Header="暂停/恢复歌词" Margin="0,0,0,8">
-            <StackPanel Width="260" VerticalAlignment="Center">
-                <ui:TextBox x:Name="PauseHotkeyBox"
-                            PlaceholderText="点击后按下组合键" />
-                <TextBlock x:Name="PauseHotkeyError"
-                           Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
-                           Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                           Visibility="Collapsed" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <ui:CardControl Header="打开设置" Margin="0,0,0,12">
-            <StackPanel Width="260" VerticalAlignment="Center">
-                <ui:TextBox x:Name="SettingsHotkeyBox"
-                            PlaceholderText="点击后按下组合键" />
-                <TextBlock x:Name="SettingsHotkeyError"
-                           Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
-                           Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                           Visibility="Collapsed" />
-            </StackPanel>
-        </ui:CardControl>
-
-        <StackPanel Orientation="Horizontal">
-            <ui:Button x:Name="SaveHotkeysButton" Content="保存热键" Appearance="Primary"
-                       MinWidth="110" Click="OnSaveHotkeysClick" />
-            <TextBlock x:Name="HotkeyStatusText"
-                       VerticalAlignment="Center"
-                       Margin="12,0,0,0"
-                       FontSize="12"
-                       TextWrapping="Wrap"
+            <TextBlock Text="全屏时歌词保持置顶：仅支持无边框/窗口化全屏，独占全屏无法覆盖。"
+                       Margin="0,0,0,16" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        </StackPanel>
 
-        <TextBlock Text="格式示例：Ctrl+Alt+L（修饰键 Ctrl/Alt/Shift/Win + 一个按键）。留空表示不启用该热键；与其它程序冲突时会保留原热键。"
-                   Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-        <TextBlock Text="默认热键为空，可用托盘菜单隐藏。"
-                   Margin="0,6,0,16" FontSize="12" TextWrapping="Wrap"
-                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="全局热键" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
-        <TextBlock Text="维护" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-        <ui:Card Margin="0,0,0,16">
-            <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <ui:Button x:Name="OpenConfigButton" Content="打开配置目录"
-                               Appearance="Secondary" MinWidth="130"
-                               Click="OnOpenConfigClick" />
-                    <ui:Button x:Name="ResetDefaultsButton" Content="恢复默认设置"
-                               Appearance="Secondary" MinWidth="130" Margin="10,0,0,0"
-                               Click="OnResetDefaultsClick" />
+            <ui:CardControl Header="显示/隐藏歌词" Margin="0,0,0,8">
+                <StackPanel Width="260" VerticalAlignment="Center">
+                    <ui:TextBox x:Name="ToggleHotkeyBox"
+                                PlaceholderText="点击后按下组合键" />
+                    <TextBlock x:Name="ToggleHotkeyError"
+                               Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
+                               Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               Visibility="Collapsed" />
                 </StackPanel>
-                <TextBlock Text="恢复默认会重置所有设置，操作前会再次确认。"
-                           Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"
+            </ui:CardControl>
+
+            <ui:CardControl Header="暂停/恢复歌词" Margin="0,0,0,8">
+                <StackPanel Width="260" VerticalAlignment="Center">
+                    <ui:TextBox x:Name="PauseHotkeyBox"
+                                PlaceholderText="点击后按下组合键" />
+                    <TextBlock x:Name="PauseHotkeyError"
+                               Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
+                               Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <ui:CardControl Header="打开设置" Margin="0,0,0,12">
+                <StackPanel Width="260" VerticalAlignment="Center">
+                    <ui:TextBox x:Name="SettingsHotkeyBox"
+                                PlaceholderText="点击后按下组合键" />
+                    <TextBlock x:Name="SettingsHotkeyError"
+                               Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
+                               Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <StackPanel Orientation="Horizontal">
+                <ui:Button x:Name="SaveHotkeysButton" Content="保存热键" Appearance="Primary"
+                           MinWidth="110" Click="OnSaveHotkeysClick" />
+                <TextBlock x:Name="HotkeyStatusText"
+                           VerticalAlignment="Center"
+                           Margin="12,0,0,0"
+                           FontSize="12"
+                           TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
             </StackPanel>
-        </ui:Card>
 
-        <TextBlock Text="关于" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
-                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <TextBlock Text="格式示例：Ctrl+Alt+L（修饰键 Ctrl/Alt/Shift/Win + 一个按键）。留空表示不启用该热键；与其它程序冲突时会保留原热键。"
+                       Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="默认热键为空，可用托盘菜单隐藏。"
+                       Margin="0,6,0,16" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
 
-        <ui:Card>
-            <StackPanel>
-                <TextBlock Text="FloatingLyrics 浮动歌词"
-                           FontSize="16"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                <TextBlock x:Name="AboutVersionText"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           FontSize="12"
-                           Margin="0,4,0,0" />
-                <StackPanel Margin="0,4,0,0">
-                    <TextBlock Text="配置文件"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               FontSize="12" />
-                    <TextBlock x:Name="AboutConfigPathText"
+            <TextBlock Text="维护" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+            <ui:Card Margin="0,0,0,16">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button x:Name="OpenConfigButton" Content="打开配置目录"
+                                   Appearance="Secondary" MinWidth="130"
+                                   Click="OnOpenConfigClick" />
+                        <ui:Button x:Name="ResetDefaultsButton" Content="恢复默认设置"
+                                   Appearance="Secondary" MinWidth="130" Margin="10,0,0,0"
+                                   Click="OnResetDefaultsClick" />
+                    </StackPanel>
+                    <TextBlock Text="恢复默认会重置所有设置，操作前会再次确认。"
+                               Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </ui:Card>
+
+            <TextBlock Text="关于" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+            <ui:Card>
+                <StackPanel>
+                    <TextBlock Text="FloatingLyrics 浮动歌词"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock x:Name="AboutVersionText"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                FontSize="12"
-                               TextTrimming="CharacterEllipsis" />
+                               Margin="0,4,0,0" />
+                    <StackPanel Margin="0,4,0,0">
+                        <TextBlock Text="配置文件"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   FontSize="12" />
+                        <TextBlock x:Name="AboutConfigPathText"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   FontSize="12"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Text=".NET 10 · WPF · SMTC"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               FontSize="12"
+                               Margin="0,12,0,0" />
+                    <TextBlock Text="本应用仅访问 music.163.com 获取正在播放的歌曲与歌词信息，无需登录，不包含任何遥测、统计或数据上传。配置仅保存在本机（%APPDATA%\FloatingLyrics）。"
+                               Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <TextBlock Text=".NET 10 · WPF · SMTC"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           FontSize="12"
-                           Margin="0,12,0,0" />
-                <TextBlock Text="本应用仅访问 music.163.com 获取正在播放的歌曲与歌词信息，无需登录，不包含任何遥测、统计或数据上传。配置仅保存在本机（%APPDATA%\FloatingLyrics）。"
-                           Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
-        </ui:Card>
+            </ui:Card>
 
-    </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </settings:SettingsPageBase>

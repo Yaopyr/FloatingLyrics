@@ -9,7 +9,7 @@ namespace FloatingLyrics.App.Settings;
 /// "恢复默认" button; the base confirms the reset, applies only the page's
 /// scope and reports the result through the shell's notify callback.
 /// </summary>
-public abstract class SettingsPageBase : System.Windows.Controls.UserControl
+public abstract class SettingsPageBase : System.Windows.Controls.Page
 {
     private readonly Action<string, bool> _notify;
 
@@ -21,7 +21,7 @@ public abstract class SettingsPageBase : System.Windows.Controls.UserControl
 
     protected ConfigService Config { get; }
 
-    /// <summary>Chinese page name used in the reset prompt and the status bar.</summary>
+    /// <summary>Chinese page name used in the reset prompt.</summary>
     protected abstract string SectionTitle { get; }
 
     protected void Notify(string message, bool isError = false) => _notify(message, isError);
