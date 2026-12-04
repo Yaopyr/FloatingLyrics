@@ -388,6 +388,7 @@ public class LineAnimationTimelineTests
         var end = timeline.Sample(TimeSpan.FromMilliseconds(200), 0);
         Assert.Equal(0, end.Opacity, 9);
         Assert.True(timeline.ExitCompleted(TimeSpan.FromMilliseconds(200)));
+        Assert.False(timeline.Sample(TimeSpan.FromMilliseconds(201), 0).Glitch.Active);
     }
 
     [StaFact]
@@ -404,6 +405,7 @@ public class LineAnimationTimelineTests
         var end = timeline.Sample(TimeSpan.FromMilliseconds(200), 0);
         Assert.Equal(0, end.Opacity, 9);
         Assert.Equal(0.85, end.Glitch.StaticAmount, 6);
+        Assert.False(timeline.Sample(TimeSpan.FromMilliseconds(201), 0).Glitch.Active);
     }
 
     [StaFact]
@@ -430,6 +432,60 @@ public class LineAnimationTimelineTests
         Assert.Equal(0, sample.Glitch.SliceShiftDip, 9);
         Assert.Equal(1, sample.Glitch.Opacity, 9);
         Assert.True(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
+    public void PersistentGlitch_ZeroIntensityDoesNotKeepTheFrameLoopAlive()
+    {
+        var timeline = CreateTimeline(
+            CreatePlan(2),
+            CreateAnimation(glitchPersistent: true, glitchIntensity: 0),
+            motionAllowed: true,
+            seed: 42);
+
+        var sample = timeline.Sample(Zero, 0.016);
+
+        Assert.False(sample.Glitch.Active);
+        Assert.False(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
+    public void PersistentAndBurstGlitch_StackTheirParameters()
+    {
+        var animation = CreateAnimation(
+            glitchBurst: true,
+            glitchPersistent: true,
+            glitchIntensity: 1,
+            glitchIntervalSeconds: 3);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+
+        var first = timeline.Sample(Zero, 0.016);
+        Assert.Equal(1.2, first.Glitch.RgbSplitDip, 9);
+        Assert.Equal(0.18, first.Glitch.ScanlineAmount, 9);
+        Assert.Equal(0.02, first.Glitch.StaticAmount, 9);
+        Assert.Equal(0, first.Glitch.SliceShiftDip, 9);
+        Assert.Equal(1, first.Glitch.Opacity, 9);
+
+        var now = Zero;
+        var sawBurst = false;
+        for (var i = 0; i < 400; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            var glitch = timeline.Sample(now, 0.016).Glitch;
+            if (glitch.SliceShiftDip > 0)
+            {
+                // The burst adds on top of the persistent texture instead of
+                // replacing it.
+                Assert.True(glitch.RgbSplitDip > 1.2);
+                Assert.True(glitch.StaticAmount > 0.02);
+                Assert.NotEqual(0, glitch.LineShiftDip);
+                Assert.True(glitch.Opacity < 1);
+                sawBurst = true;
+                break;
+            }
+        }
+
+        Assert.True(sawBurst);
     }
 
     [StaFact]
@@ -487,6 +543,56 @@ public class LineAnimationTimelineTests
             var sample = timeline.Sample(TimeSpan.FromMilliseconds(i * 16), 0.016);
             Assert.False(sample.Glitch.Active);
         }
+    }
+
+    [StaFact]
+    public void BurstGlitch_ResumeDoesNotBurstImmediatelyAndFiresAgain()
+    {
+        var animation = CreateAnimation(
+            glitchBurst: true,
+            glitchIntensity: 1,
+            glitchIntervalSeconds: 3);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+
+        var now = Zero;
+        var sawBurst = false;
+        for (var i = 0; i < 400; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            var glitch = timeline.Sample(now, 0.016).Glitch;
+            if (glitch.SliceShiftDip > 0 || glitch.LineShiftDip != 0)
+            {
+                sawBurst = true;
+                break;
+            }
+        }
+
+        Assert.True(sawBurst);
+
+        timeline.SetMotionEnabled(false);
+        for (var i = 0; i < 400; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            Assert.False(timeline.Sample(now, 0.016).Glitch.Active);
+        }
+
+        timeline.SetMotionEnabled(true);
+        now += TimeSpan.FromMilliseconds(16);
+        Assert.False(timeline.Sample(now, 0.016).Glitch.Active);
+
+        var firedAgain = false;
+        for (var i = 0; i < 400; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            var glitch = timeline.Sample(now, 0.016).Glitch;
+            if (glitch.SliceShiftDip > 0 || glitch.LineShiftDip != 0)
+            {
+                firedAgain = true;
+                break;
+            }
+        }
+
+        Assert.True(firedAgain);
     }
 
     [StaFact]

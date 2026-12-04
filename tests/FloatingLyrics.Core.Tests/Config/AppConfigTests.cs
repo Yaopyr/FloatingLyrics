@@ -466,9 +466,13 @@ public class AppConfigTests
     [Fact]
     public void DeserializedLegacyConfig_GetsGlitchDefaults()
     {
-        const string json = """{"Animation":{"Elastic":false},"Lyrics":{"ShowTranslation":true}}""";
+        const string json = """
+            {"animation":{"elastic":false},"lyrics":{"showTranslation":true}}
+            """;
 
-        var config = JsonSerializer.Deserialize<AppConfig>(json)!;
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         config.Normalize();
 
         Assert.False(config.Animation.Elastic);
@@ -476,6 +480,23 @@ public class AppConfigTests
         Assert.False(config.Animation.GlitchPersistent);
         Assert.Equal(0.5, config.Animation.GlitchIntensity);
         Assert.Equal(7, config.Animation.GlitchIntervalSeconds);
+    }
+
+    [Fact]
+    public void GlitchExitEffects_RoundTripThroughJson()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() },
+        };
+        var config = AppConfig.CreateDefault();
+        config.Animation.ExitEffects =
+            [ExitEffect.GlitchRgbSplit, ExitEffect.GlitchSlice, ExitEffect.GlitchStatic];
+
+        var json = JsonSerializer.Serialize(config, options);
+        var roundTripped = JsonSerializer.Deserialize<AppConfig>(json, options)!;
+
+        Assert.Equal(config.Animation.ExitEffects, roundTripped.Animation.ExitEffects);
     }
 
     [Fact]

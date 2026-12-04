@@ -364,8 +364,8 @@ public class LineCompositorTests
             dpiScale: 1,
             surfaceOpacity: 1);
 
-        AssertPixel(pixels, 16, 0, 0, 255, 255, 0, 255); // 黄：蓝通道来自右侧
-        AssertPixel(pixels, 16, 2, 0, 0, 255, 255, 255); // 青：红通道来自左侧
+        AssertPixel(pixels, 16, 0, 0, 255, 255, 0, 255); // 青：蓝通道来自右侧
+        AssertPixel(pixels, 16, 2, 0, 0, 255, 255, 255); // 黄：红通道来自左侧
         AssertPixel(pixels, 16, 5, 0, 0, 0, 255, 255);   // 红色毛边
         AssertPixel(pixels, 16, 6, 0, 0, 0, 0, 0);
 

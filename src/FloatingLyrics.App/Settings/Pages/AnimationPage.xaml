@@ -351,6 +351,5 @@
                            Style="{DynamicResource SettingHint}" />
             </StackPanel>
         </controls:Expander>
-
     </StackPanel>
 </UserControl>

@@ -5,9 +5,9 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 
 /// <summary>
 /// Pure time function for one lyric line: the per-glyph pops, the ambient
-/// float/shake drift, the translation fade and the six exit effects, all
-/// sampled per frame by the software compositor. The seed feeds every random
-/// value so playback is deterministic.
+/// float/shake drift, the translation fade and the nine exit effects (six
+/// classic plus three glitch), all sampled per frame by the software
+/// compositor. The seed feeds every random value so playback is deterministic.
 /// </summary>
 public sealed class LineAnimationTimeline
 {
@@ -141,7 +141,9 @@ public sealed class LineAnimationTimeline
         // Glitch effects are opt-in and derive their seeds from the injected
         // seed instead of the shared random stream, so enabling them never
         // shifts the values drawn by the pops and the scatter/reverse exits.
-        _glitchEnabled = motionAllowed && (settings.GlitchBurst || settings.GlitchPersistent);
+        _glitchEnabled = motionAllowed
+            && settings.GlitchIntensity > 0
+            && (settings.GlitchBurst || settings.GlitchPersistent);
         _glitchBurst = motionAllowed && settings.GlitchBurst;
         _glitchPersistent = motionAllowed && settings.GlitchPersistent;
         _glitchIntensity = Math.Clamp(settings.GlitchIntensity, 0, 1);
@@ -170,13 +172,17 @@ public sealed class LineAnimationTimeline
     /// <summary>
     /// Increments whenever a mutation can change the sampled output, so the
     /// manager can skip compositing a frame whose inputs did not change.
-    /// <see cref="Sample"/> itself never changes it.
+    /// <see cref="Sample"/> itself never changes it. When a glitch effect is
+    /// enabled the 16 ms loop is also used to schedule the display bursts and
+    /// refresh the persistent noise seed.
     /// </summary>
     public int FrameVersion { get; private set; }
 
     /// <summary>
     /// True while sampling can still change the picture: an animated pop, the
     /// translation fade, an exit or the ambient float/shake is still running.
+    /// An enabled glitch effect keeps it true as well, because the 16 ms loop
+    /// schedules the display bursts and refreshes the persistent noise seed.
     /// Set by the mutators and recomputed at the end of every
     /// <see cref="Sample"/>.
     /// </summary>
@@ -294,9 +300,9 @@ public sealed class LineAnimationTimeline
     }
 
     /// <summary>
-    /// Starts one exit effect. Fade, scatter, reverse, float-up and shrink stop
-    /// the ambient motion first; dust keeps it running so the line keeps
-    /// drifting while it crumbles.
+    /// Starts one exit effect. Fade, scatter, reverse, float-up, shrink and the
+    /// glitch exits stop the ambient motion first; only dust keeps it running so
+    /// the line keeps drifting while it crumbles.
     /// </summary>
     public void BeginExit(ExitEffect effect, int durationMs, TimeSpan now)
     {
@@ -468,7 +474,9 @@ public sealed class LineAnimationTimeline
     /// <summary>
     /// True while the next sample can still differ: ambient motion is running,
     /// an animated pop has not finished, the translation is still fading in or
-    /// an exit has not completed.
+    /// an exit has not completed. An enabled glitch effect also returns true,
+    /// so the 16 ms loop keeps scheduling bursts and refreshing the persistent
+    /// noise seed.
     /// </summary>
     private bool ComputeActiveFrame(TimeSpan now)
     {
