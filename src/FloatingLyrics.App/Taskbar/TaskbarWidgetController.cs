@@ -53,6 +53,7 @@ public sealed class TaskbarWidgetController : IDisposable
     private readonly Action<string?> _openNetease;
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _topmostTimer;
     private readonly PlaybackClock _clock = new();
     private readonly Dictionary<string, ImageSource?> _coverCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _coverOrder = new();
@@ -86,6 +87,12 @@ public sealed class TaskbarWidgetController : IDisposable
             Interval = TimeSpan.FromMilliseconds(250),
         };
         _timer.Tick += OnTimerTick;
+
+        _topmostTimer = new DispatcherTimer(DispatcherPriority.Normal, _dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(16),
+        };
+        _topmostTimer.Tick += OnTopmostTick;
     }
 
     public void Start()
@@ -104,6 +111,7 @@ public sealed class TaskbarWidgetController : IDisposable
         _started = true;
         _watcher.SampleReceived += OnSampleReceived;
         _timer.Start();
+        _topmostTimer.Start();
         _ = StartWatcherAsync();
         RefreshPosition();
     }
@@ -232,6 +240,8 @@ public sealed class TaskbarWidgetController : IDisposable
         _disposed = true;
         _timer.Stop();
         _timer.Tick -= OnTimerTick;
+        _topmostTimer.Stop();
+        _topmostTimer.Tick -= OnTopmostTick;
 
         if (_started)
         {
@@ -271,6 +281,16 @@ public sealed class TaskbarWidgetController : IDisposable
     }
 
     private void OnTimerTick(object? sender, EventArgs e) => RefreshPosition();
+
+    private void OnTopmostTick(object? sender, EventArgs e)
+    {
+        if (_disposed || !_enabled || _fullscreenHidden || _autoHidden)
+        {
+            return;
+        }
+
+        _window?.BringToTop();
+    }
 
     private void Post(Action action)
     {

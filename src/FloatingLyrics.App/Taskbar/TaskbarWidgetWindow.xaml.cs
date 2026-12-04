@@ -25,6 +25,8 @@ public partial class TaskbarWidgetWindow : Window
     private const int WmMouseActivate = 0x0021;
     private const int MaNoActivate = 3;
 
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoSize = 0x0001;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpShowWindow = 0x0040;
 
@@ -126,6 +128,25 @@ public partial class TaskbarWidgetWindow : Window
             (int)Math.Round(physicalRect.Width),
             (int)Math.Round(physicalRect.Height),
             SwpNoActivate | SwpShowWindow);
+    }
+
+    /// <summary>Re-asserts topmost without moving, resizing or activating.</summary>
+    public void BringToTop()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero || !IsVisible)
+        {
+            return;
+        }
+
+        NativeMethods.SetWindowPos(
+            handle,
+            HwndTopmost,
+            0,
+            0,
+            0,
+            0,
+            SwpNoMove | SwpNoSize | SwpNoActivate);
     }
 
     /// <summary>
