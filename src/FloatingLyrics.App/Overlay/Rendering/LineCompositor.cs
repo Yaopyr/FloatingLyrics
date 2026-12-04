@@ -24,6 +24,10 @@ public sealed class LineCompositor
     private readonly int _width;
     private readonly int _height;
 
+    // One line-sized row reused by the horizontal glitch passes so a frame
+    // never allocates; the passes run one after another, never concurrently.
+    private readonly byte[] _rowScratch;
+
     public LineCompositor(int pixelWidth, int pixelHeight)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pixelWidth, 1);
@@ -31,6 +35,7 @@ public sealed class LineCompositor
 
         _width = pixelWidth;
         _height = pixelHeight;
+        _rowScratch = new byte[pixelWidth * 4];
     }
 
     /// <summary>
@@ -73,10 +78,15 @@ public sealed class LineCompositor
 
         target[..length].Clear();
 
-        // The style opacity and the line exit fade belong to the whole layer,
-        // exactly like the old window-level opacity: they are applied once over
-        // the finished buffer so overlapping glyphs never compound the fade.
-        var layerOpacity = Math.Clamp(surfaceOpacity * sample.Opacity, 0, 1);
+        // The style opacity, the line exit fade and the glitch brightness wobble
+        // belong to the whole layer, exactly like the old window-level opacity:
+        // they are applied once over the finished buffer so overlapping glyphs
+        // never compound the fade.
+        var glitch = sample.Glitch;
+        var layerOpacity = Math.Clamp(
+            surfaceOpacity * sample.Opacity * Math.Clamp(glitch.Opacity, 0, 1),
+            0,
+            1);
         if (!(dpiScale > 0) || !(layerOpacity > 0))
         {
             return;
@@ -139,11 +149,231 @@ public sealed class LineCompositor
             }
         }
 
+        if (glitch.Active)
+        {
+            // Screen-space passes touch the finished premultiplied line and run
+            // in a fixed order, before the uniform layer fade.
+            ApplyLineShift(target, stride, ToPixels(glitch.LineShiftDip, dpiScale));
+            ApplySlices(target, stride, glitch.SliceShiftDip, glitch.Seed, dpiScale);
+            ApplyChromaticSplit(target, stride, glitch.RgbSplitDip, dpiScale);
+            ApplyNoise(target, stride, glitch.StaticAmount, glitch.Seed);
+            ApplyScanlines(target, stride, glitch.ScanlineAmount);
+        }
+
         if (layerOpacity < 1)
         {
             ApplyLayerOpacity(target, stride, layerOpacity);
         }
     }
+
+    /// <summary>
+    /// Rounds a screen-space DIP distance to whole device pixels.
+    /// </summary>
+    private static int ToPixels(double dip, double dpiScale) =>
+        (int)Math.Round(dip * dpiScale);
+
+    /// <summary>
+    /// Slides every row of the line by the same horizontal offset, filling the
+    /// uncovered edge with transparent pixels.
+    /// </summary>
+    private void ApplyLineShift(Span<byte> target, int stride, int shift)
+    {
+        if (shift == 0)
+        {
+            return;
+        }
+
+        for (var y = 0; y < _height; y++)
+        {
+            var row = target.Slice(y * stride, _width * 4);
+            row.CopyTo(_rowScratch);
+            ShiftRow(row, shift);
+        }
+    }
+
+    /// <summary>
+    /// Shifts horizontal bands of the line by different offsets. The band
+    /// heights and offsets are derived from the glitch seed, and an active
+    /// slice always moves at least one device pixel.
+    /// </summary>
+    private void ApplySlices(
+        Span<byte> target,
+        int stride,
+        double sliceShiftDip,
+        int seed,
+        double dpiScale)
+    {
+        if (!(sliceShiftDip > 0))
+        {
+            return;
+        }
+
+        var maxShift = Math.Max(1, ToPixels(sliceShiftDip, dpiScale));
+        var y = 0;
+        var band = 0;
+        while (y < _height)
+        {
+            var hash = Hash(band, 0, seed);
+            var bandHeight = 8 + (int)(hash % 21u);
+            var magnitude = 1 + (int)((hash >> 8) % (uint)maxShift);
+            var shift = ((hash >> 16) & 1) == 0 ? magnitude : -magnitude;
+            var end = Math.Min(_height, y + bandHeight);
+            for (; y < end; y++)
+            {
+                var row = target.Slice(y * stride, _width * 4);
+                row.CopyTo(_rowScratch);
+                ShiftRow(row, shift);
+            }
+
+            band++;
+        }
+    }
+
+    /// <summary>
+    /// Copies one scratch row into <paramref name="row"/> at
+    /// <paramref name="shift"/>, leaving transparent pixels where the source
+    /// falls outside the line.
+    /// </summary>
+    private void ShiftRow(Span<byte> row, int shift)
+    {
+        for (var x = 0; x < _width; x++)
+        {
+            var destination = x * 4;
+            var sourceX = x - shift;
+            if (sourceX >= 0 && sourceX < _width)
+            {
+                var source = sourceX * 4;
+                row[destination] = _rowScratch[source];
+                row[destination + 1] = _rowScratch[source + 1];
+                row[destination + 2] = _rowScratch[source + 2];
+                row[destination + 3] = _rowScratch[source + 3];
+            }
+            else
+            {
+                row[destination] = 0;
+                row[destination + 1] = 0;
+                row[destination + 2] = 0;
+                row[destination + 3] = 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Splits the colour channels horizontally: red samples from the left, blue
+    /// from the right and green stays put. Alpha becomes the largest of the
+    /// three sources so premultiplied colours stay at or below alpha.
+    /// </summary>
+    private void ApplyChromaticSplit(Span<byte> target, int stride, double splitDip, double dpiScale)
+    {
+        var shift = ToPixels(splitDip, dpiScale);
+        if (shift == 0)
+        {
+            return;
+        }
+
+        for (var y = 0; y < _height; y++)
+        {
+            var row = target.Slice(y * stride, _width * 4);
+            row.CopyTo(_rowScratch);
+            for (var x = 0; x < _width; x++)
+            {
+                var left = x - shift;
+                var right = x + shift;
+                var red = left >= 0 && left < _width ? _rowScratch[left * 4 + 2] : (byte)0;
+                var blue = right >= 0 && right < _width ? _rowScratch[right * 4] : (byte)0;
+                var alpha = _rowScratch[x * 4 + 3];
+                if (left >= 0 && left < _width)
+                {
+                    alpha = Math.Max(alpha, _rowScratch[left * 4 + 3]);
+                }
+
+                if (right >= 0 && right < _width)
+                {
+                    alpha = Math.Max(alpha, _rowScratch[right * 4 + 3]);
+                }
+
+                var destination = x * 4;
+                row[destination] = blue;
+                row[destination + 1] = _rowScratch[destination + 1];
+                row[destination + 2] = red;
+                row[destination + 3] = alpha;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Clears a seeded fraction of the pixels to transparent, which reads as
+    /// static texture.
+    /// </summary>
+    private void ApplyNoise(Span<byte> target, int stride, double amount, int seed)
+    {
+        var threshold = Math.Clamp(amount, 0, 1);
+        if (!(threshold > 0))
+        {
+            return;
+        }
+
+        for (var y = 0; y < _height; y++)
+        {
+            var row = target.Slice(y * stride, _width * 4);
+            for (var x = 0; x < _width; x++)
+            {
+                if (UnitHash(x, y, seed) < threshold)
+                {
+                    var index = x * 4;
+                    row[index] = 0;
+                    row[index + 1] = 0;
+                    row[index + 2] = 0;
+                    row[index + 3] = 0;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Darkens every third row, including its alpha, so the layer reads as a
+    /// CRT scanline pattern without breaking premultiplication.
+    /// </summary>
+    private void ApplyScanlines(Span<byte> target, int stride, double amount)
+    {
+        var strength = Math.Clamp(amount, 0, 1) * 0.6;
+        if (!(strength > 0))
+        {
+            return;
+        }
+
+        var factor = 1 - strength;
+        for (var y = 0; y < _height; y += 3)
+        {
+            var row = target.Slice(y * stride, _width * 4);
+            for (var i = 0; i < row.Length; i++)
+            {
+                row[i] = ToByte(row[i] * factor);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Integer hash used by the slice bands and the noise pattern; every
+    /// component is mixed so neighbouring pixels and bands scatter.
+    /// </summary>
+    private static uint Hash(int x, int y, int seed)
+    {
+        unchecked
+        {
+            var hash = (uint)x * 374761393u
+                + (uint)y * 668265263u
+                + (uint)seed * 2246822519u;
+            hash = (hash ^ (hash >> 13)) * 1274126177u;
+            return hash ^ (hash >> 16);
+        }
+    }
+
+    /// <summary>
+    /// Maps <see cref="Hash"/> to [0, 1) so it can be compared to an amount.
+    /// </summary>
+    private static double UnitHash(int x, int y, int seed) =>
+        Hash(x, y, seed) * (1.0 / 4294967296.0);
 
     /// <summary>
     /// Multiplies the finished premultiplied buffer by one uniform opacity, so
