@@ -80,6 +80,24 @@ public class MusicEnergyAnalyzerTests
         Assert.True(analyzer.Decay(SampleRate * 2).Level < 0.1);
     }
 
+    [Fact]
+    public void Decay_ForgetsBassHistorySoPunchRecoversAfterSilence()
+    {
+        var reused = new MusicEnergyAnalyzer(SampleRate, Channels);
+        Feed(reused, hz: 60, amplitude: 0.5, seconds: 2.0);
+        reused.Decay(SampleRate * 3);
+
+        var fresh = new MusicEnergyAnalyzer(SampleRate, Channels);
+
+        var reusedBurst = Feed(reused, hz: 60, amplitude: 0.5, seconds: 0.1);
+        var freshBurst = Feed(fresh, hz: 60, amplitude: 0.5, seconds: 0.1);
+
+        Assert.True(reusedBurst.Punch > 0.5, $"Reused punch was {reusedBurst.Punch}");
+        Assert.True(
+            Math.Abs(reusedBurst.Punch - freshBurst.Punch) < 0.05,
+            $"Reused punch {reusedBurst.Punch} vs fresh {freshBurst.Punch}");
+    }
+
     private static MusicEnergyFrame Feed(
         MusicEnergyAnalyzer analyzer,
         double hz,

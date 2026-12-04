@@ -28,7 +28,6 @@ public sealed class MusicEnergyService : IMusicEnergySource, IDisposable
     private MusicEnergyAnalyzer? _analyzer;
     private double _level;
     private double _punch;
-    private long _lastAudibleTick;
     private long _retryAfterTick;
     private long _lastFailureLogTick;
     private bool _disposed;
@@ -161,6 +160,15 @@ public sealed class MusicEnergyService : IMusicEnergySource, IDisposable
                 return;
             }
 
+            // Every start attempt funnels through here, so the backoff must live
+            // inside this critical section: SetActive(true) fires on the UI thread
+            // for each sung glyph, and a failing COM init must not be retried per
+            // event. The housekeeping timer keeps probing every 5 s.
+            if (Environment.TickCount64 < Volatile.Read(ref _retryAfterTick))
+            {
+                return;
+            }
+
             if (existing is not null)
             {
                 // A capture left non-running by a failed or finished session: release
@@ -268,9 +276,7 @@ public sealed class MusicEnergyService : IMusicEnergySource, IDisposable
         Volatile.Write(ref _punch, frame.Punch);
         if (!frame.IsSilent)
         {
-            var now = Environment.TickCount64;
-            _availability.ReportAudible(now);
-            Volatile.Write(ref _lastAudibleTick, now);
+            _availability.ReportAudible(Environment.TickCount64);
         }
     }
 

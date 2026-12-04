@@ -113,7 +113,17 @@ public sealed class MusicEnergyAnalyzer
 
         var packetSeconds = frameCount / (double)_sampleRate;
 
+        // Silence must pull every envelope toward zero, not only the ones that are
+        // returned: a stale _bassSlow would otherwise suppress the punch of the first
+        // beat after a long pause, and a stale _reference would skew level on resume.
         _bassFast += (0 - _bassFast) * (1 - Math.Exp(-packetSeconds / BassFastSeconds));
+        _bassSlow += (0 - _bassSlow) * (1 - Math.Exp(-packetSeconds / 0.35));
+        _reference += (0 - _reference) * (1 - Math.Exp(-packetSeconds / 4.0));
+        if (_reference < ReferenceFloor)
+        {
+            _reference = ReferenceFloor;
+        }
+
         _level += (0 - _level) * (1 - Math.Exp(-packetSeconds / LevelReleaseSeconds));
         _punch += (0 - _punch) * (1 - Math.Exp(-packetSeconds / PunchReleaseSeconds));
 

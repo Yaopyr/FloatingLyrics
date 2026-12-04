@@ -21,6 +21,13 @@ public interface IMusicEnergySource
 /// Resolved music-reactive rendering options: whether the effect is on, how strong
 /// it may get, whether to synthesize preview energy, and the line scale ceiling.
 /// </summary>
+/// <remarks>
+/// <c>default</c> only means "effect off": it yields <see cref="Enabled"/> = false
+/// and <see cref="MaxLineScale"/> = 0. Once <see cref="Enabled"/> is true,
+/// <see cref="MaxLineScale"/> must be a real ceiling such as
+/// <c>MusicReactiveMapping.ScaleLimit(...)</c>; the zero default would collapse
+/// every music-driven line scale.
+/// </remarks>
 public readonly record struct MusicReactiveOptions(
     bool Enabled,
     double Intensity,

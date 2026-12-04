@@ -21,17 +21,14 @@ public sealed class LineAnimationTimeline
     private const double MinShakePeriodMs = 90;
     private const double MaxShakePeriodMs = 180;
 
-    // A UI-thread stall must not jump the sine phases, so a single step is
-    // capped exactly like the former DispatcherTimer loop.
-    private const double MaxMotionStepSeconds = 0.06;
+    // A UI-thread stall must not jump the sine phases or the music envelope, so
+    // a single per-frame step is capped exactly like the former DispatcherTimer
+    // loop. Ambient motion and music energy share the same cap.
+    private const double MaxFrameStepSeconds = 0.06;
 
     // The dust loop is hard-capped at 2.1 s; the particles themselves are
     // owned by the compositor, this timeline only marks the start.
     private const double DustMaxSeconds = 2.1;
-
-    // Music energy is integrated over the same per-frame step as the ambient
-    // motion, so the pulse never jumps after a UI stall.
-    private const double MaxMusicStepSeconds = 0.06;
 
     private readonly LineLayoutPlan _plan;
     private readonly AnimationSettings _settings;
@@ -474,7 +471,7 @@ public sealed class LineAnimationTimeline
 
         var delta = double.IsNaN(deltaSeconds) || deltaSeconds < 0
             ? 0
-            : Math.Min(deltaSeconds, MaxMusicStepSeconds);
+            : Math.Min(deltaSeconds, MaxFrameStepSeconds);
         var snapshot = _musicEnergy?.Read() ?? MusicEnergySnapshot.Unavailable;
         double pulse;
         if (snapshot.IsAudioAvailable)
@@ -572,9 +569,9 @@ public sealed class LineAnimationTimeline
         {
             delta = 0;
         }
-        else if (delta > MaxMotionStepSeconds)
+        else if (delta > MaxFrameStepSeconds)
         {
-            delta = MaxMotionStepSeconds;
+            delta = MaxFrameStepSeconds;
         }
 
         _motionTime += delta;

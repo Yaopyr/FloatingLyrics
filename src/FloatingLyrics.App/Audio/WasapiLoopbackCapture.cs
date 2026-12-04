@@ -51,6 +51,8 @@ public sealed class WasapiLoopbackCapture : IDisposable
     private const int AudclntSBufferEmpty = 0x08890001;
     private const int AudclntBufferFlagsSilent = 0x00000002;
     private const int AudclntEUnsupportedFormat = unchecked((int)0x88890008);
+    private const int EFail = unchecked((int)0x80004005);
+    private const int ENoInterface = unchecked((int)0x80004002);
 
     private const int WaveFormatIeeeFloat = 3;
     private const int WaveFormatExtensible = 0xFFFE;
@@ -119,6 +121,13 @@ public sealed class WasapiLoopbackCapture : IDisposable
 
     public void Stop()
     {
+        // Stop is idempotent: calling it after Dispose (or from a second owner)
+        // must be a harmless no-op instead of touching disposed state.
+        if (_disposed)
+        {
+            return;
+        }
+
         _stopSignal.Set();
 
         var thread = _thread;
@@ -173,14 +182,15 @@ public sealed class WasapiLoopbackCapture : IDisposable
             return;
         }
 
-        _disposed = true;
-
         try
         {
+            // Stop before flipping _disposed so its guard does not skip teardown.
             Stop();
         }
         finally
         {
+            _disposed = true;
+
             // Disposing the event while the capture thread still waits on it would
             // fault that thread; only tear it down once the thread has been reaped.
             if (_thread is null)
@@ -197,7 +207,7 @@ public sealed class WasapiLoopbackCapture : IDisposable
             _enumerator.GetDefaultAudioEndpoint(EDataFlowRender, ERoleConsole, out var device),
             "IMMDeviceEnumerator::GetDefaultAudioEndpoint");
         _device = device ?? throw new WasapiLoopbackCaptureException(
-            AudclntEUnsupportedFormat,
+            EFail,
             "默认渲染设备不可用");
 
         var audioClientId = typeof(IAudioClient).GUID;
@@ -205,7 +215,7 @@ public sealed class WasapiLoopbackCapture : IDisposable
             _device.Activate(ref audioClientId, ClsCtxAll, IntPtr.Zero, out var audioClientObject),
             "IMMDevice::Activate");
         _audioClient = audioClientObject as IAudioClient
-            ?? throw new WasapiLoopbackCaptureException(AudclntEUnsupportedFormat, "无法获取 IAudioClient");
+            ?? throw new WasapiLoopbackCaptureException(ENoInterface, "无法获取 IAudioClient");
 
         ThrowIfFailed(_audioClient.GetMixFormat(out var format), "IAudioClient::GetMixFormat");
         _mixFormat = format;
@@ -228,7 +238,7 @@ public sealed class WasapiLoopbackCapture : IDisposable
             _audioClient.GetService(ref captureClientId, out var captureClientObject),
             "IAudioClient::GetService");
         _captureClient = captureClientObject as IAudioCaptureClient
-            ?? throw new WasapiLoopbackCaptureException(AudclntEUnsupportedFormat, "无法获取 IAudioCaptureClient");
+            ?? throw new WasapiLoopbackCaptureException(ENoInterface, "无法获取 IAudioCaptureClient");
 
         ThrowIfFailed(_audioClient.Start(), "IAudioClient::Start");
     }
@@ -238,7 +248,7 @@ public sealed class WasapiLoopbackCapture : IDisposable
         try
         {
             var captureClient = _captureClient
-                ?? throw new WasapiLoopbackCaptureException(AudclntEUnsupportedFormat, "采集客户端未初始化");
+                ?? throw new WasapiLoopbackCaptureException(EFail, "采集客户端未初始化");
 
             while (!_stopSignal.IsSet)
             {
