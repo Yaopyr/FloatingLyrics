@@ -27,6 +27,56 @@
            SizeChanged="OnWindowSizeChanged"
            Closing="OnWindowClosing"
            Closed="OnWindowClosed">
+    <hc:Window.Resources>
+        <Style x:Key="SettingsTabItemStyle" TargetType="{x:Type hc:TabItem}">
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextPrimary}" />
+            <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeTokens.Stroke}" />
+            <Setter Property="BorderThickness" Value="1,0,1,1" />
+            <Setter Property="Padding" Value="10,0,0,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type hc:TabItem}">
+                        <Grid SnapsToDevicePixels="True" Background="Transparent">
+                            <Border x:Name="MainBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" />
+                            <Border x:Name="SelectedBackground"
+                                    Margin="0,0,0,-1"
+                                    Background="{DynamicResource SecondaryRegionBrush}"
+                                    Visibility="Collapsed" />
+                            <ContentPresenter x:Name="ContentPresenter"
+                                              ContentSource="Header"
+                                              Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True"
+                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                            <Border x:Name="SelectedUnderline"
+                                    Height="2"
+                                    VerticalAlignment="Bottom"
+                                    Background="{DynamicResource ThemeTokens.Accent}"
+                                    Visibility="Collapsed" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Panel.ZIndex" Value="1" />
+                                <Setter TargetName="SelectedBackground" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="SelectedUnderline" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ContentPresenter" Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </hc:Window.Resources>
+
     <hc:Window.NonClientAreaContent>
         <Border x:Name="TitleBar"
                 Height="48"
@@ -202,6 +252,7 @@
                            x:Name="InspectorTabs"
                            Background="Transparent"
                            BorderThickness="0"
+                           ItemContainerStyle="{StaticResource SettingsTabItemStyle}"
                            IsTabFillEnabled="True"
                            ShowOverflowButton="False"
                            HorizontalContentAlignment="Stretch"
