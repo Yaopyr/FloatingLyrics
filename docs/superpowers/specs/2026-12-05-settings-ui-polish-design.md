@@ -157,7 +157,7 @@ ShowOverflowButton="False"
 IsTabFillEnabled="True"
 ```
 
-`TabPanel` 在 `IsTabFillEnabled=True` 时按 `TabControl.ActualWidth` 平分三个页签，并会在每次测量时更新，因此 380px 与 340px 检查器宽度都成立。保留 HandyControl 页签的选中外观与切换动效，不额外改模板。
+`TabPanel` 在 `IsTabFillEnabled=True` 时按 `TabControl.ActualWidth` 平分三个页签。该宽度在 resize 的测量阶段仍是上一轮的值，因此 `SettingsWindow.ApplyInspectorWidth` 会在布局提交后以 `DispatcherPriority.Loaded` 失效 HandyControl 的 `PART_HeaderPanel`，让 380px 与 340px 两个宽度都落在等分结果上。保留 HandyControl 页签的选中外观与切换动效，不额外改模板。
 
 ### 6.3 分组卡片
 
@@ -424,7 +424,7 @@ dotnet test FloatingLyrics.sln -c Debug
 | `hc:ColorPicker` 在单元测试/独立面板构造时缺少主题资源 | 面板构造抛异常 | 懒创建（第一次点击才实例化），测试只构造面板不打开 Popup；必要时在测试宿主合并 HC 主题字典 |
 | 取色器吸管在 `StaysOpen=False` 下点击屏幕取样会关闭弹层 | 吸管不可用 | 取色器 `PART_ButtonDropper` 选中期间把 Popup 临时设为 `StaysOpen=True`，取消选中或确认后恢复；若仍不稳定，验收时明确不承诺吸管 |
 | alpha 钳制与取色器内部绑定互相触发 | 拖动色板时颜色跳变 | 用 `_syncing` 标志保护；确认路径始终 `Color.FromRgb` 去 alpha |
-| `IsTabFillEnabled` 在 340px 下测量异常 | 页签宽度不对 | 固定 `TabItemWidth` 为 `(检查器宽度 - 边框)/3`，在 `ApplyInspectorWidth` 时同步 |
+| `TabPanel` 的 `ActualWidth` 在 resize 测量阶段滞后一轮 | 页签宽度落在旧宽度上，溢出或留空 | `ApplyInspectorWidth` 在布局提交后以 Loaded 优先级失效 `PART_HeaderPanel`；固定 `TabItemWidth` 不可行（`TabPanel` 会缓存 `_oldSize`） |
 | 标题栏拖动吃掉按钮点击 | 按钮失效 | `IsInteractiveSource` 祖先检查；手动逐按钮验证 |
 | 卡片 + gutter 让最小宽度行变挤 | 滑块过窄/裁切 | 减小卡片内边距或在 340px 下减少标签列宽；以手动截图验收为准 |
 | 自定义色板编辑行两行布局后仍超宽 | 预设被裁 | 预设 `WrapPanel` 已可换行；若 340px 仍溢出，减少预设间距或每行 8 个，保持可换行 |
