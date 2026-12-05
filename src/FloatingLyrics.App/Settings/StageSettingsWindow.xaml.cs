@@ -76,6 +76,10 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         AppearanceSection.ResetRequested += OnAppearanceResetRequested;
         AnimationSection.Initialize(_session);
         AnimationSection.ResetRequested += OnAnimationResetRequested;
+
+        ConfirmReset = ShowResetConfirmation;
+        ConfirmResetAll = ShowResetAllConfirmation;
+        SystemSection.Initialize(_session, _hotkeys, () => ConfirmResetAll());
         SystemSection.ResetRequested += OnSystemResetRequested;
 
         _notificationTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
@@ -84,7 +88,6 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         };
         _notificationTimer.Tick += OnNotificationTimerTick;
 
-        ConfirmReset = ShowResetConfirmation;
         UpdateSaveStatus(_session.SaveStatus);
         UpdateFooter();
         UpdatePreviewButton();
@@ -107,6 +110,12 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     /// without opening a modal window; the default shows the modal dialog.
     /// </summary>
     internal Func<SettingsScope, bool> ConfirmReset { get; set; }
+
+    /// <summary>
+    /// Confirmation gate for the global reset. The panel's maintenance button
+    /// and the <c>[⋯]</c> menu share it so both paths show the same dialog.
+    /// </summary>
+    internal Func<bool> ConfirmResetAll { get; set; }
 
     /// <summary>Shows the window and brings it to the foreground without making it topmost.</summary>
     public void ShowOrActivate()
@@ -202,6 +211,13 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
             return;
         }
 
+        // Defaults have autostart off; clear the Run entry before the config
+        // reload so the switch and the registry cannot disagree.
+        if (scope == SettingsScope.System)
+        {
+            SystemPanel.ClearAutoStartEntry();
+        }
+
         _session.ResetScope(scope);
         _session.Notify($"已恢复「{ScopeName(scope)}」默认设置");
     }
@@ -295,6 +311,8 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         AppearanceSection.Dispose();
         AnimationSection.ResetRequested -= OnAnimationResetRequested;
         AnimationSection.Dispose();
+        SystemSection.ResetRequested -= OnSystemResetRequested;
+        SystemSection.Dispose();
         Topology.Dispose();
         _overlay.ClearIdleGlyphCache();
         StopPreview();
@@ -404,6 +422,15 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         MoreButton.ContextMenu.IsOpen = true;
     }
 
+    private void OnOpenConfigDirectoryClick(object sender, RoutedEventArgs e) =>
+        SystemSection.OpenConfigDirectory();
+
+    private void OnResetAllClick(object sender, RoutedEventArgs e) =>
+        SystemSection.RequestResetAll();
+
+    private void OnAboutClick(object sender, RoutedEventArgs e) =>
+        SystemSection.ShowAbout();
+
     private void OnNotified(string message, bool isError)
     {
         if (_disposed || !IsInitialized)
@@ -457,7 +484,13 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     private void OnLayoutResetRequested(object? sender, EventArgs e) =>
         RequestResetScope(SettingsScope.Layout);
 
-    private bool ShowResetConfirmation(SettingsScope scope)
+    private bool ShowResetConfirmation(SettingsScope scope) =>
+        ShowConfirmation($"将只恢复「{ScopeName(scope)}」设置为默认值，确定继续吗？");
+
+    private bool ShowResetAllConfirmation() =>
+        ShowConfirmation("将恢复全部设置为默认值，确定继续吗？");
+
+    private bool ShowConfirmation(string messageText)
     {
         var dialog = new Window
         {
@@ -475,7 +508,7 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
 
         var message = new TextBlock
         {
-            Text = $"将只恢复「{ScopeName(scope)}」设置为默认值，确定继续吗？",
+            Text = messageText,
             TextWrapping = TextWrapping.Wrap,
             FontSize = 13,
             Margin = new Thickness(0, 0, 0, 16),

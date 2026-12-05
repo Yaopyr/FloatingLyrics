@@ -83,9 +83,9 @@
                         Click="OnMoreClick">
                     <Button.ContextMenu>
                         <ContextMenu>
-                            <MenuItem Header="打开配置目录" IsEnabled="False" />
-                            <MenuItem Header="恢复默认设置" IsEnabled="False" />
-                            <MenuItem Header="关于" IsEnabled="False" />
+                            <MenuItem Header="打开配置目录" Click="OnOpenConfigDirectoryClick" />
+                            <MenuItem Header="恢复默认设置" Click="OnResetAllClick" />
+                            <MenuItem Header="关于" Click="OnAboutClick" />
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
