@@ -337,29 +337,9 @@ FlyIn   → Animation.FlyIn
 - 保留 `PerspectiveOff_DisablesDependentRowsAndKeepsTheSwitchUsable` 等联动测试。
 - 新增一条冒烟断言：三个组的标题/关键行仍存在（可选，若没有合适的可视断言则省略）。
 
-### 6.8 拓扑虚线框
+### 6.8 拓扑虚线框（后续已移除）
 
-`MonitorTopologyView.xaml`：
-
-1. 标签加底色药丸，放到**左下角**，并置于虚线框上层（Grid 子元素顺序：先虚线 `Canvas`，后标签），这样默认落在左上角的虚线框不会被药丸盖住：
-
-```xml
-<Border Background="{DynamicResource ThemeTokens.PanelBackground}"
-        CornerRadius="3"
-        Padding="4,2"
-        Margin="4"
-        HorizontalAlignment="Left"
-        VerticalAlignment="Bottom">
-    <TextBlock Text="{Binding Label}" FontSize="10" ... />
-</Border>
-```
-
-药丸背景保持不透明；虚线框从药丸后面穿过时文字仍然清晰。
-
-2. 虚线框四边完整：在视图里用新增的纯函数 `MonitorTopology.InsetHint(hint, box.Width, box.Height, 1)` 把落点矩形夹进显示器框内（先夹尺寸、再夹位置），保证靠边放置时右/下边也不会被裁；不再额外给 `Canvas` 加 margin，避免双重偏移。`StrokeThickness="1.5"`、`StrokeDashArray="4 2"`、`Fill="#336E9BFF"` 提高可见度。
-3. `TooltipFor` 追加一句「虚线框为歌词落点示意」。
-
-`HintFor` / `HintInMonitor` 的落点数学不变；`InsetHint` 只做显示层的内缩夹紧，并补单元测试：左上角贴边、右下角贴边、矩形大于显示器框三种情况。
+后续用户要求删除显示器拓扑里的蓝色虚线落点框。拓扑现在只显示显示器框、左下角标签药丸和点击启用/停用；原设计中的落点示意、`HintFor` / `HintInMonitor` / `InsetHint` 计算与相关提示文案随本次调整一并删除。标签药丸的位置与样式保持原设计：左下角、带不透明底色。
 
 ### 6.9 滚动条遮挡
 

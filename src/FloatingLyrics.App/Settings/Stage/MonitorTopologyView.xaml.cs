@@ -13,21 +13,13 @@ internal sealed record MonitorTopologyItem(
     bool IsPrimary,
     bool IsEnabled,
     string Label,
-    string Tooltip,
-    Rect Hint)
-{
-    public Visibility HintVisibility =>
-        IsEnabled && Hint.Width > 0 && Hint.Height > 0 ? Visibility.Visible : Visibility.Collapsed;
-}
+    string Tooltip);
 
 /// <summary>
 /// Draws the real monitor arrangement as clickable boxes. Clicking a monitor
-/// toggles it in <c>Layout.Monitors</c> (an empty list means every monitor), and
-/// every enabled monitor shows a placement hint rectangle computed by
-/// <see cref="MonitorTopology.HintFor"/> with the same placement math the
-/// overlay uses. The view only recomputes on load, on a canvas resize, on a
-/// configuration change and on a monitor topology change; it never renders per
-/// frame.
+/// toggles it in <c>Layout.Monitors</c> (an empty list means every monitor).
+/// The view only recomputes on load, on a canvas resize, on a configuration
+/// change and on a monitor topology change; it never renders per frame.
 /// </summary>
 public partial class MonitorTopologyView : UserControl, IDisposable
 {
@@ -60,7 +52,7 @@ public partial class MonitorTopologyView : UserControl, IDisposable
         Refresh();
     }
 
-    /// <summary>Recomputes the boxes and their placement hints from current state.</summary>
+    /// <summary>Recomputes the boxes from current monitor and configuration state.</summary>
     internal void Refresh()
     {
         if (_disposed || _monitors is null || _session is null)
@@ -98,18 +90,13 @@ public partial class MonitorTopologyView : UserControl, IDisposable
         {
             var box = boxes[i];
             var monitor = monitors[i];
-            var isEnabled = enabledIds.Contains(box.Id);
-            var hint = isEnabled ? MonitorTopology.HintFor(monitor, box.Bounds, config) : default;
             items.Add(new MonitorTopologyItem(
                 box.Id,
                 box.Bounds,
                 box.IsPrimary,
-                isEnabled,
+                enabledIds.Contains(box.Id),
                 LabelFor(monitor),
-                TooltipFor(monitor),
-                isEnabled
-                    ? MonitorTopology.InsetHint(hint, box.Bounds.Width, box.Bounds.Height, 1)
-                    : hint));
+                TooltipFor(monitor)));
         }
 
         MonitorBoxes.ItemsSource = items;
@@ -173,5 +160,5 @@ public partial class MonitorTopologyView : UserControl, IDisposable
     }
 
     private static string TooltipFor(MonitorInfo monitor) =>
-        $"{monitor.Id}\n{monitor.Bounds.Width:0}×{monitor.Bounds.Height:0} · 点击启用/停用\n虚线框为歌词落点示意";
+        $"{monitor.Id}\n{monitor.Bounds.Width:0}×{monitor.Bounds.Height:0} · 点击启用/停用";
 }

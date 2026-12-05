@@ -1,8 +1,6 @@
 using System.Windows;
 using FloatingLyrics.App.Overlay;
-using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.App.Settings.Stage;
-using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Placement;
 
 namespace FloatingLyrics.App.Tests.Settings;
@@ -190,123 +188,6 @@ public class MonitorTopologyTests
         var next = MonitorTopology.Toggle(monitors, Array.Empty<string>(), "\\\\.\\DISPLAY1");
 
         Assert.Empty(next);
-    }
-
-    [Fact]
-    public void HintInMonitor_MapsToMonitorLocalCoordinates()
-    {
-        // The second monitor starts at x = 1920; the hint is relative to that
-        // monitor, not to the whole canvas.
-        var monitor = new PixelRect(1920, 0, 1920, 1080);
-        var anchor = new PixelRect(2100, 300, 816, 279);
-
-        var hint = MonitorTopology.HintInMonitor(
-            anchor,
-            monitor,
-            scale: 0.15,
-            padding: 120,
-            contentWidth: 576,
-            contentHeight: 39.2);
-
-        Assert.Equal((2100 + 120 - 1920) * 0.15, hint.X, 6);
-        Assert.Equal((300 + 120) * 0.15, hint.Y, 6);
-        Assert.Equal(576 * 0.15, hint.Width, 6);
-        Assert.Equal(39.2 * 0.15, hint.Height, 6);
-    }
-
-    /// <summary>
-    /// The view binds the hint inside each monitor border, so the hint has to be
-    /// monitor-local. Adding the canvas box origin again shifts the second
-    /// monitor's hint beyond its own border, where it is clipped away.
-    /// </summary>
-    [Fact]
-    public void HintFor_TwoSideBySideMonitors_StaysInsideEachOwnMonitorBox()
-    {
-        var monitors = new[]
-        {
-            Monitor("\\\\.\\DISPLAY1", 0, 0, 1920, 1080, isPrimary: true),
-            Monitor("\\\\.\\DISPLAY2", 1920, 0, 1920, 1080),
-        };
-        var boxes = MonitorTopology.Layout(monitors, canvasWidth: 600, canvasHeight: 200, padding: 8);
-        var config = AppConfig.CreateDefault();
-
-        for (var i = 0; i < monitors.Length; i++)
-        {
-            var box = boxes[i].Bounds;
-            var hint = MonitorTopology.HintFor(monitors[i], box, config);
-
-            Assert.True(hint.Width > 0 && hint.Height > 0, $"monitor {i} has no hint");
-            Assert.True(hint.Left >= -Tolerance, $"monitor {i} hint {hint} starts left of its box");
-            Assert.True(hint.Top >= -Tolerance, $"monitor {i} hint {hint} starts above its box");
-            Assert.True(
-                hint.Right <= box.Width + Tolerance,
-                $"monitor {i} hint {hint} exceeds box width {box.Width}");
-            Assert.True(
-                hint.Bottom <= box.Height + Tolerance,
-                $"monitor {i} hint {hint} exceeds box height {box.Height}");
-        }
-    }
-
-    [Fact]
-    public void HintFor_SingleCentredMonitor_StaysInsideTheMonitorBox()
-    {
-        var monitor = Monitor("\\\\.\\DISPLAY1", 0, 0, 1920, 1080, isPrimary: true);
-        var box = Assert.Single(
-            MonitorTopology.Layout(new[] { monitor }, canvasWidth: 600, canvasHeight: 200, padding: 0)).Bounds;
-
-        var hint = MonitorTopology.HintFor(monitor, box, AppConfig.CreateDefault());
-
-        Assert.True(hint.Width > 0 && hint.Height > 0);
-        Assert.True(hint.Left >= -Tolerance);
-        Assert.True(hint.Top >= -Tolerance);
-        Assert.True(hint.Right <= box.Width + Tolerance);
-        Assert.True(hint.Bottom <= box.Height + Tolerance);
-    }
-
-    [Fact]
-    public void HintFor_UsesTheOverlayContentLimitInsteadOfTheRawRatio()
-    {
-        var monitor = Monitor("\\\\.\\DISPLAY1", 0, 0, 800, 600, isPrimary: true);
-        var box = Assert.Single(
-            MonitorTopology.Layout(new[] { monitor }, canvasWidth: 600, canvasHeight: 200, padding: 0)).Bounds;
-        var config = AppConfig.CreateDefault();
-        config.Layout.MaxWidthRatio = 1.0;
-
-        var hint = MonitorTopology.HintFor(monitor, box, config);
-
-        // An 800 px monitor with 120 DIP padding on each side leaves 560 px of
-        // visible content, exactly like LinePreparation.Plan.
-        var expectedContent = LineFit.ContentLimit(
-            800,
-            800,
-            LinePreparation.PaddingPixels(dpiScale: 1.0));
-        Assert.Equal(560, expectedContent, 6);
-        Assert.Equal(expectedContent * (box.Width / 800), hint.Width, 6);
-        Assert.True(hint.Width < box.Width);
-    }
-
-    [Fact]
-    public void InsetHint_ShiftsTopLeftInsideTheBox()
-    {
-        var result = MonitorTopology.InsetHint(new Rect(0, 0, 40, 10), 100, 40, 1);
-
-        Assert.Equal(new Rect(1, 1, 40, 10), result);
-    }
-
-    [Fact]
-    public void InsetHint_ShiftsBottomRightInsideTheBox()
-    {
-        var result = MonitorTopology.InsetHint(new Rect(60, 30, 40, 10), 100, 40, 1);
-
-        Assert.Equal(new Rect(59, 29, 40, 10), result);
-    }
-
-    [Fact]
-    public void InsetHint_ClampsRectLargerThanTheBox()
-    {
-        var result = MonitorTopology.InsetHint(new Rect(0, 0, 200, 100), 100, 40, 1);
-
-        Assert.Equal(new Rect(1, 1, 98, 38), result);
     }
 
     // WPF's Rect.IntersectsWith treats touching edges as an intersection, so

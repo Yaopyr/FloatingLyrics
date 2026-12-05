@@ -55,17 +55,6 @@
                                 </Style>
                             </Border.Style>
                             <Grid>
-                                <Canvas ClipToBounds="True" IsHitTestVisible="False">
-                                    <Rectangle Width="{Binding Hint.Width}"
-                                               Height="{Binding Hint.Height}"
-                                               Canvas.Left="{Binding Hint.X}"
-                                               Canvas.Top="{Binding Hint.Y}"
-                                               Fill="#336E9BFF"
-                                               Stroke="{DynamicResource ThemeTokens.Accent}"
-                                               StrokeThickness="1.5"
-                                               StrokeDashArray="4 2"
-                                               Visibility="{Binding HintVisibility}" />
-                                </Canvas>
                                 <Border Background="{DynamicResource ThemeTokens.PanelBackground}"
                                         CornerRadius="3"
                                         Padding="4,2"
