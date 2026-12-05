@@ -39,11 +39,12 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         new("黑体", "Black"),
     ];
 
+    // Only the two modes the renderer implements (LineStyleFactory special-cases
+    // RandomColor; Gradient falls through to single colour and is not offered).
     private static readonly SettingOption[] ColorModeOptions =
     [
         new("单色", ColorMode.SingleColor),
         new("随机彩色", ColorMode.RandomColor),
-        new("渐变", ColorMode.Gradient),
     ];
 
     private static readonly SettingOption[] PaletteOptions =
@@ -212,13 +213,16 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             ColorGlowToggle.IsChecked = config.Animation.ColorGlow;
             SplitModeBox.SelectedValue = lyrics.SplitMode;
             TranslationToggle.IsChecked = lyrics.ShowTranslation;
+
+            // Apply the enable/disable rules while _syncing is still set: moving
+            // focus off a row that an external reload just disabled raises
+            // LostKeyboardFocus, and that commit must not write back.
+            UpdateEnabledStates(appearance);
         }
         finally
         {
             _syncing = false;
         }
-
-        UpdateEnabledStates(appearance);
     }
 
     private void UpdateEnabledStates(AppearanceConfig appearance)
@@ -234,6 +238,10 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         SetRowEnabled(PaletteRow, !singleColor);
         SingleColorHint.Visibility = singleColor ? Visibility.Collapsed : Visibility.Visible;
         PaletteHint.Visibility = singleColor ? Visibility.Visible : Visibility.Collapsed;
+
+        var variation = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
+        SetRowEnabled(VariationRow, variation);
+        VariationHint.Visibility = variation ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private static void SetRowEnabled(FrameworkElement row, bool enabled)
@@ -361,6 +369,11 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         }
 
         var hex = ColorHex.ToHex(color);
+        if (string.Equals(_session.Current.Appearance.SingleColor, hex, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         _session.Update(config => config.Appearance.SingleColor = hex);
     }
 
@@ -372,6 +385,11 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         }
 
         var hex = ColorHex.ToHex(color);
+        if (string.Equals(_session.Current.Appearance.OutlineColor, hex, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         _session.Update(config => config.Appearance.OutlineColor = hex);
     }
 

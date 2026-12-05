@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -113,6 +114,17 @@ public class AppearancePanelTests
     {
         using var fixture = new PanelFixture();
 
+        var changed = 0;
+        var saving = 0;
+        fixture.Session.Changed += _ => changed++;
+        fixture.Session.SaveStatusChanged += status =>
+        {
+            if (status == SaveStatus.Saving)
+            {
+                saving++;
+            }
+        };
+
         // Write through ConfigService directly, the way a hand-edited file or a
         // hot reload would; the panel must mirror it, not fight it.
         fixture.Config.Update(config =>
@@ -121,10 +133,56 @@ public class AppearancePanelTests
             config.Appearance.OutlineEnabled = false;
         });
 
+        // Exactly one Changed event comes from the external write. A panel
+        // write-back would raise a second event and a Saving status.
+        Assert.Equal(1, changed);
+        Assert.Equal(0, saving);
         Assert.Equal(72, fixture.Panel.FontSizeSlider.Value);
         Assert.False(fixture.Panel.OutlineColorRow.IsEnabled);
         Assert.Equal(72, fixture.Config.Current.Appearance.FontSize);
         Assert.False(fixture.Config.Current.Appearance.OutlineEnabled);
+    });
+
+    [StaFact]
+    public void ColorModeOptions_ExposeOnlyRendererSupportedModes() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        var labels = fixture.Panel.ColorModeBox.Items
+            .Cast<SettingOption>()
+            .Select(option => option.Label)
+            .ToArray();
+
+        Assert.Equal(new[] { "单色", "随机彩色" }, labels);
+    });
+
+    [StaFact]
+    public void VariationModeOff_DisablesRandomAmplitudeRow() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        fixture.Session.Update(config =>
+            config.Appearance.FontSizeVariationMode = FontSizeVariationMode.Off);
+
+        Assert.False(fixture.Panel.VariationRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.VariationRow.Opacity, 3);
+        Assert.Equal(Visibility.Visible, fixture.Panel.VariationHint.Visibility);
+
+        fixture.Session.Update(config =>
+            config.Appearance.FontSizeVariationMode = FontSizeVariationMode.WholeLine);
+
+        Assert.True(fixture.Panel.VariationRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.VariationRow.Opacity, 3);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.VariationHint.Visibility);
+    });
+
+    [StaFact]
+    public void OutlineThickness_KeepsTwoDecimalPlaces() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.Equal(2, fixture.Panel.OutlineThicknessBox.DecimalPlaces ?? -1);
+        Assert.Equal(0.52, fixture.Panel.OutlineThicknessBox.Value, 3);
     });
 
     private static void RaiseLostKeyboardFocus(TextBox textBox) =>
