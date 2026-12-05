@@ -85,10 +85,9 @@ public sealed partial class OverlayManager
         var dpr = Math.Clamp(line.DpiScale, 1, 2);
         var paddingPixels = (int)Math.Ceiling(DustCropPaddingDip * dpr);
 
-        // The line surface draws straight into its DIB, so the snapshot is one
-        // copy into the shared dust buffer; the buffer is released when the
-        // dissolve closes. The line surface can still close immediately and no
-        // per-line managed frame stays alive.
+        // The line surface draws straight into its DIB, so the dust exit copies
+        // only the ink bounding box out of it; the surface can close
+        // immediately and no per-line managed frame stays alive.
         var snapshotWidth = line.Surface.PixelWidth;
         var snapshotHeight = line.Surface.PixelHeight;
         var snapshotLength = snapshotWidth * snapshotHeight * 4;
@@ -98,20 +97,11 @@ public sealed partial class OverlayManager
             return false;
         }
 
-        var snapshot = _dustSnapshot;
-        if (snapshot is null || snapshot.Length < snapshotLength)
-        {
-            snapshot = new byte[snapshotLength];
-            _dustSnapshot = snapshot;
-        }
-
-        linePixels[..snapshotLength].CopyTo(snapshot);
-
         var glyphWidths = line.MotionMode == MotionMode.PerCharacter
             ? line.Plan.Glyphs.Select(glyph => glyph.Bitmap.Width).ToList()
             : null;
         var dust = DustExit.Create(
-            snapshot,
+            linePixels,
             snapshotWidth,
             snapshotHeight,
             dpr,
@@ -121,7 +111,6 @@ public sealed partial class OverlayManager
         if (dust.ParticleCount == 0)
         {
             dust.Dispose();
-            _dustSnapshot = null;
             return false;
         }
 
@@ -136,7 +125,6 @@ public sealed partial class OverlayManager
         catch (Win32Exception ex)
         {
             dust.Dispose();
-            _dustSnapshot = null;
             AppLog.Error(
                 $"Dust surface creation failed (Win32 error {ex.NativeErrorCode}); falling back to fade.",
                 ex);
@@ -187,7 +175,6 @@ public sealed partial class OverlayManager
             dust.Dispose();
             fading.Dust = null;
             fading.DustSurface = null;
-            _dustSnapshot = null;
             return false;
         }
 
@@ -270,14 +257,6 @@ public sealed partial class OverlayManager
 
     private void CloseFading(FadingLine fading)
     {
-        // The dust snapshot is only valid while its dissolve runs. Drop the
-        // manager's reference as soon as the dust entry closes, so it is freed
-        // at the end of the dissolve rather than at overall idle.
-        if (fading.Dust is not null)
-        {
-            _dustSnapshot = null;
-        }
-
         fading.Line.Surface.Close();
         fading.DustSurface?.Close();
         fading.Dust?.Dispose();

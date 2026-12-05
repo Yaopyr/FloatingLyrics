@@ -69,6 +69,12 @@ public sealed class DustExit : IDisposable
 
     public int ParticleCount => _particles.Length;
 
+    /// <summary>Width of the cropped ink-bounds snapshot; exposed for tests.</summary>
+    internal int SnapshotPixelWidth => _snapshotWidth;
+
+    /// <summary>Height of the cropped ink-bounds snapshot; exposed for tests.</summary>
+    internal int SnapshotPixelHeight => _snapshotHeight;
+
     /// <summary>Source blocks inside the snapshot; exposed so tests can verify bounds.</summary>
     public IReadOnlyList<DustSourceRect> SourceRects => _sourceRects;
 
@@ -80,14 +86,16 @@ public sealed class DustExit : IDisposable
 
     /// <summary>
     /// Splits <paramref name="frame"/> (top-down premultiplied BGRA32) into
-    /// particle blocks. <paramref name="glyphWidths"/> is optional; when given,
-    /// particles are mapped to the glyph whose horizontal span they fall in,
-    /// reproducing the per-character float/shake follow of the old dust exit.
+    /// particle blocks. Only the ink bounding box is copied into the snapshot;
+    /// particle positions stay in frame coordinates until that copy is made.
+    /// <paramref name="glyphWidths"/> is optional; when given, particles are
+    /// mapped to the glyph whose horizontal span they fall in, reproducing the
+    /// per-character float/shake follow of the old dust exit.
     /// <paramref name="paddingPixels"/> is the crop padding around the ink
     /// bounding box, chosen by the caller to preserve the old travel room.
     /// </summary>
     public static DustExit Create(
-        byte[] frame,
+        ReadOnlySpan<byte> frame,
         int width,
         int height,
         double dpr,
@@ -95,7 +103,6 @@ public sealed class DustExit : IDisposable
         int seed,
         IReadOnlyList<double>? glyphWidths = null)
     {
-        ArgumentNullException.ThrowIfNull(frame);
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(paddingPixels, 0);
@@ -152,26 +159,55 @@ public sealed class DustExit : IDisposable
             }
         }
 
-        // The dust buffer only needs the ink plus enough room for the particles
-        // to travel; the rest of the line window is empty padding.
+        // With no ink, keep the whole frame so the empty-frame behavior and
+        // buffer size stay the same.
+        if (inkMaxX <= inkMinX || inkMaxY <= inkMinY)
+        {
+            inkMinX = 0;
+            inkMinY = 0;
+            inkMaxX = width;
+            inkMaxY = height;
+        }
+
+        // Glyph mapping runs on the original frame-coordinate ink bounds,
+        // before the particles are remapped into the snapshot below.
+        if (glyphWidths is { Count: > 0 } && particles.Count > 0 && inkMaxX > inkMinX)
+        {
+            AssignParticleGlyphs(particles, inkMinX, inkMaxX, glyphWidths);
+        }
+
+        // The snapshot holds only the ink bounding box; pixels outside it are
+        // transparent and no particle ever samples them.
+        var snapshotWidth = inkMaxX - inkMinX;
+        var snapshotHeight = inkMaxY - inkMinY;
+        var snapshot = new byte[snapshotWidth * snapshotHeight * 4];
+        for (var row = 0; row < snapshotHeight; row++)
+        {
+            frame.Slice(((inkMinY + row) * width + inkMinX) * 4, snapshotWidth * 4)
+                .CopyTo(snapshot.AsSpan(row * snapshotWidth * 4));
+        }
+
+        foreach (var particle in particles)
+        {
+            particle.SourceX -= inkMinX;
+            particle.SourceY -= inkMinY;
+        }
+
+        // The crop is computed inside the snapshot; adding the snapshot origin
+        // back keeps the public offsets relative to the line surface.
         var (cropX, cropY, cropWidth, cropHeight) = ComputeCrop(
-            width,
-            height,
-            inkMinX,
-            inkMaxX,
-            inkMinY,
-            inkMaxY,
+            snapshotWidth,
+            snapshotHeight,
+            0,
+            snapshotWidth,
+            0,
+            snapshotHeight,
             paddingPixels);
 
         foreach (var particle in particles)
         {
             particle.X = particle.SourceX - cropX;
             particle.Y = particle.SourceY - cropY;
-        }
-
-        if (glyphWidths is { Count: > 0 } && particles.Count > 0 && inkMaxX > inkMinX)
-        {
-            AssignParticleGlyphs(particles, inkMinX, inkMaxX, glyphWidths);
         }
 
         var particleArray = particles.ToArray();
@@ -187,12 +223,12 @@ public sealed class DustExit : IDisposable
         }
 
         return new DustExit(
-            frame,
-            width,
-            height,
+            snapshot,
+            snapshotWidth,
+            snapshotHeight,
             dpr,
-            cropX,
-            cropY,
+            inkMinX + cropX,
+            inkMinY + cropY,
             cropWidth,
             cropHeight,
             particleArray,
@@ -368,7 +404,7 @@ public sealed class DustExit : IDisposable
     public void Dispose() => _disposed = true;
 
     private static bool HasVisiblePixels(
-        byte[] pixels,
+        ReadOnlySpan<byte> pixels,
         int width,
         int x,
         int y,
@@ -429,9 +465,9 @@ public sealed class DustExit : IDisposable
 
     private sealed class DustParticle
     {
-        public int SourceX { get; init; }
+        public int SourceX { get; set; }
 
-        public int SourceY { get; init; }
+        public int SourceY { get; set; }
 
         public int SourceWidth { get; init; }
 

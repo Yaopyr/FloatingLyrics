@@ -92,6 +92,35 @@ public class DustExitTests
     }
 
     [Fact]
+    public void Create_CopiesOnlyInkBoundsIntoSnapshot()
+    {
+        var frame = new byte[16 * 8 * 4];
+        FillOpaqueRed(frame, 16, 6, 2, 4, 4);
+        using var dust = DustExit.Create(frame, 16, 8, dpr: 1, paddingPixels: 2, seed: 3);
+
+        Assert.Equal(4, dust.SnapshotPixelWidth);
+        Assert.Equal(4, dust.SnapshotPixelHeight);
+        Assert.Equal(4, dust.OffsetX);
+        Assert.Equal(0, dust.OffsetY);
+    }
+
+    [Fact]
+    public void Render_MatchesExistingPlacementForOffsetInk()
+    {
+        var frame = new byte[16 * 8 * 4];
+        FillOpaqueRed(frame, 16, 6, 2, 4, 4);
+        using var dust = DustExit.Create(frame, 16, 8, dpr: 1, paddingPixels: 2, seed: 3);
+        var target = new byte[dust.PixelWidth * dust.PixelHeight * 4];
+
+        dust.Render(0, target, dust.PixelWidth, dust.PixelHeight);
+
+        // 4x4 red block at frame (6,2); crop padding 2 -> buffer 8x8, content at (2,2).
+        Assert.Equal(255, target[(2 * 8 + 2) * 4 + 3]);
+        Assert.Equal(255, target[(5 * 8 + 5) * 4 + 3]);
+        Assert.Equal(0, target[(0 * 8 + 0) * 4 + 3]);
+    }
+
+    [Fact]
     public void SourceRects_AlwaysLieInsideTheSnapshot()
     {
         var dust = DustExit.Create(CreateOpaqueRed(4, 4), 4, 4, dpr: 1, paddingPixels: 2, seed: 4242);

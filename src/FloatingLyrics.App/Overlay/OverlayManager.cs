@@ -52,7 +52,6 @@ public sealed partial class OverlayManager : IDisposable
     private readonly DispatcherTimer _idleTrimTimer;
     private readonly DispatcherTimer _topmostTimer;
     private VisibleLine? _previewLine;
-    private byte[]? _dustSnapshot;
     private string _glyphFontFamily;
     private string _glyphWeight;
     private string _displayDpiSignature;
@@ -443,12 +442,6 @@ public sealed partial class OverlayManager : IDisposable
             return;
         }
 
-        // The dust snapshot is only needed while a dissolve runs; drop the
-        // manager's reference before collecting so the collection can actually
-        // reclaim it. An in-flight dissolve keeps its own reference until it
-        // finishes, which is fine because it is already behind the idle point.
-        _dustSnapshot = null;
-
         GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
 
         var before = Environment.WorkingSet;
@@ -465,7 +458,6 @@ public sealed partial class OverlayManager : IDisposable
         }
 
         _disposed = true;
-        _dustSnapshot = null;
         _monitors.Changed -= OnMonitorsChanged;
         _monitorRefreshTimer.Stop();
         _monitorRefreshTimer.Tick -= OnMonitorRefreshTick;
