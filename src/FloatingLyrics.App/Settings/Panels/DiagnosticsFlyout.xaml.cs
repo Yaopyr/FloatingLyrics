@@ -1,0 +1,161 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using FloatingLyrics.App.Engine;
+using FloatingLyrics.App.Settings.Controls;
+using FloatingLyrics.Core.Config;
+using UserControl = System.Windows.Controls.UserControl;
+
+namespace FloatingLyrics.App.Settings.Panels;
+
+/// <summary>
+/// The diagnostics flyout opened from the top-bar song capsule (design doc
+/// section 10): the current song, the full match status, the read-only source
+/// id, the rematch action, the sync offset (slider + numeric box + unit) and a
+/// closable SMTC guidance banner. Writes go through
+/// <see cref="SettingsSession.Update"/>; the <c>_syncing</c> guard keeps an
+/// external config reload from writing the value back.
+/// </summary>
+public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
+{
+    private const string SourceIdPlaceholder = "—";
+
+    private SettingsSession? _session;
+    private LyricEngine? _engine;
+    private bool _syncing;
+    private bool _disposed;
+
+    public DiagnosticsFlyout()
+    {
+        InitializeComponent();
+
+        NumericRow.Wire(SyncOffsetSlider, SyncOffsetBox);
+
+        // NumericRow keeps the slider and the box in sync, so listening to the
+        // slider covers edits made in either control.
+        SyncOffsetSlider.ValueChanged += OnSyncOffsetChanged;
+
+        SmtcGuideText.Text = DiagnosticsText.SmtcGuideMessage;
+    }
+
+    /// <summary>Raised when the user closes the SMTC guidance banner.</summary>
+    internal event EventHandler? GuideDismissed;
+
+    /// <summary>Binds the flyout to the settings session and the lyric engine.</summary>
+    internal void Initialize(SettingsSession session, LyricEngine engine)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(engine);
+
+        _session = session;
+        _engine = engine;
+
+        _session.Changed += OnSessionChanged;
+        ApplyConfig(_session.Current);
+        Refresh();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        SyncOffsetSlider.ValueChanged -= OnSyncOffsetChanged;
+
+        if (_session is not null)
+        {
+            _session.Changed -= OnSessionChanged;
+            _session = null;
+        }
+
+        _engine = null;
+    }
+
+    /// <summary>Re-reads the current song, status and source id from the engine.</summary>
+    internal void Refresh()
+    {
+        if (_disposed || _engine is null)
+        {
+            return;
+        }
+
+        var sample = _engine.CurrentSample;
+
+        TitleText.Text = DiagnosticsText.SongTitle(sample);
+        ArtistText.Text = DiagnosticsText.SongArtist(sample);
+        StatusText.Text = _engine.Status;
+
+        var sourceId = sample is { } current && !string.IsNullOrWhiteSpace(current.SourceId)
+            ? current.SourceId
+            : SourceIdPlaceholder;
+
+        // Only touch the text box when the id actually changes so an open
+        // selection is not cleared by the once-per-second refresh.
+        if (!string.Equals(SourceIdBox.Text, sourceId, StringComparison.Ordinal))
+        {
+            SourceIdBox.Text = sourceId;
+        }
+    }
+
+    /// <summary>Shows or hides the SMTC guidance banner.</summary>
+    internal void SetGuideVisible(bool visible) =>
+        SmtcGuideBanner.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnSessionChanged(AppConfig config) => ApplyConfig(config);
+
+    private void ApplyConfig(AppConfig config)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _syncing = true;
+        try
+        {
+            SyncOffsetSlider.Value = Math.Clamp(config.Lyrics.SyncOffsetSeconds, -5, 5);
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    private void OnSyncOffsetChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_syncing || _disposed || _session is null)
+        {
+            return;
+        }
+
+        var offset = Math.Round(SyncOffsetSlider.Value, 1);
+        _session.Update(config => config.Lyrics.SyncOffsetSeconds = offset);
+    }
+
+    private void OnRematchClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed || _engine is null || _session is null)
+        {
+            return;
+        }
+
+        if (_engine.CurrentSample is null)
+        {
+            _session.Notify("当前没有正在播放的歌曲，无法重新匹配", isError: true);
+            return;
+        }
+
+        _engine.RematchCurrentSong();
+        _session.Notify("正在重新匹配当前歌曲");
+        StatusText.Text = "正在重新匹配…";
+    }
+
+    private void OnDismissGuideClick(object sender, RoutedEventArgs e)
+    {
+        SetGuideVisible(false);
+        GuideDismissed?.Invoke(this, EventArgs.Empty);
+    }
+}

@@ -4,11 +4,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Settings.Theme;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Netease;
 
 namespace FloatingLyrics.App.Tests.Settings;
 
@@ -172,6 +176,35 @@ public class StageSettingsWindowTests
         window.ShowOrActivate();
     });
 
+    /// <summary>
+    /// The top-bar capsule is driven by the engine's current sample and status;
+    /// with no playback it must show the placeholder plus the waiting status.
+    /// </summary>
+    [StaFact]
+    public void Capsule_WithoutPlayback_ShowsTheWaitingSummary() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        Assert.Contains("未检测到正在播放的歌曲", window.SongCapsuleText.Text);
+        Assert.Contains("等待网易云音乐播放", window.SongCapsuleText.Text);
+    });
+
+    /// <summary>
+    /// The flyout's sync offset writes through the session: editing the numeric
+    /// box must land in the shared configuration, not only in the control.
+    /// </summary>
+    [StaFact]
+    public void FlyoutSyncOffset_WritesThroughTheSession() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        window.Diagnostics.SyncOffsetBox.Value = 2.0;
+
+        Assert.Equal(2.0, fixture.Config.Current.Lyrics.SyncOffsetSeconds);
+    });
+
     private sealed class WindowFixture : IDisposable
     {
         private readonly TempWorkspace _workspace = new();
@@ -183,6 +216,20 @@ public class StageSettingsWindowTests
             Monitors = new MonitorService();
             Overlay = new OverlayManager(Monitors, new GlyphBitmapCache(), Config);
             Hotkeys = new HotkeyManager();
+
+            // Task 13 makes the engine a required dependency. It is never started,
+            // so it never polls SMTC or hits the network; constructing it only
+            // gives the window a live CurrentSample/Status/StatusChanged source.
+            var lyrics = new LyricCacheStore(_workspace.LyricsDirectory);
+            Netease = new NeteaseClient(lyricCache: lyrics);
+            Engine = new LyricEngine(
+                new SmtcPlaybackWatcher(),
+                Netease,
+                new LyricScheduler(),
+                Overlay,
+                Config,
+                lyrics,
+                new SongMatchCacheStore(_workspace.SongMatchesPath));
         }
 
         public ConfigService Config { get; }
@@ -193,11 +240,17 @@ public class StageSettingsWindowTests
 
         public HotkeyManager Hotkeys { get; }
 
+        public NeteaseClient Netease { get; }
+
+        public LyricEngine Engine { get; }
+
         public StageSettingsWindow CreateWindow() =>
-            new(Config, Overlay, Monitors, engine: null, Hotkeys);
+            new(Config, Overlay, Monitors, Engine, Hotkeys);
 
         public void Dispose()
         {
+            Engine.Dispose();
+            Netease.Dispose();
             Hotkeys.Dispose();
             Overlay.Dispose();
             Monitors.Dispose();
@@ -237,11 +290,17 @@ public class StageSettingsWindowTests
             Root = Path.Combine(Path.GetTempPath(), "FloatingLyrics.StageSettingsWindowTests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Root);
             ConfigPath = Path.Combine(Root, "config.json");
+            LyricsDirectory = Path.Combine(Root, "lyrics");
+            SongMatchesPath = Path.Combine(Root, "song-matches.json");
         }
 
         public string Root { get; }
 
         public string ConfigPath { get; }
+
+        public string LyricsDirectory { get; }
+
+        public string SongMatchesPath { get; }
 
         public void Dispose()
         {

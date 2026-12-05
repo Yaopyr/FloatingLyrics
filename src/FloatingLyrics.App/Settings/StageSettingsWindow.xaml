@@ -47,22 +47,42 @@
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
 
-                <Border Grid.Column="1"
-                        x:Name="SongCapsule"
-                        MaxWidth="320"
+                <Button x:Name="SongCapsuleButton"
+                        Grid.Column="1"
                         Margin="16,0,0,0"
-                        Padding="10,3"
+                        Padding="0"
                         VerticalAlignment="Center"
-                        CornerRadius="12"
-                        Background="{DynamicResource ThemeTokens.PanelBackground}"
-                        BorderBrush="{DynamicResource ThemeTokens.Stroke}"
-                        BorderThickness="1">
-                    <TextBlock x:Name="SongCapsuleText"
-                               Text="♪ 未检测到正在播放的歌曲"
-                               FontSize="12"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
-                </Border>
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        ToolTip="播放诊断"
+                        AutomationProperties.Name="播放诊断"
+                        Click="OnCapsuleClick">
+                    <Border x:Name="SongCapsule"
+                            MaxWidth="320"
+                            Padding="10,3"
+                            CornerRadius="12"
+                            Background="{DynamicResource ThemeTokens.PanelBackground}"
+                            BorderBrush="{DynamicResource ThemeTokens.Stroke}"
+                            BorderThickness="1">
+                        <TextBlock x:Name="SongCapsuleText"
+                                   Text="♪ 未检测到正在播放的歌曲"
+                                   FontSize="12"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                    </Border>
+                </Button>
+
+                <Popup x:Name="DiagnosticsPopup"
+                       PlacementTarget="{Binding ElementName=SongCapsuleButton}"
+                       Placement="Bottom"
+                       HorizontalOffset="0"
+                       VerticalOffset="4"
+                       StaysOpen="False"
+                       AllowsTransparency="True"
+                       PopupAnimation="Fade">
+                    <panels:DiagnosticsFlyout x:Name="Diagnostics" />
+                </Popup>
 
                 <Button Grid.Column="3"
                         x:Name="PreviewButton"
@@ -95,11 +115,43 @@
 
     <Grid Background="{DynamicResource ThemeTokens.WindowBackground}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="28" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" x:Name="BodyGrid">
+        <Border x:Name="SmtcGuideBanner"
+                Grid.Row="0"
+                Padding="16,8"
+                Visibility="Collapsed"
+                Background="{DynamicResource ThemeTokens.PanelBackground}"
+                BorderBrush="{DynamicResource ThemeTokens.Warning}"
+                BorderThickness="3,0,0,1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="SmtcGuideBannerText"
+                           TextWrapping="Wrap"
+                           FontSize="11"
+                           Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                <Button x:Name="DismissSmtcGuideButton"
+                        Grid.Column="1"
+                        Content="关闭"
+                        Margin="12,0,0,0"
+                        Padding="8,2"
+                        VerticalAlignment="Center"
+                        FontSize="11"
+                        Cursor="Hand"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="{DynamicResource ThemeTokens.Accent}"
+                        Click="OnDismissSmtcGuideClick" />
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" x:Name="BodyGrid">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="1" />
@@ -162,7 +214,7 @@
             </hc:TabControl>
         </Grid>
 
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 Background="{DynamicResource ThemeTokens.PanelBackground}"
                 BorderBrush="{DynamicResource ThemeTokens.Stroke}"
                 BorderThickness="0,1,0,0">

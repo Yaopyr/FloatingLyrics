@@ -11,6 +11,8 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Playback;
+using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.App.Settings.Panels;
 using FloatingLyrics.App.Settings.Stage;
 using FloatingLyrics.App.Settings.Theme;
@@ -36,11 +38,15 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     private readonly ConfigService _config;
     private readonly OverlayManager _overlay;
     private readonly MonitorService _monitors;
-    private readonly LyricEngine? _engine;
+    private readonly LyricEngine _engine;
     private readonly HotkeyManager _hotkeys;
     private readonly SettingsSession _session;
     private readonly SystemThemeController _theme = new();
     private readonly DispatcherTimer _notificationTimer;
+    private readonly DispatcherTimer _songTimer;
+    private DateTimeOffset? _noSampleSince;
+    private bool _lastHadSample;
+    private bool _guideDismissed;
     private bool _disposed;
     private bool _closed;
     private bool _cleanedUp;
@@ -49,13 +55,13 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         ConfigService config,
         OverlayManager overlay,
         MonitorService monitors,
-        LyricEngine? engine,
+        LyricEngine engine,
         HotkeyManager hotkeys)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
-        _engine = engine;
+        _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
 
         InitializeComponent();
@@ -82,6 +88,20 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         SystemSection.Initialize(_session, _hotkeys, () => ConfirmResetAll());
         SystemSection.ResetRequested += OnSystemResetRequested;
 
+        // Diagnostics: the flyout mirrors the engine's status event, while the
+        // capsule and the source id refresh on the same one-second cadence the
+        // old playback page used.
+        Diagnostics.Initialize(_session, _engine);
+        Diagnostics.GuideDismissed += OnDiagnosticsGuideDismissed;
+        _engine.StatusChanged += OnEngineStatusChanged;
+        SmtcGuideBannerText.Text = DiagnosticsText.SmtcGuideMessage;
+
+        _songTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _songTimer.Tick += OnSongTimerTick;
+
         _notificationTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
         {
             Interval = TimeSpan.FromSeconds(2),
@@ -91,6 +111,7 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         UpdateSaveStatus(_session.SaveStatus);
         UpdateFooter();
         UpdatePreviewButton();
+        RefreshDiagnostics();
     }
 
     /// <summary>The live settings bridge used by the inspector sections.</summary>
@@ -99,8 +120,8 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     /// <summary>Display topology source; Task 8 binds it to the topology view.</summary>
     internal MonitorService Monitors => _monitors;
 
-    /// <summary>Lyrics engine; Task 13 uses it for the diagnostics flyout.</summary>
-    internal LyricEngine? Engine => _engine;
+    /// <summary>Lyrics engine; the diagnostics flyout reads the current song from it.</summary>
+    internal LyricEngine Engine => _engine;
 
     /// <summary>Global hotkey manager; Task 12 owns the hotkey editor.</summary>
     internal HotkeyManager Hotkeys => _hotkeys;
@@ -260,9 +281,20 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         }
 
         UpdatePreviewButton();
+
+        if (!_songTimer.IsEnabled)
+        {
+            _songTimer.Start();
+        }
+
+        RefreshDiagnostics();
     }
 
-    private void OnWindowClosing(object? sender, CancelEventArgs e) => _theme.Detach();
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        _songTimer.Stop();
+        _theme.Detach();
+    }
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -296,6 +328,16 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         _session.Dispose();
 
         _theme.Detach();
+
+        _engine.StatusChanged -= OnEngineStatusChanged;
+        _songTimer.Stop();
+        _songTimer.Tick -= OnSongTimerTick;
+        Diagnostics.GuideDismissed -= OnDiagnosticsGuideDismissed;
+        Diagnostics.Dispose();
+        if (IsInitialized)
+        {
+            DiagnosticsPopup.IsOpen = false;
+        }
 
         _notificationTimer.Stop();
         _notificationTimer.Tick -= OnNotificationTimerTick;
@@ -336,6 +378,100 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     }
 
     private void OnSaveStatusChanged(SaveStatus status) => UpdateSaveStatus(status);
+
+    private void OnEngineStatusChanged(string status) => Dispatch(RefreshDiagnostics);
+
+    private void OnSongTimerTick(object? sender, EventArgs e) => RefreshDiagnostics();
+
+    /// <summary>
+    /// Refreshes the capsule text and the flyout from the engine and updates the
+    /// SMTC guide visibility. Runs once per second while the window is open and
+    /// on every status change.
+    /// </summary>
+    private void RefreshDiagnostics()
+    {
+        if (_disposed || !IsInitialized)
+        {
+            return;
+        }
+
+        var sample = _engine.CurrentSample;
+        if (sample is null)
+        {
+            _lastHadSample = false;
+            _noSampleSince ??= DateTimeOffset.Now;
+        }
+        else
+        {
+            if (!_lastHadSample)
+            {
+                // A new playback episode may show the guide again after the
+                // user dismissed it during the previous idle period.
+                _guideDismissed = false;
+            }
+
+            _lastHadSample = true;
+            _noSampleSince = null;
+        }
+
+        var status = _engine.Status;
+        SongCapsuleText.Text = DiagnosticsText.CapsuleSummary(sample, status);
+        Diagnostics.Refresh();
+        UpdateSmtcGuide(sample, status);
+    }
+
+    private void UpdateSmtcGuide(PlaybackSample? sample, string status)
+    {
+        var waiting = _noSampleSince is { } since ? DateTimeOffset.Now - since : TimeSpan.Zero;
+        var show = !_guideDismissed && DiagnosticsText.ShouldShowSmtcGuide(sample, status, waiting);
+
+        SmtcGuideBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        Diagnostics.SetGuideVisible(show);
+    }
+
+    private void OnCapsuleClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RefreshDiagnostics();
+        DiagnosticsPopup.IsOpen = !DiagnosticsPopup.IsOpen;
+    }
+
+    private void OnDismissSmtcGuideClick(object sender, RoutedEventArgs e) => DismissSmtcGuide();
+
+    private void OnDiagnosticsGuideDismissed(object? sender, EventArgs e) => DismissSmtcGuide();
+
+    private void DismissSmtcGuide()
+    {
+        if (_disposed || !IsInitialized)
+        {
+            return;
+        }
+
+        _guideDismissed = true;
+        SmtcGuideBanner.Visibility = Visibility.Collapsed;
+        Diagnostics.SetGuideVisible(false);
+    }
+
+    private void Dispatch(Action action)
+    {
+        if (_disposed || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (Dispatcher.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, action);
+        }
+    }
 
     private void UpdateSaveStatus(SaveStatus status)
     {
