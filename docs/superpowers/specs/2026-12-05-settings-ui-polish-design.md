@@ -356,7 +356,7 @@ FlyIn   → Animation.FlyIn
 
 药丸背景保持不透明；虚线框从药丸后面穿过时文字仍然清晰。
 
-2. 虚线框四边完整：承载 `Rectangle` 的 `Canvas` 加 `Margin="1"`，并在视图里用新增的纯函数 `MonitorTopology.InsetHint(hint, box.Width, box.Height, 1)` 把落点矩形夹进显示器框内（先夹尺寸、再夹位置），保证靠边放置时右/下边也不会被裁。`StrokeThickness="1.5"`、`StrokeDashArray="4 2"`、`Fill="#336E9BFF"` 提高可见度。
+2. 虚线框四边完整：在视图里用新增的纯函数 `MonitorTopology.InsetHint(hint, box.Width, box.Height, 1)` 把落点矩形夹进显示器框内（先夹尺寸、再夹位置），保证靠边放置时右/下边也不会被裁；不再额外给 `Canvas` 加 margin，避免双重偏移。`StrokeThickness="1.5"`、`StrokeDashArray="4 2"`、`Fill="#336E9BFF"` 提高可见度。
 3. `TooltipFor` 追加一句「虚线框为歌词落点示意」。
 
 `HintFor` / `HintInMonitor` 的落点数学不变；`InsetHint` 只做显示层的内缩夹紧，并补单元测试：左上角贴边、右下角贴边、矩形大于显示器框三种情况。
