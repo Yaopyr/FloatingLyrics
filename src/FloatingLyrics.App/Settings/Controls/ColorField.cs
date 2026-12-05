@@ -17,21 +17,36 @@ namespace FloatingLyrics.App.Settings.Controls;
 /// Wraps an existing hex TextBox, a preset swatch Panel and an error TextBlock.
 /// Presets and committed hex input raise <see cref="ColorChanged"/>; external
 /// <see cref="SelectedColor"/> assignments only refresh the UI. Invalid hex
-/// shows the error row without changing the current colour.
+/// shows the error row without changing the current colour. An optional
+/// preview button opens the visual picker and mirrors the current colour.
 /// </summary>
-internal sealed class ColorField
+internal sealed class ColorField : IDisposable
 {
     private readonly TextBox _hexBox;
     private readonly TextBlock _errorText;
+    private readonly Button? _previewButton;
+    private readonly ColorPickerPopup? _picker;
     private Color _selectedColor = Colors.White;
 
-    public ColorField(TextBox hexBox, Panel swatchPanel, TextBlock errorText)
+    public ColorField(
+        TextBox hexBox,
+        Panel swatchPanel,
+        TextBlock errorText,
+        Button? previewButton = null)
     {
         _hexBox = hexBox;
         _errorText = errorText;
+        _previewButton = previewButton;
 
         hexBox.KeyDown += OnHexKeyDown;
         hexBox.LostKeyboardFocus += OnHexLostKeyboardFocus;
+
+        if (previewButton is not null)
+        {
+            _picker = new ColorPickerPopup();
+            _picker.Confirmed += OnPickerConfirmed;
+            previewButton.Click += OnPreviewClick;
+        }
 
         swatchPanel.Children.Clear();
         foreach (var hex in ColorPresets.Hex)
@@ -80,6 +95,23 @@ internal sealed class ColorField
 
     internal static IReadOnlyList<string> Presets => ColorPresets.Hex;
 
+    /// <summary>Commits a colour chosen in the visual picker through the normal change path.</summary>
+    internal void ApplyPickedColor(Color color) => ApplyUserColor(color);
+
+    public void Dispose()
+    {
+        if (_previewButton is not null)
+        {
+            _previewButton.Click -= OnPreviewClick;
+        }
+
+        if (_picker is not null)
+        {
+            _picker.Confirmed -= OnPickerConfirmed;
+            _picker.Dispose();
+        }
+    }
+
     /// <summary>
     /// Commits the typed hex on Enter or focus loss. On invalid input the text
     /// stays visible for correction and the current colour is kept.
@@ -105,8 +137,20 @@ internal sealed class ColorField
     private void RefreshUi()
     {
         _errorText.Visibility = Visibility.Collapsed;
-        _hexBox.Text = ColorHex.ToHex(_selectedColor);
+        var hex = ColorHex.ToHex(_selectedColor);
+        _hexBox.Text = hex;
+
+        if (_previewButton is not null)
+        {
+            _previewButton.Background = CreateBrush(_selectedColor);
+            _previewButton.ToolTip = hex;
+        }
     }
+
+    private void OnPreviewClick(object sender, RoutedEventArgs e) =>
+        _picker?.Open(_selectedColor, (FrameworkElement)sender);
+
+    private void OnPickerConfirmed(object? sender, Color color) => ApplyPickedColor(color);
 
     private void OnHexKeyDown(object sender, KeyEventArgs e)
     {

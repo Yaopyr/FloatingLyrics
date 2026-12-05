@@ -94,9 +94,17 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         NumericRow.Wire(GlowSlider, GlowBox);
         NumericRow.Wire(VariationSlider, VariationBox);
 
-        _singleColorField = new ColorField(SingleColorHex, SingleColorSwatches, SingleColorError);
+        _singleColorField = new ColorField(
+            SingleColorHex,
+            SingleColorSwatches,
+            SingleColorError,
+            SingleColorPreview);
         _singleColorField.ColorChanged += OnSingleColorChanged;
-        _outlineColorField = new ColorField(OutlineColorHex, OutlineColorSwatches, OutlineColorError);
+        _outlineColorField = new ColorField(
+            OutlineColorHex,
+            OutlineColorSwatches,
+            OutlineColorError,
+            OutlineColorPreview);
         _outlineColorField.ColorChanged += OnOutlineColorChanged;
 
         _paletteEditor = new PaletteEditorView();
@@ -175,7 +183,9 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         TranslationToggle.Unchecked -= OnToggleChanged;
 
         _singleColorField.ColorChanged -= OnSingleColorChanged;
+        _singleColorField.Dispose();
         _outlineColorField.ColorChanged -= OnOutlineColorChanged;
+        _outlineColorField.Dispose();
         _paletteEditor.Dispose();
 
         if (_session is not null)

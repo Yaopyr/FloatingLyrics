@@ -42,6 +42,23 @@
             <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.Danger}" />
             <Setter Property="Visibility" Value="Collapsed" />
         </Style>
+        <Style x:Key="ColorPreviewButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="44" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeTokens.Stroke}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <Grid x:Name="RootGrid" Margin="16,12,8,12">
@@ -270,10 +287,22 @@
 
                         <StackPanel x:Name="SingleColorRow" Margin="0,0,0,8">
                             <TextBlock Text="单色" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
-                            <hc:TextBox x:Name="SingleColorHex"
-                                        MaxLength="7"
-                                        hc:InfoElement.Placeholder="#RRGGBB"
-                                        AutomationProperties.Name="单色 HEX" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="SingleColorPreview"
+                                        Style="{StaticResource ColorPreviewButtonStyle}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="单色预览" />
+                                <hc:TextBox x:Name="SingleColorHex"
+                                            Grid.Column="1"
+                                            MaxLength="7"
+                                            hc:InfoElement.Placeholder="#RRGGBB"
+                                            AutomationProperties.Name="单色 HEX" />
+                            </Grid>
                             <WrapPanel x:Name="SingleColorSwatches" Margin="0,6,0,0" />
                             <TextBlock x:Name="SingleColorError"
                                        Text="请输入 #RRGGBB 格式的颜色值。"
@@ -305,10 +334,22 @@
 
                         <StackPanel x:Name="OutlineColorRow" Margin="0,0,0,8">
                             <TextBlock Text="描边颜色" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
-                            <hc:TextBox x:Name="OutlineColorHex"
-                                        MaxLength="7"
-                                        hc:InfoElement.Placeholder="#RRGGBB"
-                                        AutomationProperties.Name="描边颜色 HEX" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="OutlineColorPreview"
+                                        Style="{StaticResource ColorPreviewButtonStyle}"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="描边颜色预览" />
+                                <hc:TextBox x:Name="OutlineColorHex"
+                                            Grid.Column="1"
+                                            MaxLength="7"
+                                            hc:InfoElement.Placeholder="#RRGGBB"
+                                            AutomationProperties.Name="描边颜色 HEX" />
+                            </Grid>
                             <WrapPanel x:Name="OutlineColorSwatches" Margin="0,6,0,0" />
                             <TextBlock x:Name="OutlineColorError"
                                        Text="请输入 #RRGGBB 格式的颜色值。"

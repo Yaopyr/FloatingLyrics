@@ -71,4 +71,23 @@ public class ColorFieldTests
         Assert.Equal(Colors.White, field.SelectedColor);
         Assert.Equal(Visibility.Visible, error.Visibility);
     }
+
+    [StaFact]
+    public void ApplyPickedColor_RaisesAndUpdatesPreview() => WpfTestHost.Run(() =>
+    {
+        var hex = new TextBox();
+        var swatches = new WrapPanel();
+        var error = new TextBlock { Visibility = Visibility.Collapsed };
+        var preview = new Button();
+        var field = new ColorField(hex, swatches, error, preview);
+        Color? raised = null;
+        field.ColorChanged += (_, color) => raised = color;
+
+        field.ApplyPickedColor(Color.FromRgb(0x11, 0x22, 0x33));
+
+        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), raised);
+        Assert.Equal("#112233", hex.Text);
+        var brush = Assert.IsType<SolidColorBrush>(preview.Background);
+        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), brush.Color);
+    });
 }

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Settings;
@@ -193,6 +194,19 @@ public class AppearancePanelTests
 
         Assert.Equal(2, fixture.Panel.OutlineThicknessBox.DecimalPlaces ?? -1);
         Assert.Equal(0.52, fixture.Panel.OutlineThicknessBox.Value, 3);
+    });
+
+    [StaFact]
+    public void ColorRows_ExposePreviewButtons() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        fixture.Config.Update(config => config.Appearance.SingleColor = "#FF0000");
+
+        Assert.NotNull(fixture.Panel.SingleColorPreview);
+        Assert.NotNull(fixture.Panel.OutlineColorPreview);
+        var brush = Assert.IsType<SolidColorBrush>(fixture.Panel.SingleColorPreview.Background);
+        Assert.Equal(Color.FromRgb(0xFF, 0, 0), brush.Color);
     });
 
     private static void RaiseLostKeyboardFocus(TextBox textBox) =>
