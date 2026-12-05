@@ -273,6 +273,63 @@ public class SettingsWindowTests
         Assert.False(window.InspectorTabs.ShowOverflowButton);
     });
 
+    /// <summary>
+    /// HandyControl's TabPanel divides the TabControl's ActualWidth while it is
+    /// still the previous width during a resize, so the fill widths settle one
+    /// layout pass late. Drives real layout at both inspector widths to prove
+    /// the three tabs fill the inspector after the width changes.
+    /// </summary>
+    [StaFact]
+    public void InspectorTabs_FillTheInspectorAfterResize() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        // The real app merges HandyControl's theme in App.xaml; without it the
+        // TabControl falls back to the native template and this test is moot.
+        window.Resources.MergedDictionaries.Add(new HandyControl.Themes.Theme());
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.ShowInTaskbar = false;
+        window.ShowActivated = false;
+        window.Left = -20000;
+        window.Top = -20000;
+        window.Show();
+
+        try
+        {
+            PumpDispatcher(window.Dispatcher);
+            AssertTabsFillInspector(window, expectedInspectorWidth: 380);
+
+            window.ApplyInspectorWidth(900);
+            PumpDispatcher(window.Dispatcher);
+            AssertTabsFillInspector(window, expectedInspectorWidth: 340);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    private static void PumpDispatcher(Dispatcher dispatcher) =>
+        dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+    private static void AssertTabsFillInspector(SettingsWindow window, double expectedInspectorWidth)
+    {
+        Assert.Equal(expectedInspectorWidth, window.InspectorColumnWidth);
+        Assert.InRange(
+            window.InspectorTabs.ActualWidth,
+            expectedInspectorWidth - 1,
+            expectedInspectorWidth + 1);
+
+        var tabs = window.InspectorTabs.Items.Cast<TabItem>().ToArray();
+        Assert.Equal(3, tabs.Length);
+
+        // HandyControl divides (ActualWidth + count) across the tabs; allow one
+        // device-independent unit for its integer/DPI rounding.
+        var third = (expectedInspectorWidth + tabs.Length) / tabs.Length;
+        Assert.All(tabs, tab => Assert.InRange(tab.ActualWidth, third - 1, third + 1));
+    }
+
     private sealed class WindowFixture : IDisposable
     {
         private readonly TempWorkspace _workspace = new();

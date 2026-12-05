@@ -211,8 +211,27 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     internal double InspectorColumnWidth => BodyGrid.ColumnDefinitions[2].Width.Value;
 
     /// <summary>Applies the responsive inspector width for a given window width.</summary>
-    internal void ApplyInspectorWidth(double windowWidth) =>
+    internal void ApplyInspectorWidth(double windowWidth)
+    {
         BodyGrid.ColumnDefinitions[2].Width = new GridLength(InspectorWidthFor(windowWidth));
+        RelayoutInspectorTabs();
+    }
+
+    /// <summary>
+    /// HandyControl's TabPanel divides the TabControl's ActualWidth, which is one
+    /// layout pass stale when the inspector width changes, so the equal-thirds
+    /// fill would otherwise settle at the previous width. Re-measure the header
+    /// panel once the new width has been committed.
+    /// </summary>
+    private void RelayoutInspectorTabs() =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            InspectorTabs.ApplyTemplate();
+            if (InspectorTabs.Template?.FindName("PART_HeaderPanel", InspectorTabs) is FrameworkElement headerPanel)
+            {
+                headerPanel.InvalidateMeasure();
+            }
+        });
 
     /// <summary>Title of the panel that is currently visible in the inspector.</summary>
     internal string? VisibleSectionTitle => InspectorTabs.SelectedIndex switch
