@@ -12,7 +12,7 @@ using UserControl = System.Windows.Controls.UserControl;
 namespace FloatingLyrics.App.Settings.Panels;
 
 /// <summary>
-/// The animation inspector: entrance switches, the multi-select exit effects,
+/// The animation inspector: the multi-select entrance and exit effect chips,
 /// rhythm, music reactivity, and the always-visible cards for 3D perspective,
 /// float and shake, and glitch. Every numeric item is a slider plus a
 /// HandyControl numeric box plus a unit label. Writes go through
@@ -38,6 +38,13 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         new("单字", MotionMode.PerCharacter),
     ];
 
+    private static readonly (EntranceEffect Effect, string Label)[] EntranceEffectOptions =
+    [
+        (EntranceEffect.Elastic, "弹性缩放"),
+        (EntranceEffect.Rotate, "旋转"),
+        (EntranceEffect.FlyIn, "飞入"),
+    ];
+
     private static readonly (ExitEffect Effect, string Label)[] ExitEffectOptions =
     [
         (ExitEffect.Fade, "淡出"),
@@ -53,6 +60,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
 
     private readonly ExitEffectSelection _exitSelection = new();
     private readonly Dictionary<ExitEffect, ToggleButton> _exitChips = [];
+    private readonly Dictionary<EntranceEffect, ToggleButton> _entranceChips = [];
     private SettingsSession? _session;
     private bool _syncing;
     private bool _disposed;
@@ -93,12 +101,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         GlitchIntensitySlider.ValueChanged += OnSliderValueChanged;
         GlitchIntervalSlider.ValueChanged += OnSliderValueChanged;
 
-        ElasticToggle.Checked += OnToggleChanged;
-        ElasticToggle.Unchecked += OnToggleChanged;
-        RotateToggle.Checked += OnToggleChanged;
-        RotateToggle.Unchecked += OnToggleChanged;
-        FlyInToggle.Checked += OnToggleChanged;
-        FlyInToggle.Unchecked += OnToggleChanged;
         MusicReactiveToggle.Checked += OnToggleChanged;
         MusicReactiveToggle.Unchecked += OnToggleChanged;
         Perspective3DToggle.Checked += OnToggleChanged;
@@ -112,6 +114,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         MotionModeBox.SelectionChanged += OnSelectionChanged;
 
         LoadOptions();
+        CreateEntranceEffectChips();
         CreateExitEffectChips();
     }
 
@@ -120,6 +123,9 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
 
     /// <summary>Raised when the user asks to restore this scope's defaults.</summary>
     internal event EventHandler? ResetRequested;
+
+    /// <summary>Returns the chip for an entrance effect; used by the UI and tests.</summary>
+    internal ToggleButton EntranceEffectChip(EntranceEffect effect) => _entranceChips[effect];
 
     /// <summary>Returns the chip for an exit effect; used by the UI and tests.</summary>
     internal ToggleButton ExitEffectChip(ExitEffect effect) => _exitChips[effect];
@@ -161,12 +167,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         GlitchIntensitySlider.ValueChanged -= OnSliderValueChanged;
         GlitchIntervalSlider.ValueChanged -= OnSliderValueChanged;
 
-        ElasticToggle.Checked -= OnToggleChanged;
-        ElasticToggle.Unchecked -= OnToggleChanged;
-        RotateToggle.Checked -= OnToggleChanged;
-        RotateToggle.Unchecked -= OnToggleChanged;
-        FlyInToggle.Checked -= OnToggleChanged;
-        FlyInToggle.Unchecked -= OnToggleChanged;
         MusicReactiveToggle.Checked -= OnToggleChanged;
         MusicReactiveToggle.Unchecked -= OnToggleChanged;
         Perspective3DToggle.Checked -= OnToggleChanged;
@@ -178,6 +178,11 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
 
         PerspectiveDirectionBox.SelectionChanged -= OnSelectionChanged;
         MotionModeBox.SelectionChanged -= OnSelectionChanged;
+
+        foreach (var chip in _entranceChips.Values)
+        {
+            chip.Click -= OnEntranceChipClick;
+        }
 
         foreach (var chip in _exitChips.Values)
         {
@@ -205,9 +210,9 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         _syncing = true;
         try
         {
-            ElasticToggle.IsChecked = animation.Elastic;
-            RotateToggle.IsChecked = animation.Rotate;
-            FlyInToggle.IsChecked = animation.FlyIn;
+            _entranceChips[EntranceEffect.Elastic].IsChecked = animation.Elastic;
+            _entranceChips[EntranceEffect.Rotate].IsChecked = animation.Rotate;
+            _entranceChips[EntranceEffect.FlyIn].IsChecked = animation.FlyIn;
 
             _exitSelection.Load(animation.ExitEffects);
             SyncExitEffectChips();
@@ -367,22 +372,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
             return;
         }
 
-        if (ReferenceEquals(sender, ElasticToggle))
-        {
-            var value = ElasticToggle.IsChecked == true;
-            _session.Update(config => config.Animation.Elastic = value);
-        }
-        else if (ReferenceEquals(sender, RotateToggle))
-        {
-            var value = RotateToggle.IsChecked == true;
-            _session.Update(config => config.Animation.Rotate = value);
-        }
-        else if (ReferenceEquals(sender, FlyInToggle))
-        {
-            var value = FlyInToggle.IsChecked == true;
-            _session.Update(config => config.Animation.FlyIn = value);
-        }
-        else if (ReferenceEquals(sender, MusicReactiveToggle))
+        if (ReferenceEquals(sender, MusicReactiveToggle))
         {
             var value = MusicReactiveToggle.IsChecked == true;
             _session.Update(config => config.Animation.MusicReactiveEnabled = value);
@@ -489,6 +479,51 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         }
     }
 
+    private void CreateEntranceEffectChips()
+    {
+        var style = (Style)FindResource("ChipToggleStyle");
+        foreach (var (effect, label) in EntranceEffectOptions)
+        {
+            var chip = new ToggleButton
+            {
+                Content = label,
+                Tag = effect,
+                Style = style,
+            };
+            AutomationProperties.SetName(chip, label);
+            chip.Click += OnEntranceChipClick;
+            _entranceChips[effect] = chip;
+            EntranceEffectChips.Children.Add(chip);
+        }
+    }
+
+    private void OnEntranceChipClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _disposed || _session is null
+            || sender is not ToggleButton chip
+            || chip.Tag is not EntranceEffect effect)
+        {
+            return;
+        }
+
+        var value = chip.IsChecked == true;
+        _session.Update(config =>
+        {
+            switch (effect)
+            {
+                case EntranceEffect.Elastic:
+                    config.Animation.Elastic = value;
+                    break;
+                case EntranceEffect.Rotate:
+                    config.Animation.Rotate = value;
+                    break;
+                case EntranceEffect.FlyIn:
+                    config.Animation.FlyIn = value;
+                    break;
+            }
+        });
+    }
+
     private void LoadOptions()
     {
         PerspectiveDirectionBox.ItemsSource = PerspectiveDirectionOptions;
@@ -498,3 +533,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
     private void OnResetClick(object sender, RoutedEventArgs e) =>
         ResetRequested?.Invoke(this, EventArgs.Empty);
 }
+
+/// <summary>The three independently toggleable entrance effects.</summary>
+internal enum EntranceEffect { Elastic, Rotate, FlyIn }

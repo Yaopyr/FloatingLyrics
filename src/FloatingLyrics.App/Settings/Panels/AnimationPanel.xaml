@@ -132,44 +132,7 @@
 
                         <TextBlock Text="入场效果" Style="{StaticResource GroupHeaderStyle}" />
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="弹性缩放" Style="{StaticResource RowLabelStyle}" />
-                            <ToggleButton x:Name="ElasticToggle"
-                                          Grid.Column="1"
-                                          VerticalAlignment="Center"
-                                          Style="{DynamicResource ToggleButtonSwitch}"
-                                          AutomationProperties.Name="弹性缩放" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="旋转" Style="{StaticResource RowLabelStyle}" />
-                            <ToggleButton x:Name="RotateToggle"
-                                          Grid.Column="1"
-                                          VerticalAlignment="Center"
-                                          Style="{DynamicResource ToggleButtonSwitch}"
-                                          AutomationProperties.Name="旋转" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="飞入" Style="{StaticResource RowLabelStyle}" />
-                            <ToggleButton x:Name="FlyInToggle"
-                                          Grid.Column="1"
-                                          VerticalAlignment="Center"
-                                          Style="{DynamicResource ToggleButtonSwitch}"
-                                          AutomationProperties.Name="飞入" />
-                        </Grid>
+                        <WrapPanel x:Name="EntranceEffectChips" Margin="0,0,0,4" />
 
                     </StackPanel>
                 </Border>

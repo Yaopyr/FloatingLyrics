@@ -125,6 +125,42 @@ public class AnimationPanelTests
             fixture.Config.Current.Animation.ExitEffects);
     });
 
+    [StaFact]
+    public void EntranceChips_ReflectConfigAndWriteAllThree() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.True(fixture.Panel.EntranceEffectChip(EntranceEffect.Elastic).IsChecked);
+        Assert.True(fixture.Panel.EntranceEffectChip(EntranceEffect.Rotate).IsChecked);
+        Assert.True(fixture.Panel.EntranceEffectChip(EntranceEffect.FlyIn).IsChecked);
+
+        var rotate = fixture.Panel.EntranceEffectChip(EntranceEffect.Rotate);
+        rotate.IsChecked = false;
+        rotate.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, rotate));
+
+        Assert.False(fixture.Config.Current.Animation.Rotate);
+        Assert.True(fixture.Config.Current.Animation.Elastic);
+        Assert.True(fixture.Config.Current.Animation.FlyIn);
+    });
+
+    [StaFact]
+    public void EntranceChips_AllowAllOff() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        foreach (var effect in new[] { EntranceEffect.Elastic, EntranceEffect.Rotate, EntranceEffect.FlyIn })
+        {
+            var chip = fixture.Panel.EntranceEffectChip(effect);
+            chip.IsChecked = false;
+            chip.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, chip));
+        }
+
+        var animation = fixture.Config.Current.Animation;
+        Assert.False(animation.Elastic);
+        Assert.False(animation.Rotate);
+        Assert.False(animation.FlyIn);
+    });
+
     /// <summary>
     /// A real <see cref="ConfigService"/> in a temp directory, a
     /// <see cref="SettingsSession"/> on the test host's dispatcher, and an
