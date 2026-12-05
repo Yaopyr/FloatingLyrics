@@ -31,10 +31,26 @@
                        Margin="0,12,0,4"
                        FontSize="11"
                        Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
-            <TextBlock x:Name="StatusText"
-                       FontSize="12"
-                       TextWrapping="Wrap"
-                       Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+            <Grid Margin="0,0,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <hc:LoadingCircle x:Name="StatusLoading"
+                                  Grid.Column="0"
+                                  Width="16"
+                                  Height="16"
+                                  Margin="0,0,6,0"
+                                  VerticalAlignment="Center"
+                                  IsRunning="False"
+                                  Visibility="Collapsed"
+                                  DotBorderBrush="{DynamicResource ThemeTokens.Accent}" />
+                <TextBlock x:Name="StatusText"
+                           Grid.Column="1"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+            </Grid>
 
             <TextBlock Text="来源 ID"
                        Margin="0,12,0,4"
@@ -53,7 +69,7 @@
                     HorizontalAlignment="Left"
                     FontSize="12"
                     Cursor="Hand"
-                    Foreground="White"
+                    Foreground="{DynamicResource ThemeTokens.OnAccent}"
                     Background="{DynamicResource ThemeTokens.Accent}"
                     BorderThickness="0"
                     Click="OnRematchClick" />

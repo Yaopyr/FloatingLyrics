@@ -13,6 +13,13 @@ internal static class DiagnosticsText
     public static readonly TimeSpan SmtcGuideDelay = TimeSpan.FromSeconds(8);
 
     /// <summary>
+    /// The engine's in-progress match status (design doc section 7 item 57).
+    /// Kept here so the loading indicator can be derived from the status string
+    /// without scattering the literal across XAML and code-behind.
+    /// </summary>
+    public const string MatchingStatus = "匹配歌曲…";
+
+    /// <summary>
     /// SMTC guidance copy from design doc section 7 item 59. Shown verbatim in
     /// the flyout banner and the below-capsule banner.
     /// </summary>
@@ -53,11 +60,14 @@ internal static class DiagnosticsText
                 : $"♪ 未检测到正在播放的歌曲 · {statusPart}";
         }
 
-        var artist = SongArtist(sample);
-        var song = artist.Length == 0 ? SongTitle(sample) : $"{SongTitle(sample)} · {artist}";
+        var song = $"{SongTitle(sample)} · {SongArtist(sample)}";
 
         return statusPart.Length == 0 ? $"♪ {song}" : $"♪ {song} · {statusPart}";
     }
+
+    /// <summary>True while the engine is resolving the current song.</summary>
+    public static bool IsMatching(string status) =>
+        string.Equals(status, MatchingStatus, StringComparison.Ordinal);
 
     /// <summary>
     /// True once there has been no NetEase session for longer than

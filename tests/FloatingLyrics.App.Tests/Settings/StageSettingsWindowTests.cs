@@ -205,6 +205,25 @@ public class StageSettingsWindowTests
         Assert.Equal(2.0, fixture.Config.Current.Lyrics.SyncOffsetSeconds);
     });
 
+    /// <summary>
+    /// Design doc section 7 item 57: the loading indicator is visible only while
+    /// the engine reports the in-progress match status.
+    /// </summary>
+    [StaFact]
+    public void Flyout_ShowsLoadingIndicator_WhileMatching() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        window.Diagnostics.RenderStatus("匹配歌曲…");
+        Assert.Equal(Visibility.Visible, window.Diagnostics.StatusLoading.Visibility);
+        Assert.True(window.Diagnostics.StatusLoading.IsRunning);
+
+        window.Diagnostics.RenderStatus("歌词已加载");
+        Assert.Equal(Visibility.Collapsed, window.Diagnostics.StatusLoading.Visibility);
+        Assert.False(window.Diagnostics.StatusLoading.IsRunning);
+    });
+
     private sealed class WindowFixture : IDisposable
     {
         private readonly TempWorkspace _workspace = new();

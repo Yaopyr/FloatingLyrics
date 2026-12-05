@@ -26,6 +26,7 @@ public class ThemeTokensTests
         "TextSecondary",
         "TextDisabled",
         "Accent",
+        "OnAccent",
         "Success",
         "Warning",
         "Danger",
@@ -81,6 +82,7 @@ public class ThemeTokensTests
     [InlineData("TextSecondary")]
     [InlineData("TextDisabled")]
     [InlineData("Accent")]
+    [InlineData("OnAccent")]
     [InlineData("Success")]
     [InlineData("Warning")]
     [InlineData("Danger")]
@@ -98,6 +100,7 @@ public class ThemeTokensTests
     [InlineData("Dark", "TextSecondary", "#9A9AA5")]
     [InlineData("Dark", "TextDisabled", "#6A6A75")]
     [InlineData("Dark", "Accent", "#6E9BFF")]
+    [InlineData("Dark", "OnAccent", "#FFFFFF")]
     [InlineData("Dark", "Success", "#3FBF7F")]
     [InlineData("Dark", "Warning", "#E0A030")]
     [InlineData("Dark", "Danger", "#E5484D")]
@@ -108,6 +111,7 @@ public class ThemeTokensTests
     [InlineData("Light", "TextSecondary", "#5F6672")]
     [InlineData("Light", "TextDisabled", "#A0A6B0")]
     [InlineData("Light", "Accent", "#3B6FE0")]
+    [InlineData("Light", "OnAccent", "#FFFFFF")]
     [InlineData("Light", "Success", "#1F9D55")]
     [InlineData("Light", "Warning", "#B7791F")]
     [InlineData("Light", "Danger", "#D93A3A")]

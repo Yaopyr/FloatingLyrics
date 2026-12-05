@@ -86,7 +86,7 @@ public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
 
         TitleText.Text = DiagnosticsText.SongTitle(sample);
         ArtistText.Text = DiagnosticsText.SongArtist(sample);
-        StatusText.Text = _engine.Status;
+        RenderStatus(_engine.Status);
 
         var sourceId = sample is { } current && !string.IsNullOrWhiteSpace(current.SourceId)
             ? current.SourceId
@@ -98,6 +98,20 @@ public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
         {
             SourceIdBox.Text = sourceId;
         }
+    }
+
+    /// <summary>
+    /// Renders the match status and shows the loading indicator while the engine
+    /// is matching (design doc section 7 item 57). Driven purely from the status
+    /// string so the engine stays untouched.
+    /// </summary>
+    internal void RenderStatus(string status)
+    {
+        StatusText.Text = status;
+
+        var matching = DiagnosticsText.IsMatching(status);
+        StatusLoading.IsRunning = matching;
+        StatusLoading.Visibility = matching ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Shows or hides the SMTC guidance banner.</summary>
@@ -150,7 +164,6 @@ public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
 
         _engine.RematchCurrentSong();
         _session.Notify("正在重新匹配当前歌曲");
-        StatusText.Text = "正在重新匹配…";
     }
 
     private void OnDismissGuideClick(object sender, RoutedEventArgs e)

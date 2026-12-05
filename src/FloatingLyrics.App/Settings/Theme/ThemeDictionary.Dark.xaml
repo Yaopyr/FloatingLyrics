@@ -9,6 +9,7 @@
     <SolidColorBrush x:Key="ThemeTokens.TextSecondary" Color="#9A9AA5" />
     <SolidColorBrush x:Key="ThemeTokens.TextDisabled" Color="#6A6A75" />
     <SolidColorBrush x:Key="ThemeTokens.Accent" Color="#6E9BFF" />
+    <SolidColorBrush x:Key="ThemeTokens.OnAccent" Color="#FFFFFF" />
     <SolidColorBrush x:Key="ThemeTokens.Success" Color="#3FBF7F" />
     <SolidColorBrush x:Key="ThemeTokens.Warning" Color="#E0A030" />
     <SolidColorBrush x:Key="ThemeTokens.Danger" Color="#E5484D" />

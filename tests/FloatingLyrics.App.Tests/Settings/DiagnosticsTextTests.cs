@@ -80,4 +80,16 @@ public class DiagnosticsTextTests
             Sample(),
             "歌词已加载",
             TimeSpan.FromSeconds(30)));
+
+    [Fact]
+    public void IsMatching_IsTrueForTheMatchingStatus() =>
+        Assert.True(DiagnosticsText.IsMatching("匹配歌曲…"));
+
+    [Theory]
+    [InlineData("等待网易云音乐播放")]
+    [InlineData("歌词已加载")]
+    [InlineData("未匹配到歌词")]
+    [InlineData("")]
+    public void IsMatching_IsFalseForOtherStatuses(string status) =>
+        Assert.False(DiagnosticsText.IsMatching(status));
 }
