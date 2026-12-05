@@ -3,8 +3,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using Wpf.Ui.Controls;
-using Button = Wpf.Ui.Controls.Button;
+using Brushes = System.Windows.Media.Brushes;
+using Button = System.Windows.Controls.Button;
 using Color = System.Windows.Media.Color;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using Panel = System.Windows.Controls.Panel;
@@ -34,7 +34,7 @@ internal sealed class ColorField
         hexBox.LostKeyboardFocus += OnHexLostKeyboardFocus;
 
         swatchPanel.Children.Clear();
-        foreach (var hex in Presets)
+        foreach (var hex in ColorPresets.Hex)
         {
             if (!ColorHex.TryParse(hex, out var color))
             {
@@ -46,7 +46,8 @@ internal sealed class ColorField
                 Width = 26,
                 Height = 26,
                 Padding = new Thickness(0),
-                Appearance = ControlAppearance.Transparent,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
                 ToolTip = hex,
                 Content = new Border
                 {
@@ -77,21 +78,7 @@ internal sealed class ColorField
         }
     }
 
-    internal static IReadOnlyList<string> Presets { get; } =
-    [
-        "#FFFFFF",
-        "#F2F5F9",
-        "#FFD166",
-        "#FF8A5C",
-        "#FF6B9A",
-        "#E85D75",
-        "#7BD88F",
-        "#66D9C8",
-        "#4FC3F7",
-        "#7C9CFF",
-        "#B58CFF",
-        "#9AA4B2",
-    ];
+    internal static IReadOnlyList<string> Presets => ColorPresets.Hex;
 
     /// <summary>
     /// Commits the typed hex on Enter or focus loss. On invalid input the text
