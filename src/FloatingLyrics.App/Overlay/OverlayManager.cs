@@ -10,7 +10,6 @@ using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Placement;
-using Size = System.Windows.Size;
 
 namespace FloatingLyrics.App.Overlay;
 
@@ -25,12 +24,6 @@ namespace FloatingLyrics.App.Overlay;
 /// </summary>
 public sealed partial class OverlayManager : IDisposable
 {
-    private const double WindowPadding = 120;
-    private const double MinFontScale = 0.5;
-    private const int MaxWrappedRows = 2;
-    private const double TranslationScale = 0.55;
-    private const double TranslationOpacity = 0.85;
-    private const int PreviewUnitIntervalMs = 120;
     private const string SeedVariable = "FL_DETERMINISTIC_SEED";
     private static readonly TimeSpan GlyphCacheLogInterval = TimeSpan.FromSeconds(60);
 
@@ -41,12 +34,11 @@ public sealed partial class OverlayManager : IDisposable
     // The dust buffer is cropped to the ink bounding box. Expanding it by the
     // window padding plus the old margin keeps at least the old distance from
     // any ink pixel to the buffer edge, which covers the particle travel.
-    private const double DustCropPaddingDip = WindowPadding + DustMarginDip;
+    private const double DustCropPaddingDip = LinePreparation.WindowPadding + DustMarginDip;
 
     private readonly MonitorService _monitors;
     private readonly GlyphBitmapCache _cache;
     private readonly ConfigService _config;
-    private readonly LineStyleFactory _styleFactory = new();
     private readonly TextMeasurer _measurer = new();
     private readonly OverlayFrameClock _clock = new();
     private readonly MusicEnergyService _musicEnergy = new();
@@ -336,7 +328,7 @@ public sealed partial class OverlayManager : IDisposable
             return;
         }
 
-        var line = CreatePreviewLine(text.Trim(), translation);
+        var line = PreviewLineFactory.Create(text.Trim(), translation);
         var prepared = Prepare(
             line,
             0,
@@ -381,7 +373,7 @@ public sealed partial class OverlayManager : IDisposable
             visible.Surface.Show();
         }
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PreviewUnitIntervalMs) };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(LinePreparation.PreviewUnitIntervalMs) };
         timer.Tick += (_, _) =>
         {
             if (_disposed || !ReferenceEquals(_previewLine, visible) || unitIndex >= line.Units.Count)
@@ -724,114 +716,37 @@ public sealed partial class OverlayManager : IDisposable
         var config = _config.Current;
         var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
 
-        // The configured maximum applies to the visible lyric, not to the
-        // transparent window padding that exists for exit motion. It is also
-        // the wrap width: long lines grow into rows instead of shrinking every
-        // glyph below a readable size.
-        var maxWidth = monitor.WorkArea.Width * config.Layout.MaxWidthRatio;
-        var paddingPixels = (int)Math.Round(WindowPadding * dpiScale);
-        var contentLimit = LineFit.ContentLimit(maxWidth, monitor.WorkArea.Width, paddingPixels);
-        var maxContentWidthDip = contentLimit / dpiScale;
-
-        var animation = CreateAnimationSettings(config);
-        var translation = config.Lyrics.ShowTranslation && !string.IsNullOrWhiteSpace(line.Translation)
-            ? new TranslationStyle(TranslationScale, TranslationOpacity)
-            : null;
-
-        var style = _styleFactory.Create(config, lineIndex, dpiScale, _random);
-
-        // The per-unit size pattern is keyed on the line, so relayouts (style
-        // refresh, width fit) keep the same glyph sizes for the same line.
-        style = style with { GlyphSizeSeed = GlyphSizeRandom.SeedForLine(lineIndex, line.Start.Ticks) };
-        var plan = LineLayoutBuilder.Build(
+        var layout = LinePreparation.Plan(
             line,
-            style,
+            lineIndex,
+            config,
+            dpiScale,
+            monitor.WorkArea,
             _cache,
-            animation,
-            translation,
             _measurer,
             _random,
-            SystemParameters.ClientAreaAnimation,
-            maxContentWidthDip,
-            MaxWrappedRows);
-
-        // Wrapping usually removes the overflow; this second pass only shrinks
-        // the residual introduced by 3D projection, rounding or a single unit
-        // that is wider than the row.
-        var originalFontSize = style.FontSize;
-        var contentWidth = plan.ContentSize.Width * dpiScale;
-        var ratio = LineFit.FitScale(contentWidth, contentLimit, MinFontScale);
-        if (ratio < 1.0)
-        {
-            style = style with { FontSize = originalFontSize * ratio };
-            plan = LineLayoutBuilder.Build(
-                line,
-                style,
-                _cache,
-                animation,
-                translation,
-                _measurer,
-                _random,
-                SystemParameters.ClientAreaAnimation,
-                maxContentWidthDip,
-                MaxWrappedRows);
-
-            // Glyph spacing does not scale perfectly linearly, so a very long
-            // line can still overflow after the proportional rebuild. Follow
-            // the residual error with one more rebuild instead of jumping to
-            // the minimum scale, which made ordinary long lines unreadably
-            // small. There is still no layout loop.
-            var rebuiltWidth = plan.ContentSize.Width * dpiScale;
-            if (rebuiltWidth > contentLimit)
-            {
-                var refinedFontSize = LineFit.RefineFontSize(
-                    style.FontSize,
-                    originalFontSize,
-                    rebuiltWidth,
-                    contentLimit,
-                    MinFontScale);
-                if (refinedFontSize < style.FontSize - 0.01)
-                {
-                    style = style with { FontSize = refinedFontSize };
-                    plan = LineLayoutBuilder.Build(
-                        line,
-                        style,
-                        _cache,
-                        animation,
-                        translation,
-                        _measurer,
-                        _random,
-                        SystemParameters.ClientAreaAnimation,
-                        maxContentWidthDip,
-                        MaxWrappedRows);
-                }
-            }
-        }
+            SystemParameters.ClientAreaAnimation);
 
         // The old window added a transparent border around the content; the
         // surface keeps it so exit motion and the perspective edge stay inside.
         var maxLineScale = MusicReactiveMapping.ScaleLimit(
-            plan.ContentSize.Width,
-            plan.ContentSize.Height,
-            WindowPadding);
+            layout.Plan.ContentSize.Width,
+            layout.Plan.ContentSize.Height,
+            LinePreparation.WindowPadding);
         var musicReactive = new MusicReactiveOptions(
             config.Animation.MusicReactiveEnabled,
             config.Animation.MusicReactiveIntensity,
             syntheticPreview,
             maxLineScale);
 
-        var surfaceDip = new Size(
-            plan.ContentSize.Width + WindowPadding * 2,
-            plan.ContentSize.Height + WindowPadding * 2);
+        var surfaceSize = LinePreparation.SurfaceSize(layout.Plan, dpiScale);
         LineRenderSurface surface;
         try
         {
-            var lineSurfaceWidth = Math.Max(1, (int)Math.Ceiling(surfaceDip.Width * dpiScale));
-            var lineSurfaceHeight = Math.Max(1, (int)Math.Ceiling(surfaceDip.Height * dpiScale));
             surface = new LineRenderSurface(
-                lineSurfaceWidth,
-                lineSurfaceHeight,
-                new Win32LayerPresenter(lineSurfaceWidth, lineSurfaceHeight));
+                surfaceSize.PixelWidth,
+                surfaceSize.PixelHeight,
+                new Win32LayerPresenter(surfaceSize.PixelWidth, surfaceSize.PixelHeight));
         }
         catch (Win32Exception ex)
         {
@@ -845,27 +760,27 @@ public sealed partial class OverlayManager : IDisposable
 
         var compositor = new LineCompositor(surface.PixelWidth, surface.PixelHeight);
         var timeline = new LineAnimationTimeline(
-            plan,
-            animation,
+            layout.Plan,
+            layout.Animation,
             SystemParameters.ClientAreaAnimation,
             _random.Next(),
             _musicEnergy,
             musicReactive);
 
         var anchor = anchorOverride is { } preferred
-            ? FitAnchor(preferred, plan, monitor, dpiScale, config, reservedAnchor)
-            : PlaceWindow(plan, monitor, dpiScale, config, reservedAnchor);
+            ? FitAnchor(preferred, layout.Plan, monitor, dpiScale, config, reservedAnchor)
+            : PlaceWindow(layout.Plan, monitor, dpiScale, config, reservedAnchor);
 
         return new PreparedLine(
             surface,
-            plan,
+            layout.Plan,
             timeline,
             compositor,
             anchor,
-            paddingPixels,
-            paddingPixels,
-            Math.Clamp(style.Opacity, 0, 1),
-            animation.Mode);
+            surfaceSize.OffsetX,
+            surfaceSize.OffsetY,
+            layout.StyleOpacity,
+            layout.Animation.Mode);
     }
 
     private PixelRect FitAnchor(
@@ -876,8 +791,8 @@ public sealed partial class OverlayManager : IDisposable
         AppConfig config,
         PixelRect? reservedAnchor)
     {
-        var width = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
-        var height = (plan.ContentSize.Height + WindowPadding * 2) * dpiScale;
+        var width = (plan.ContentSize.Width + LinePreparation.WindowPadding * 2) * dpiScale;
+        var height = (plan.ContentSize.Height + LinePreparation.WindowPadding * 2) * dpiScale;
         var clamped = ClampInto(new PixelRect(preferred.X, preferred.Y, width, height), monitor.WorkArea);
 
         // When the rebuilt surface no longer fits at the old anchor, fall back
@@ -894,10 +809,6 @@ public sealed partial class OverlayManager : IDisposable
         AppConfig config,
         PixelRect? reservedAnchor = null)
     {
-        var width = (plan.ContentSize.Width + WindowPadding * 2) * dpiScale;
-        var height = (plan.ContentSize.Height + WindowPadding * 2) * dpiScale;
-        var margin = Math.Max(0, config.Layout.Margin) * dpiScale;
-        var gap = Math.Max(0, config.Layout.Gap) * dpiScale;
         IReadOnlyList<PixelRect> occupied = config.Layout.AvoidOverlap
             ? _lines.Values
                 .Select(line => line.Anchor)
@@ -907,13 +818,7 @@ public sealed partial class OverlayManager : IDisposable
                 .ToList()
             : Array.Empty<PixelRect>();
 
-        return PlacementEngine.Place(
-            width,
-            height,
-            new[] { monitor.WorkArea },
-            occupied,
-            new PlacementOptions(margin, gap),
-            _random);
+        return LinePlacement.Place(plan, dpiScale, config, monitor.WorkArea, occupied, _random);
     }
 
     private void OnMonitorsChanged()
@@ -1230,35 +1135,6 @@ public sealed partial class OverlayManager : IDisposable
         _previewTimers.Clear();
     }
 
-    private static AnimationSettings CreateAnimationSettings(AppConfig config)
-    {
-        var animation = config.Animation;
-        return new AnimationSettings(
-            animation.Elastic,
-            animation.Rotate,
-            animation.FlyIn,
-            animation.ColorGlow,
-            animation.SpeedMultiplier,
-            animation.JitterPixels,
-            animation.JitterDegrees,
-            animation.FadeOutMs,
-            animation.Perspective3D,
-            animation.PerspectiveYawMax,
-            animation.PerspectivePitchMax,
-            animation.PerspectiveRollMax,
-            animation.PerspectiveStrength,
-            animation.FloatAmplitude,
-            animation.FloatSpeed,
-            animation.ShakeAmplitude,
-            animation.PerspectiveDirection,
-            animation.MotionMode,
-            animation.ExitEffect,
-            animation.GlitchBurst,
-            animation.GlitchPersistent,
-            animation.GlitchIntensity,
-            animation.GlitchIntervalSeconds);
-    }
-
     private static Random CreateRandom()
     {
         var value = Environment.GetEnvironmentVariable(SeedVariable);
@@ -1284,33 +1160,6 @@ public sealed partial class OverlayManager : IDisposable
         /// </summary>
         internal static void TrimWorkingSet() =>
             SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
-    }
-
-    private static LyricLine CreatePreviewLine(string text, string? translation)
-    {
-        var unitCount = Math.Clamp((int)Math.Ceiling(text.Length / 2.0), 3, 5);
-        unitCount = Math.Min(unitCount, text.Length);
-
-        var units = new List<LyricUnit>(unitCount);
-        var baseLength = text.Length / unitCount;
-        var remainder = text.Length % unitCount;
-        var offset = 0;
-        for (var index = 0; index < unitCount; index++)
-        {
-            var length = baseLength + (index < remainder ? 1 : 0);
-            if (length <= 0)
-            {
-                continue;
-            }
-
-            units.Add(new LyricUnit(
-                text.Substring(offset, length),
-                TimeSpan.FromMilliseconds(index * PreviewUnitIntervalMs),
-                false));
-            offset += length;
-        }
-
-        return new LyricLine(TimeSpan.Zero, TimeSpan.FromSeconds(5), text, translation, units);
     }
 
     private sealed class VisibleLine
