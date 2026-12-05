@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using DataObject = System.Windows.DataObject;
@@ -259,6 +262,96 @@ public class PaletteEditorTests
         Assert.False(fixture.View.Drag.StartDrag(new Point(10, 10), leftButtonPressed: true));
         Assert.Equal(0, writes);
     });
+
+    [StaFact]
+    public void View_RealSwatchMouseUpResetsTheDragController() => WpfTestHost.Run(() =>
+    {
+        var drag = new PaletteDragController((_, _) => DragDropEffects.Move);
+        using var fixture = new ViewFixture(drag);
+        fixture.Session.Update(config => config.Appearance.CustomPalette = ["#111111", "#222222"]);
+        var swatch = FindSwatch(fixture.View, 0);
+
+        drag.BeginTracking(swatch, 0, new Point(0, 0));
+        Assert.True(drag.CanDrop);
+
+        // Raise the underlying tunneling mouse-up on the real swatch. The
+        // swatch's own MouseLeftButtonUp handler marks the bubbling event
+        // handled, so only a preview handler on the view can reset the drag.
+        RaiseMouseUp(swatch);
+
+        Assert.False(drag.CanDrop);
+        Assert.False(drag.StartDrag(new Point(10, 10), leftButtonPressed: true));
+    });
+
+    [StaFact]
+    public void View_PlainClickThenDragInBlankSpaceDoesNotWrite() => WpfTestHost.Run(() =>
+    {
+        var drag = new PaletteDragController((_, _) => DragDropEffects.Move);
+        using var fixture = new ViewFixture(drag);
+        fixture.Session.Update(config => config.Appearance.CustomPalette = ["#111111", "#222222", "#333333"]);
+        var writes = 0;
+        fixture.Session.Changed += _ => writes++;
+        var swatch = FindSwatch(fixture.View, 0);
+
+        drag.BeginTracking(swatch, 0, new Point(0, 0));
+        RaiseMouseUp(swatch);
+        Assert.False(drag.CanDrop);
+
+        // The regression: after a plain click, a later drag in blank space must
+        // not start from the stale swatch index and must not write.
+        Assert.False(drag.StartDrag(new Point(200, 200), leftButtonPressed: true));
+
+        Assert.Equal(0, writes);
+        Assert.Equal(
+            new[] { "#111111", "#222222", "#333333" },
+            fixture.Config.Current.Appearance.CustomPalette);
+    });
+
+    [StaFact]
+    public void View_NewPressClearsAStaleDragSource() => WpfTestHost.Run(() =>
+    {
+        var drag = new PaletteDragController((_, _) => DragDropEffects.Move);
+        using var fixture = new ViewFixture(drag);
+        fixture.Session.Update(config => config.Appearance.CustomPalette = ["#111111", "#222222"]);
+        var swatch = FindSwatch(fixture.View, 0);
+
+        drag.BeginTracking(swatch, 0, new Point(0, 0));
+        Assert.True(drag.CanDrop);
+
+        // A press outside any swatch (hex box / blank space) tunnels through the
+        // view first and must clear the stale source before MouseMove can start.
+        RaiseMouseDown(fixture.View);
+
+        Assert.False(drag.CanDrop);
+        Assert.False(drag.StartDrag(new Point(10, 10), leftButtonPressed: true));
+    });
+
+    private static Border FindSwatch(PaletteEditorView view, int index)
+    {
+        var host = (Grid)view.SwatchPanel.Children[index];
+        return (Border)host.Children[0];
+    }
+
+    // Mirrors one real mouse-up: the tunneling preview pass first, then the
+    // bubbling pass where the swatch's direct MouseLeftButtonUp handler marks
+    // the event handled.
+    private static void RaiseMouseUp(UIElement target)
+    {
+        target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = Mouse.PreviewMouseUpEvent,
+        });
+        target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = Mouse.MouseUpEvent,
+        });
+    }
+
+    private static void RaiseMouseDown(UIElement target) =>
+        target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = Mouse.PreviewMouseDownEvent,
+        });
 
     /// <summary>A palette view bound to a real config service in a temp directory.</summary>
     private sealed class ViewFixture : IDisposable

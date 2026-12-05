@@ -36,6 +36,12 @@ internal sealed class PaletteDragController
     /// <summary>Raised once when a drop moves the source colour to a different index.</summary>
     public event Action<int, int>? MoveRequested;
 
+    /// <summary>
+    /// Set by <see cref="StartDrag"/>. The caller must consume it on the click
+    /// that follows the drag (<see cref="ConsumeClickSuppression"/>) or clear it
+    /// when no click follows (<see cref="ClearClickSuppression"/>); otherwise the
+    /// next real swatch click would be swallowed.
+    /// </summary>
     public bool SuppressClick => _suppressClick;
 
     /// <summary>True while a palette drag is in progress and a swatch is a valid drop target.</summary>
@@ -53,6 +59,8 @@ internal sealed class PaletteDragController
     /// <summary>
     /// Starts <c>DoDragDrop</c> once the pointer has moved past the threshold.
     /// Returns true when the drag loop ran (whether or not a drop followed).
+    /// On success it sets <see cref="SuppressClick"/>: the caller must consume it
+    /// on the following click or clear it if the drag produced no click.
     /// </summary>
     public bool StartDrag(Point position, bool leftButtonPressed)
     {

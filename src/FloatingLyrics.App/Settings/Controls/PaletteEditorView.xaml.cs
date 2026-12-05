@@ -64,7 +64,10 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
 
         _drag.MoveRequested += OnDragMoveRequested;
         MouseMove += OnViewMouseMove;
-        MouseLeftButtonUp += OnViewMouseLeftButtonUp;
+        // Preview handlers run before the swatch's direct MouseLeftButtonUp
+        // handler, which sets e.Handled = true after toggling the editor.
+        PreviewMouseLeftButtonUp += OnViewPreviewMouseLeftButtonUp;
+        PreviewMouseLeftButtonDown += OnViewPreviewMouseLeftButtonDown;
         Render();
     }
 
@@ -756,7 +759,12 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         }
     }
 
-    private void OnViewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => _drag.EndClick();
+    private void OnViewPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => _drag.EndClick();
+
+    // Any new press starts from a clean drag state. The swatch's own preview
+    // handler then calls BeginTracking, so a stale source from a missed mouse-up
+    // can never start a drag from the hex box or blank space.
+    private void OnViewPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) => _drag.EndClick();
 
     private bool IsDuplicate(int exceptIndex, string hex)
     {
