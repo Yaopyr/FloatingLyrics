@@ -7,14 +7,16 @@ namespace FloatingLyrics.App.Tests.Settings;
 /// <summary>
 /// The stage view's lifecycle around the <see cref="WriteableBitmap"/> and the
 /// <see cref="StageRenderer"/>: a resize recreates the pair exactly once, a
-/// burst of configuration changes coalesces into one rebuild, and Dispose
-/// detaches the handlers so a later size change is inert.
+/// burst of configuration changes is throttled to a leading plus one trailing
+/// rebuild, and Dispose detaches the handlers so a later size change is inert.
 /// </summary>
 public class StageViewTests
 {
     [StaFact]
-    public void BurstOfRefreshes_CoalescesIntoOneRebuild() => WpfTestHost.Run(() =>
+    public void BurstOfRefreshes_ThrottlesToLeadingPlusTrailing() => WpfTestHost.Run(() =>
     {
+        const int burst = 10;
+
         var view = new StageView();
         try
         {
@@ -22,16 +24,21 @@ public class StageViewTests
             Assert.True(view.HasRenderer);
 
             var before = view.RebuildCount;
-            for (var i = 0; i < 10; i++)
+            for (var i = 0; i < burst; i++)
             {
                 view.Refresh();
             }
 
-            // The burst is still pending; no rebuild ran synchronously.
-            Assert.Equal(before, view.RebuildCount);
+            // The first tick is visible immediately (leading edge); the rest of
+            // the burst is collapsed into one pending trailing rebuild.
+            Assert.Equal(before + 1, view.RebuildCount);
 
             Pump(TimeSpan.FromMilliseconds(350));
-            Assert.Equal(before + 1, view.RebuildCount);
+
+            var total = view.RebuildCount - before;
+            Assert.True(total >= 2, $"Expected a leading and a trailing rebuild, saw {total}.");
+            Assert.True(total < burst, $"Expected fewer than {burst} rebuilds, saw {total}.");
+            Assert.Equal(before + 2, view.RebuildCount);
         }
         finally
         {

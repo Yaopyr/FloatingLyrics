@@ -26,14 +26,17 @@ public partial class StageView : UserControl, IDisposable
 {
     private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(32);
 
-    // A slider drag raises Changed on every tick. Collapsing the burst into one
-    // rebuild ~100 ms after the last change keeps the desktop overlay's 16 ms
-    // frame clock from competing with a full glyph rebake on every tick.
+    // A slider drag raises Changed on every tick. A leading-edge throttle shows
+    // the first tick immediately, then allows at most one rebuild per 100 ms
+    // (with a trailing rebuild so the final value always lands). This keeps the
+    // canvas tracking the drag live at ~10 rebuilds/second instead of 60 while
+    // leaving the desktop overlay's 16 ms frame clock room on the UI thread.
     private static readonly TimeSpan RefreshCoalesceInterval = TimeSpan.FromMilliseconds(100);
 
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _refreshTimer;
     private readonly Stopwatch _clock = new();
+    private readonly Stopwatch _rebuildClock = new();
 
     private AppConfig _config = AppConfig.CreateDefault();
     private StageRenderer? _renderer;
@@ -46,6 +49,7 @@ public partial class StageView : UserControl, IDisposable
     private double _dpiScale = 1.0;
     private TimeSpan _lastNow;
     private bool _refreshPending;
+    private bool _hasRebuilt;
     private bool _running;
     private bool _disposed;
 
@@ -138,11 +142,13 @@ public partial class StageView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Schedules a rebuild from <see cref="Config"/>. The host calls this on
-    /// every <c>SettingsSession.Changed</c>; a burst of changes is coalesced so
-    /// one rebuild lands about 100 ms after the last change. The rebuild keeps
-    /// the current sample, popped units and line start time, so dragging a style
-    /// slider does not restart the animation.
+    /// Rebuilds the stage from <see cref="Config"/> with a leading-edge throttle.
+    /// The first change after ~100 ms of quiet rebuilds immediately so a slider
+    /// tick is visible at once; changes that arrive inside the window schedule
+    /// exactly one trailing rebuild at <c>lastRebuild + 100 ms</c> so the final
+    /// value is always rendered. The rebuild keeps the current sample, popped
+    /// units and line start time, so dragging a style slider does not restart the
+    /// animation.
     /// </summary>
     public void Refresh()
     {
@@ -152,7 +158,22 @@ public partial class StageView : UserControl, IDisposable
         }
 
         _refreshPending = true;
-        _refreshTimer.Stop();
+        if (!_hasRebuilt || _rebuildClock.Elapsed >= RefreshCoalesceInterval)
+        {
+            ApplyPendingRefresh();
+            return;
+        }
+
+        // Inside the window: keep the already scheduled trailing edge instead of
+        // pushing it out on every tick, so a continuous drag rebuilds ~10 times a
+        // second rather than waiting for the drag to stop.
+        if (_refreshTimer.IsEnabled)
+        {
+            return;
+        }
+
+        var remaining = RefreshCoalesceInterval - _rebuildClock.Elapsed;
+        _refreshTimer.Interval = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         _refreshTimer.Start();
     }
 
@@ -236,8 +257,15 @@ public partial class StageView : UserControl, IDisposable
     private void OnRefreshTimerTick(object? sender, EventArgs e)
     {
         _refreshTimer.Stop();
+        ApplyPendingRefresh();
+    }
+
+    private void ApplyPendingRefresh()
+    {
+        _refreshTimer.Stop();
         if (!_refreshPending || _disposed)
         {
+            _refreshPending = false;
             return;
         }
 
@@ -250,6 +278,8 @@ public partial class StageView : UserControl, IDisposable
 
         _renderer.Rebuild(_config, preservePlayback: true);
         _rebuildCount++;
+        _hasRebuilt = true;
+        _rebuildClock.Restart();
         DrawGuides();
 
         if (_running)
