@@ -262,40 +262,43 @@
 
 ## 12. HandyControl 控件映射
 
-### 已核实存在（对照 HandyControl **上游仓库** `HandyOrg/HandyControl` 的 `src/Shared/HandyControl_Shared/Controls/` 目录，master 分支）
+### 结论来源
 
-注意：本仓库目前**尚未引入** HandyControl（`FloatingLyrics.App.csproj` 仍只引用 `WPF-UI 4.3.0`）。上表是对照上游源码目录核实的，master 与锁定的 NuGet 版本可能有差异。**实现的首个任务必须是「控件可用性 spike」**：还原 `HandyControls` 包、用实际程序集复核下表、验证 `net10.0-windows10.0.19041.0` 兼容性，再据此确定哪些走控件、哪些走兜底。
+控件可用性 spike 已完成：`FloatingLyrics.App.csproj` 引入 `HandyControls 3.5.2`（程序集 `HandyControl 3.5.2.0`，`lib/net8.0/HandyControl.dll`），在 `net10.0-windows10.0.19041.0` + x64 下编译通过。结论来自对**实际还原程序集**的反射枚举（`HandyControl.Controls` 命名空间的公开类型）与主题资源字典（`HandyControl.Themes.Theme.ControlsResources`）的枚举，并由 `tests/FloatingLyrics.App.Tests/Settings/HandyControlAvailabilityTests.cs` 的断言锁定。本节即定稿，后续所有 UI 任务以本节为准；升级包版本时必须重跑该测试。
 
-| 界面元素 | 控件 |
-|---|---|
-| 窗口外壳 | `hc:Window`（`Controls/Window`） |
-| 三段切换 | `hc:TabControl`（`Controls/TabControl`）或 `hc:ButtonGroup`（`Controls/Button`） |
-| 滑块 | `hc:Slider`（`Controls/Slider`） |
-| 数字框 | `hc:NumericUpDown`（`Value` / `Minimum` / `Maximum` / `Increment` / `DecimalPlaces` / `ValueChanged`） |
-| 下拉 | `hc:ComboBox` |
-| 文本框 | `hc:TextBox`（`hc:InfoElement.Placeholder`、`ShowClearButton`） |
-| 颜色选择 | `hc:ColorPicker`（`Controls/ColorPicker`） |
-| 分组容器 / 分隔线 | `hc:Card`、`hc:Divider` |
-| 折叠 | `hc:Expander`（原生控件 + HandyControl 样式） |
-| 开关 | `hc:ToggleButton` + 开关样式 |
-| 多选 chip | `hc:ToggleButton`（chip 样式） |
-| 徽标 / 标签 | `hc:Badge`、`hc:Tag` |
-| 加载指示 | `hc:Loading` |
-| 二次确认 | `hc:Dialog` |
-| 轻量通知 | `hc:Notification` 或 `hc:Growl` |
-| 按钮 / 按钮组 / 菜单 | `hc:Button`、`hc:ButtonGroup`、`hc:SplitButton`、`hc:ContextMenuButton` |
+### 存在（走 `hc:` 控件）
 
-### 待核实（仓库控件目录里没找到独立控件，实现首任务必须核实）
-
-| 界面元素 | 计划 | 兜底 |
+| 界面元素 | 控件 | 关键属性 / API（已核实） |
 |---|---|---|
-| 开关（switch 形态） | `hc:ToggleButton` + `ToggleButtonSwitch` 样式 | 原生 `ToggleButton` + 自绘模板 |
-| 分段控件 | `hc:TabControl` | `hc:ButtonGroup` + 选中态 |
-| 图标 | `hc:PackIcon` | `Path` + `StreamGeometry` |
-| 警告横幅 | 无对应控件 | `hc:Card` + 左侧色条 + 图标 + 文本 |
-| 轻量 toast | `hc:Notification` / `hc:Growl` | 底栏内联文字 + 淡出 |
-| 主题跟随系统 | `hc:Theme` / `ThemeManager` 是否有系统跟随开关 | 自建令牌字典 + 监听系统主题 |
-| 提示气泡 | `hc:ToolTip`（原生 + 样式） | 原生 `ToolTip` |
+| 窗口外壳 | `hc:Window` | `ShowNonClientArea` / `NonClientAreaHeight` / `NonClientAreaContent` / `NonClientAreaBackground` / `ShowTitle` / `TitleAlignment` / `ShowIcon` / `ShowMinButton` / `ShowMaxButton` / `ShowCloseButton` / `SystemBackdropType` / `IsFullScreen` |
+| 三段切换 | `hc:TabControl`（配 `hc:TabItem`）或 `hc:ButtonGroup` | `TabControl`：`TabItemHeight` / `TabItemWidth` / `IsTabFillEnabled` / `IsScrollable` / `IsAnimationEnabled`；`ButtonGroup`：`Orientation` / `Layout` |
+| 数字框 | `hc:NumericUpDown` | `Value`（`double`）/ `Minimum` / `Maximum` / `Increment`（均 `double`）/ `DecimalPlaces`（`int?`）/ `ValueFormat`（`string`）/ `IsReadOnly`；事件 `ValueChanged` 的处理器类型是 `EventHandler<HandyControl.Data.FunctionEventArgs<double>>`——`FunctionEventArgs<T>` 派生自 `RoutedEventArgs`，唯一数据属性是 `Info`（无 `OldValue` / `NewValue`） |
+| 下拉 | `hc:ComboBox` | `AutoComplete` / `SearchFunc` / `CaretBrush` / `SelectionBrush` / `SelectionTextBrush` |
+| 文本框 | `hc:TextBox` | 继承原生 `TextBox`，自身无新增属性；占位符与清除按钮走附加属性 `hc:InfoElement.Placeholder` / `InfoElement.ShowClearButton`（另有 `InfoElement.Necessary` / `RegexPattern` / `Symbol` / `IsReadOnly`） |
+| 颜色选择 | `hc:ColorPicker` | `SelectedBrush`（`SolidColorBrush`）/ `CanDispose` |
+| 分组容器 | `hc:Card` | `Header` / `HeaderTemplate` / `Footer` / `FooterTemplate` |
+| 分隔线 | `hc:Divider` | `Content` / `Orientation` / `LineStroke` / `LineStrokeThickness` / `LineStrokeDashArray` |
+| 徽标 / 标签 | `hc:Badge`、`hc:Tag` | `Badge`：`Text` / `Value` / `Maximum` / `Status` / `ShowBadge` / `BadgeMargin`；`Tag`：`Header` / `HasHeader` / `IsSelected` / `Selectable` / `ShowCloseButton` |
+| 加载指示 | `hc:LoadingCircle` / `hc:LoadingLine` / `hc:LoadingIndicator` | `LoadingBase`（Circle/Line 的基类）：`IsRunning` / `DotCount` / `DotDiameter` / `DotSpeed` / `DotInterval` / `DotDelayTime` / `DotBorderBrush` / `DotBorderThickness`；`LoadingIndicator`：`IsActive` / `SpeedRatio` |
+| 二次确认 | `hc:Dialog` | 静态 `Dialog.Show(content, token)` / `Dialog.Show(token)` / `Dialog.Close(token)` / `Dialog.Register(token, element)` / `Dialog.Unregister(...)`；实例 `MaskBrush` / `IsClosed`；附加属性 `Dialog.Token` / `Dialog.MaskCanClose` |
+| 轻量通知 | `hc:Notification` 或 `hc:Growl` | `Notification.Show(content, showAnimation, staysOpen)`（`ShowAnimation`：`None` / `HorizontalMove` / `VerticalMove` / `Fade`）；`Growl.Info/Success/Warning/Error/Fatal(message, token)` 与对应 `*Global(...)`、`Growl.Register(token, panel)`；`GrowlInfo`：`Message` / `Type` / `Icon` / `ShowDateTime` / `WaitTime` / `StaysOpen` / `ShowCloseButton` / `Token` |
+| 按钮组 / 菜单 | `hc:ButtonGroup`、`hc:SplitButton`、`hc:ContextMenuButton` | `SplitButton`：`DropDownContent` / `IsDropDownOpen` / `HitMode` / `MaxDropDownHeight` |
+
+### 不存在（走兜底）
+
+| 界面元素 | 原计划 | 定稿 |
+|---|---|---|
+| 滑块 | `hc:Slider` | **无 `hc:Slider` 类型**。用原生 `Slider` + HandyControl 主题隐式样式（`Theme.ControlsResources` 中键为 `System.Windows.Controls.Slider` 的 `Style`，目标类型即原生 `Slider`） |
+| 开关（switch 形态） | `hc:ToggleSwitch` / `hc:ToggleButton` | **两者都不存在**。用原生 `ToggleButton` + 主题样式键 `ToggleButtonSwitch`（另有 `ToggleButtonSwitch.Small`，目标类型是 `System.Windows.Controls.Primitives.ToggleButton`）。枚举到的样式里没有以 `System.Windows.Controls.Primitives.ToggleButton` 为键的隐式样式，必须显式写 `Style="{StaticResource ToggleButtonSwitch}"` |
+| 多选 chip | `hc:ToggleButton`（chip 样式） | 同上：原生 `ToggleButton` + 主题样式键（`ToggleButtonCustom` / `ToggleButtonIcon*` 等），或 `hc:ToggleBlock`（主题有 `ToggleBlockBaseStyle` / `ToggleBlockIcon`） |
+| 分段控件 | `hc:Segmented` | **无 `Segmented`**。用 `hc:TabControl`（三段切换）或 `hc:ButtonGroup` + 选中态 |
+| 图标 | `hc:PackIcon` | **无 `PackIcon`**。`Path` + `StreamGeometry`，配合附加属性 `hc:IconElement.Geometry` / `IconElement.Width` / `IconElement.Height`（主题另有 `PathBaseStyle` 等 Path 样式） |
+| 警告横幅 | 无对应控件 | **无 `Alert`**。`hc:Card` + 左侧 3px 色条 + 图标 + 文本（保持原兜底） |
+| 轻量 toast | `hc:Toast` | **无 `Toast`**。用 `hc:Notification` 或 `hc:Growl`（见上表），不需要「底栏内联文字 + 淡出」兜底 |
+| 提示气泡 | `hc:ToolTip` | **无 `hc:ToolTip` 类型**。默认用原生 `ToolTip`（主题有隐式样式 + `ToolTipBaseStyle`）；需要更丰富气泡时用 `hc:Poptip`（附加属性 `Poptip.Content` / `Placement` / `IsOpen` / `Delay` / `HitMode`）或 `hc:TipElement`（`Placement` / `StringFormat` / `Visibility`） |
+| 折叠 | `hc:Expander` | **无 `hc:Expander` 类型**。原生 `Expander` + HandyControl 主题样式（与原计划一致） |
+| 按钮 | `hc:Button` | **无 `hc:Button` 类型**。原生 `Button` + 主题样式（主题有 `ButtonIcon` / `ButtonIconCircular` 等键）；需要下拉菜单时用 `hc:SplitButton` / `hc:ContextMenuButton` |
+| 主题跟随系统 | `hc:Theme` / `ThemeManager` 是否有系统跟随开关 | **有**：`HandyControl.Themes.ThemeManager` 提供 `Current.UsingSystemTheme` / `UsingWindowsAppTheme` / `ApplicationTheme`（`Light` / `Dark`）/ `ActualApplicationTheme` / 静态 `GetSystemTheme(bool)` / `ActualThemeChangedEvent`。D5 仍按「自建颜色令牌 + 覆盖 HandyControl 样式」执行，主题同步可借上述 API |
 
 ## 13. 交互细节
 
