@@ -165,6 +165,13 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     /// </summary>
     internal static double InspectorWidthFor(double windowWidth) => windowWidth <= 900 ? 340 : 380;
 
+    /// <summary>Width of the inspector column currently applied to the layout.</summary>
+    internal double InspectorColumnWidth => BodyGrid.ColumnDefinitions[2].Width.Value;
+
+    /// <summary>Applies the responsive inspector width for a given window width.</summary>
+    internal void ApplyInspectorWidth(double windowWidth) =>
+        BodyGrid.ColumnDefinitions[2].Width = new GridLength(InspectorWidthFor(windowWidth));
+
     /// <summary>Title of the panel that is currently visible in the inspector.</summary>
     internal string? VisibleSectionTitle => InspectorTabs.SelectedIndex switch
     {
@@ -211,7 +218,7 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
             return;
         }
 
-        BodyGrid.ColumnDefinitions[2].Width = new GridLength(InspectorWidthFor(ActualWidth));
+        ApplyInspectorWidth(ActualWidth);
 
         if (!ReferenceEquals(Stage.Config, _session.Current))
         {
@@ -243,7 +250,7 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
             return;
         }
 
-        BodyGrid.ColumnDefinitions[2].Width = new GridLength(InspectorWidthFor(e.NewSize.Width));
+        ApplyInspectorWidth(e.NewSize.Width);
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)

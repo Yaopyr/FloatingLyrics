@@ -16,14 +16,15 @@ namespace FloatingLyrics.App.Tests.Settings;
 /// The stage settings shell: construction with the real dependencies, the
 /// three-section switch, the responsive inspector width, the scope reset
 /// confirmation gate (including the panel button wiring), and the dispose
-/// lifecycle. The fixture ensures a process-wide <see cref="Application"/> and
-/// merges the token dictionary when it is absent; it never clears the merged
-/// dictionaries, so it coexists with <c>ThemeTokensTests</c>.
+/// lifecycle. Every WPF body runs through <see cref="WpfTestHost"/> so the
+/// process-wide <see cref="Application"/> and its resources live on one STA
+/// thread; the fixture merges the token dictionary when absent and never
+/// clears the merged dictionaries.
 /// </summary>
 public class StageSettingsWindowTests
 {
     [StaFact]
-    public void Constructor_WithRealDependencies_DoesNotThrow()
+    public void Constructor_WithRealDependencies_DoesNotThrow() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
@@ -31,10 +32,10 @@ public class StageSettingsWindowTests
         Assert.Equal("浮动歌词设置", window.Title);
         Assert.NotNull(window.Session);
         Assert.Same(fixture.Config.Current, window.Session.Current);
-    }
+    });
 
     [StaFact]
-    public void SwitchingSections_ShowsPanelsInOrder()
+    public void SwitchingSections_ShowsPanelsInOrder() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
@@ -47,7 +48,7 @@ public class StageSettingsWindowTests
         }
 
         Assert.Equal(new[] { "外观", "动效", "系统" }, titles);
-    }
+    });
 
     [Theory]
     [InlineData(899, 340)]
@@ -57,8 +58,26 @@ public class StageSettingsWindowTests
     public void InspectorWidthFor_ShrinksAtTheMinimumWindowWidth(double windowWidth, double expected) =>
         Assert.Equal(expected, StageSettingsWindow.InspectorWidthFor(windowWidth));
 
+    /// <summary>
+    /// Drives the actual inspector column, not just the pure width computation:
+    /// a wrong grid reference would throw here instead of silently leaving the
+    /// column at 380.
+    /// </summary>
     [StaFact]
-    public void ConfirmingScopeReset_RestoresOnlyThatScope()
+    public void InspectorColumnWidth_FollowsTheWindowWidth() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        window.ApplyInspectorWidth(900);
+        Assert.Equal(340, window.InspectorColumnWidth);
+
+        window.ApplyInspectorWidth(1000);
+        Assert.Equal(380, window.InspectorColumnWidth);
+    });
+
+    [StaFact]
+    public void ConfirmingScopeReset_RestoresOnlyThatScope() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
@@ -90,7 +109,7 @@ public class StageSettingsWindowTests
         Assert.Equal(4, config.Current.Layout.MaxVisibleLines);
         Assert.Equal(2.5, config.Current.Lyrics.SyncOffsetSeconds);
         Assert.True(config.Current.System.AutoStart);
-    }
+    });
 
     /// <summary>
     /// Tasks 9/11/12 rely on the panel button raising the reset request and the
@@ -98,7 +117,7 @@ public class StageSettingsWindowTests
     /// instead of the window helper.
     /// </summary>
     [StaFact]
-    public void PanelResetButton_RunsConfirmationAndResetsTheMatchingScope()
+    public void PanelResetButton_RunsConfirmationAndResetsTheMatchingScope() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
@@ -119,10 +138,10 @@ public class StageSettingsWindowTests
         Assert.Equal(
             AppConfig.CreateDefault().Appearance.FontSize,
             config.Current.Appearance.FontSize);
-    }
+    });
 
     [StaFact]
-    public void CancellingScopeReset_LeavesConfigurationUntouched()
+    public void CancellingScopeReset_LeavesConfigurationUntouched() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
@@ -140,10 +159,10 @@ public class StageSettingsWindowTests
 
         Assert.Equal(1, confirmations);
         Assert.Equal(40, config.Current.Appearance.FontSize);
-    }
+    });
 
     [StaFact]
-    public void Dispose_ThenShowOrActivate_DoesNotThrow()
+    public void Dispose_ThenShowOrActivate_DoesNotThrow() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();
         var window = fixture.CreateWindow();
@@ -151,7 +170,7 @@ public class StageSettingsWindowTests
         window.Dispose();
         window.Dispose();
         window.ShowOrActivate();
-    }
+    });
 
     private sealed class WindowFixture : IDisposable
     {
@@ -187,19 +206,14 @@ public class StageSettingsWindowTests
         }
 
         /// <summary>
-        /// A process-wide <see cref="Application"/> is required for WPF resource
-        /// lookup. It is created once and never cleared; the token dictionary is
-        /// merged only when absent so another test that cleared the merged
-        /// dictionaries cannot leave the window without its theme tokens.
+        /// The shared host owns the process-wide <see cref="Application"/>; this
+        /// only merges the token dictionary when another test cleared it. It
+        /// never clears the merged dictionaries.
         /// </summary>
         private static void EnsureApplication()
         {
-            if (System.Windows.Application.Current is null)
-            {
-                _ = new System.Windows.Application();
-            }
-
-            var application = System.Windows.Application.Current!;
+            var application = System.Windows.Application.Current
+                ?? throw new InvalidOperationException("StageSettingsWindowTests must run through WpfTestHost.");
             var dictionaries = application.Resources.MergedDictionaries;
             if (!dictionaries.Any(IsTokenDictionary))
             {

@@ -10,6 +10,11 @@ namespace FloatingLyrics.App.Tests.Settings;
 /// Colour token layer from design doc section 11 plus the controller that keeps
 /// our token dictionaries and the HandyControl theme in sync with Windows.
 /// </summary>
+/// <remarks>
+/// The Application-dependent test runs through <see cref="WpfTestHost"/> so the
+/// single process-wide <see cref="Application"/> and the HandyControl theme
+/// objects stay on one STA thread.
+/// </remarks>
 public class ThemeTokensTests
 {
     private static readonly string[] TokenKeys =
@@ -120,9 +125,9 @@ public class ThemeTokensTests
     }
 
     // One Application instance per AppDomain, so every assertion that needs real
-    // application resources lives in this single STA test.
+    // application resources runs on the shared WPF host thread.
     [StaFact]
-    public void DictionariesAndController_KeepBothLayersInSync()
+    public void DictionariesAndController_KeepBothLayersInSync() => WpfTestHost.Run(() =>
     {
         var application = Application.Current ?? new Application();
         var merged = application.Resources.MergedDictionaries;
@@ -174,7 +179,7 @@ public class ThemeTokensTests
 
         controller.Detach();
         controller.Detach();
-    }
+    });
 
     private static void AssertDictionariesMatchTokens()
     {
