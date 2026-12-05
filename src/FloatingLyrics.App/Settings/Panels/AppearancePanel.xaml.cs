@@ -79,6 +79,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     private readonly List<SettingOption> _weights = [.. WeightOptions];
     private readonly ColorField _singleColorField;
     private readonly ColorField _outlineColorField;
+    private readonly PaletteEditorView _paletteEditor;
     private SettingsSession? _session;
     private bool _syncing;
     private bool _disposed;
@@ -97,6 +98,9 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         _singleColorField.ColorChanged += OnSingleColorChanged;
         _outlineColorField = new ColorField(OutlineColorHex, OutlineColorSwatches, OutlineColorError);
         _outlineColorField.ColorChanged += OnOutlineColorChanged;
+
+        _paletteEditor = new PaletteEditorView();
+        CustomPaletteHost.Content = _paletteEditor;
 
         // NumericRow keeps each box and slider in sync, so the slider event
         // covers edits made in either control.
@@ -134,6 +138,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         _session = session;
         _session.Changed += OnSessionChanged;
+        _paletteEditor.Initialize(session);
 
         LoadOptions();
         LoadFonts();
@@ -171,6 +176,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         _singleColorField.ColorChanged -= OnSingleColorChanged;
         _outlineColorField.ColorChanged -= OnOutlineColorChanged;
+        _paletteEditor.Dispose();
 
         if (_session is not null)
         {
@@ -242,6 +248,12 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         var variation = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
         SetRowEnabled(VariationRow, variation);
         VariationHint.Visibility = variation ? Visibility.Collapsed : Visibility.Visible;
+
+        // The custom palette editor only makes sense while 调色板 = 自定义; like
+        // the palette row it is disabled in single-colour mode.
+        var customPalette = appearance.Palette == PalettePreset.Custom;
+        CustomPaletteHost.Visibility = customPalette ? Visibility.Visible : Visibility.Collapsed;
+        SetRowEnabled(CustomPaletteHost, customPalette && !singleColor);
     }
 
     private static void SetRowEnabled(FrameworkElement row, bool enabled)

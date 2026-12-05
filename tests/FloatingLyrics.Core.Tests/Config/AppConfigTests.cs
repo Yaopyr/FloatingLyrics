@@ -208,6 +208,21 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void Normalize_TruncatesCustomPaletteToTheFirstSixteenColors()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.CustomPalette = Enumerable.Range(0, 20)
+            .Select(i => $"#{i:X2}{i:X2}{i:X2}")
+            .ToList();
+        var expected = c.Appearance.CustomPalette.Take(16).ToList();
+
+        c.Normalize();
+
+        Assert.Equal(expected, c.Appearance.CustomPalette);
+        Assert.Equal(expected, c.Clone().Appearance.CustomPalette);
+    }
+
+    [Fact]
     public void Clone_IsDeepCopy()
     {
         var original = AppConfig.CreateDefault();

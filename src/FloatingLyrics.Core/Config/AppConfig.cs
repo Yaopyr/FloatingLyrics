@@ -411,6 +411,9 @@ public sealed class AppConfig
                 .Select(value => value.Trim())
                 .Where(IsHexColor)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
+                // The editor caps the palette at 16 colours; truncate here too so
+                // a hand-edited config file stays bounded.
+                .Take(16)
                 .ToList();
 
     private static List<string> NormalizeTextList(List<string>? values) =>
