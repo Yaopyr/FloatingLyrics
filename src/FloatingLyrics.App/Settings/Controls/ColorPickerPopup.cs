@@ -2,12 +2,15 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingLyrics.App.Settings.Theme;
 using HandyControl.Controls;
 using HandyControl.Data;
+using HandyControl.Interactivity;
 using Color = System.Windows.Media.Color;
+using Button = System.Windows.Controls.Button;
 using Panel = System.Windows.Controls.Panel;
 using Point = System.Windows.Point;
 using Size = System.Windows.Size;
@@ -230,6 +233,27 @@ internal sealed class ColorPickerPopup : IDisposable
                 && rgbPanel.Children[3] is UIElement alphaInput)
             {
                 alphaInput.Visibility = Visibility.Collapsed;
+            }
+
+            // HandyControls ships English-only neutral lang resources, so the
+            // footer is localized here instead of via ConfigHelper.SetLang.
+            SetButtonText(this, ControlCommands.Cancel, "取消");
+            SetButtonText(this, ControlCommands.Confirm, "确定");
+        }
+
+        private static void SetButtonText(DependencyObject root, RoutedCommand command, string text)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if (child is Button { Command: { } buttonCommand } button
+                    && ReferenceEquals(buttonCommand, command))
+                {
+                    button.Content = text;
+                    return;
+                }
+
+                SetButtonText(child, command, text);
             }
         }
     }
