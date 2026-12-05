@@ -4,10 +4,16 @@
              xmlns:hc="https://handyorg.github.io/handycontrol"
              Background="Transparent">
     <UserControl.Resources>
+        <Style x:Key="GroupCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource ThemeTokens.PanelBackground}" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="12,10,12,12" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
         <Style x:Key="GroupHeaderStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,14,0,6" />
+            <Setter Property="Margin" Value="0,0,0,6" />
             <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextPrimary}" />
         </Style>
         <Style x:Key="RowLabelStyle" TargetType="TextBlock">
@@ -34,19 +40,6 @@
             <Setter Property="Margin" Value="0,4,0,0" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextSecondary}" />
-        </Style>
-        <Style x:Key="SummaryStyle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextSecondary}" />
-        </Style>
-        <Style x:Key="ExpanderStyle"
-               TargetType="Expander"
-               BasedOn="{StaticResource {x:Type Expander}}">
-            <Setter Property="Margin" Value="0,14,0,0" />
-            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextPrimary}" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
 
         <!-- A self-contained chip so the multi-select does not depend on a
@@ -100,7 +93,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="16,12,16,12">
+    <Grid x:Name="RootGrid" Margin="16,12,8,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -126,245 +119,255 @@
                     Click="OnResetClick" />
         </Grid>
 
-        <ScrollViewer Grid.Row="1"
+        <ScrollViewer x:Name="ScrollHost"
+                      Grid.Row="1"
                       Margin="0,4,0,0"
+                      Padding="0,0,10,0"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
 
-                <TextBlock Text="入场效果" Style="{StaticResource GroupHeaderStyle}" Margin="0,0,0,6" />
+                <Border Style="{StaticResource GroupCardStyle}">
+                    <StackPanel>
 
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="弹性缩放" Style="{StaticResource RowLabelStyle}" />
-                    <ToggleButton x:Name="ElasticToggle"
-                                  Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  Style="{DynamicResource ToggleButtonSwitch}"
-                                  AutomationProperties.Name="弹性缩放" />
-                </Grid>
+                        <TextBlock Text="入场效果" Style="{StaticResource GroupHeaderStyle}" />
 
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="旋转" Style="{StaticResource RowLabelStyle}" />
-                    <ToggleButton x:Name="RotateToggle"
-                                  Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  Style="{DynamicResource ToggleButtonSwitch}"
-                                  AutomationProperties.Name="旋转" />
-                </Grid>
-
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="飞入" Style="{StaticResource RowLabelStyle}" />
-                    <ToggleButton x:Name="FlyInToggle"
-                                  Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  Style="{DynamicResource ToggleButtonSwitch}"
-                                  AutomationProperties.Name="飞入" />
-                </Grid>
-
-                <TextBlock Text="退场效果" Style="{StaticResource GroupHeaderStyle}" />
-
-                <WrapPanel x:Name="ExitEffectChips" Margin="0,0,0,4" />
-
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="84" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="58" />
-                        <ColumnDefinition Width="22" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="旧句淡出时长" Style="{StaticResource RowLabelStyle}" />
-                    <Slider x:Name="FadeOutSlider"
-                            Grid.Column="1"
-                            Margin="6,0"
-                            Minimum="0"
-                            Maximum="1000"
-                            TickFrequency="1"
-                            IsSnapToTickEnabled="True"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="旧句淡出时长" />
-                    <hc:NumericUpDown x:Name="FadeOutBox"
-                                      Grid.Column="2"
-                                      Height="24"
-                                      Minimum="0"
-                                      Maximum="1000"
-                                      Increment="1"
-                                      DecimalPlaces="0"
-                                      ValueFormat="0"
-                                      VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="ms" Style="{StaticResource UnitStyle}" />
-                </Grid>
-
-                <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）。"
-                           Style="{StaticResource NoteStyle}" />
-
-                <TextBlock Text="节奏" Style="{StaticResource GroupHeaderStyle}" />
-
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="84" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="58" />
-                        <ColumnDefinition Width="22" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="动画速度倍率" Style="{StaticResource RowLabelStyle}" />
-                    <Slider x:Name="SpeedSlider"
-                            Grid.Column="1"
-                            Margin="6,0"
-                            Minimum="0.3"
-                            Maximum="2.0"
-                            SmallChange="0.01"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="动画速度倍率" />
-                    <hc:NumericUpDown x:Name="SpeedBox"
-                                      Grid.Column="2"
-                                      Height="24"
-                                      Minimum="0.3"
-                                      Maximum="2.0"
-                                      Increment="0.01"
-                                      DecimalPlaces="2"
-                                      ValueFormat="0.00"
-                                      VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="×" Style="{StaticResource UnitStyle}" />
-                </Grid>
-
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="84" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="58" />
-                        <ColumnDefinition Width="22" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="位置抖动" Style="{StaticResource RowLabelStyle}" />
-                    <Slider x:Name="JitterPixelsSlider"
-                            Grid.Column="1"
-                            Margin="6,0"
-                            Minimum="0"
-                            Maximum="8"
-                            SmallChange="0.1"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="位置抖动" />
-                    <hc:NumericUpDown x:Name="JitterPixelsBox"
-                                      Grid.Column="2"
-                                      Height="24"
-                                      Minimum="0"
-                                      Maximum="8"
-                                      Increment="0.1"
-                                      DecimalPlaces="1"
-                                      ValueFormat="0.0"
-                                      VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="px" Style="{StaticResource UnitStyle}" />
-                </Grid>
-
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="84" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="58" />
-                        <ColumnDefinition Width="22" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="旋转抖动" Style="{StaticResource RowLabelStyle}" />
-                    <Slider x:Name="JitterDegreesSlider"
-                            Grid.Column="1"
-                            Margin="6,0"
-                            Minimum="0"
-                            Maximum="10"
-                            SmallChange="0.1"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="旋转抖动" />
-                    <hc:NumericUpDown x:Name="JitterDegreesBox"
-                                      Grid.Column="2"
-                                      Height="24"
-                                      Minimum="0"
-                                      Maximum="10"
-                                      Increment="0.1"
-                                      DecimalPlaces="1"
-                                      ValueFormat="0.0"
-                                      VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="°" Style="{StaticResource UnitStyle}" />
-                </Grid>
-
-                <TextBlock Text="音乐律动" Style="{StaticResource GroupHeaderStyle}" />
-
-                <Grid Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="音乐律动" Style="{StaticResource RowLabelStyle}" />
-                    <ToggleButton x:Name="MusicReactiveToggle"
-                                  Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  Style="{DynamicResource ToggleButtonSwitch}"
-                                  AutomationProperties.Name="音乐律动" />
-                </Grid>
-
-                <StackPanel x:Name="MusicReactiveIntensityRow" Margin="0,0,0,8">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="84" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="58" />
-                            <ColumnDefinition Width="22" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="律动强度" Style="{StaticResource RowLabelStyle}" />
-                        <Slider x:Name="MusicReactiveIntensitySlider"
-                                Grid.Column="1"
-                                Margin="6,0"
-                                Minimum="0"
-                                Maximum="30"
-                                TickFrequency="1"
-                                IsSnapToTickEnabled="True"
-                                VerticalAlignment="Center"
-                                AutomationProperties.Name="律动强度" />
-                        <hc:NumericUpDown x:Name="MusicReactiveIntensityBox"
-                                          Grid.Column="2"
-                                          Height="24"
-                                          Minimum="0"
-                                          Maximum="30"
-                                          Increment="1"
-                                          DecimalPlaces="0"
-                                          ValueFormat="0"
-                                          VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
-                    </Grid>
-                    <TextBlock x:Name="MusicReactiveIntensityHint"
-                               Text="需开启「音乐律动」"
-                               Style="{StaticResource HintStyle}" />
-                </StackPanel>
-
-                <Expander x:Name="PerspectiveExpander"
-                          Style="{StaticResource ExpanderStyle}"
-                          IsExpanded="False"
-                          AutomationProperties.Name="3D 透视">
-                    <Expander.Header>
-                        <Grid HorizontalAlignment="Stretch">
+                        <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="3D 透视"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
-                            <TextBlock x:Name="PerspectiveSummary"
-                                       Grid.Column="1"
-                                       Style="{StaticResource SummaryStyle}" />
+                            <TextBlock Text="弹性缩放" Style="{StaticResource RowLabelStyle}" />
+                            <ToggleButton x:Name="ElasticToggle"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          Style="{DynamicResource ToggleButtonSwitch}"
+                                          AutomationProperties.Name="弹性缩放" />
                         </Grid>
-                    </Expander.Header>
-                    <StackPanel Margin="0,8,0,0">
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="旋转" Style="{StaticResource RowLabelStyle}" />
+                            <ToggleButton x:Name="RotateToggle"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          Style="{DynamicResource ToggleButtonSwitch}"
+                                          AutomationProperties.Name="旋转" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="飞入" Style="{StaticResource RowLabelStyle}" />
+                            <ToggleButton x:Name="FlyInToggle"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          Style="{DynamicResource ToggleButtonSwitch}"
+                                          AutomationProperties.Name="飞入" />
+                        </Grid>
+
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GroupCardStyle}">
+                    <StackPanel>
+
+                        <TextBlock Text="退场效果" Style="{StaticResource GroupHeaderStyle}" />
+
+                        <WrapPanel x:Name="ExitEffectChips" Margin="0,0,0,4" />
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="84" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="58" />
+                                <ColumnDefinition Width="22" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="旧句淡出时长" Style="{StaticResource RowLabelStyle}" />
+                            <Slider x:Name="FadeOutSlider"
+                                    Grid.Column="1"
+                                    Margin="6,0"
+                                    Minimum="0"
+                                    Maximum="1000"
+                                    TickFrequency="1"
+                                    IsSnapToTickEnabled="True"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="旧句淡出时长" />
+                            <hc:NumericUpDown x:Name="FadeOutBox"
+                                              Grid.Column="2"
+                                              Height="24"
+                                              Minimum="0"
+                                              Maximum="1000"
+                                              Increment="1"
+                                              DecimalPlaces="0"
+                                              ValueFormat="0"
+                                              VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="ms" Style="{StaticResource UnitStyle}" />
+                        </Grid>
+
+                        <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）。"
+                                   Style="{StaticResource NoteStyle}" />
+
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GroupCardStyle}">
+                    <StackPanel>
+
+                        <TextBlock Text="节奏" Style="{StaticResource GroupHeaderStyle}" />
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="84" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="58" />
+                                <ColumnDefinition Width="22" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="动画速度倍率" Style="{StaticResource RowLabelStyle}" />
+                            <Slider x:Name="SpeedSlider"
+                                    Grid.Column="1"
+                                    Margin="6,0"
+                                    Minimum="0.3"
+                                    Maximum="2.0"
+                                    SmallChange="0.01"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="动画速度倍率" />
+                            <hc:NumericUpDown x:Name="SpeedBox"
+                                              Grid.Column="2"
+                                              Height="24"
+                                              Minimum="0.3"
+                                              Maximum="2.0"
+                                              Increment="0.01"
+                                              DecimalPlaces="2"
+                                              ValueFormat="0.00"
+                                              VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="×" Style="{StaticResource UnitStyle}" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="84" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="58" />
+                                <ColumnDefinition Width="22" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="位置抖动" Style="{StaticResource RowLabelStyle}" />
+                            <Slider x:Name="JitterPixelsSlider"
+                                    Grid.Column="1"
+                                    Margin="6,0"
+                                    Minimum="0"
+                                    Maximum="8"
+                                    SmallChange="0.1"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="位置抖动" />
+                            <hc:NumericUpDown x:Name="JitterPixelsBox"
+                                              Grid.Column="2"
+                                              Height="24"
+                                              Minimum="0"
+                                              Maximum="8"
+                                              Increment="0.1"
+                                              DecimalPlaces="1"
+                                              ValueFormat="0.0"
+                                              VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="px" Style="{StaticResource UnitStyle}" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="84" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="58" />
+                                <ColumnDefinition Width="22" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="旋转抖动" Style="{StaticResource RowLabelStyle}" />
+                            <Slider x:Name="JitterDegreesSlider"
+                                    Grid.Column="1"
+                                    Margin="6,0"
+                                    Minimum="0"
+                                    Maximum="10"
+                                    SmallChange="0.1"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="旋转抖动" />
+                            <hc:NumericUpDown x:Name="JitterDegreesBox"
+                                              Grid.Column="2"
+                                              Height="24"
+                                              Minimum="0"
+                                              Maximum="10"
+                                              Increment="0.1"
+                                              DecimalPlaces="1"
+                                              ValueFormat="0.0"
+                                              VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="°" Style="{StaticResource UnitStyle}" />
+                        </Grid>
+
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GroupCardStyle}">
+                    <StackPanel>
+
+                        <TextBlock Text="音乐律动" Style="{StaticResource GroupHeaderStyle}" />
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="音乐律动" Style="{StaticResource RowLabelStyle}" />
+                            <ToggleButton x:Name="MusicReactiveToggle"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          Style="{DynamicResource ToggleButtonSwitch}"
+                                          AutomationProperties.Name="音乐律动" />
+                        </Grid>
+
+                        <StackPanel x:Name="MusicReactiveIntensityRow" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="84" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="22" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="律动强度" Style="{StaticResource RowLabelStyle}" />
+                                <Slider x:Name="MusicReactiveIntensitySlider"
+                                        Grid.Column="1"
+                                        Margin="6,0"
+                                        Minimum="0"
+                                        Maximum="30"
+                                        TickFrequency="1"
+                                        IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="律动强度" />
+                                <hc:NumericUpDown x:Name="MusicReactiveIntensityBox"
+                                                  Grid.Column="2"
+                                                  Height="24"
+                                                  Minimum="0"
+                                                  Maximum="30"
+                                                  Increment="1"
+                                                  DecimalPlaces="0"
+                                                  ValueFormat="0"
+                                                  VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
+                            </Grid>
+                            <TextBlock x:Name="MusicReactiveIntensityHint"
+                                       Text="需开启「音乐律动」"
+                                       Style="{StaticResource HintStyle}" />
+                        </StackPanel>
+
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GroupCardStyle}">
+                    <StackPanel>
+
+                        <TextBlock Text="3D 透视" Style="{StaticResource GroupHeaderStyle}" />
+
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -521,30 +524,15 @@
                         <TextBlock x:Name="PerspectiveHint"
                                    Text="需开启「3D 透视」"
                                    Style="{StaticResource HintStyle}" />
-                    </StackPanel>
-                </Expander>
 
-                <Expander x:Name="FloatExpander"
-                          Style="{StaticResource ExpanderStyle}"
-                          IsExpanded="False"
-                          AutomationProperties.Name="漂浮与抖动">
-                    <Expander.Header>
-                        <Grid HorizontalAlignment="Stretch">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="漂浮与抖动"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
-                            <TextBlock x:Name="FloatSummary"
-                                       Grid.Column="1"
-                                       Style="{StaticResource SummaryStyle}" />
-                        </Grid>
-                    </Expander.Header>
-                    <StackPanel Margin="0,8,0,0">
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GroupCardStyle}">
+                    <StackPanel>
+
+                        <TextBlock Text="漂浮与抖动" Style="{StaticResource GroupHeaderStyle}" />
+
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="84" />
@@ -643,30 +631,15 @@
                                               VerticalAlignment="Center" />
                             <TextBlock Grid.Column="3" Text="px" Style="{StaticResource UnitStyle}" />
                         </Grid>
-                    </StackPanel>
-                </Expander>
 
-                <Expander x:Name="GlitchExpander"
-                          Style="{StaticResource ExpanderStyle}"
-                          IsExpanded="False"
-                          AutomationProperties.Name="故障特效">
-                    <Expander.Header>
-                        <Grid HorizontalAlignment="Stretch">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="故障特效"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
-                            <TextBlock x:Name="GlitchSummary"
-                                       Grid.Column="1"
-                                       Style="{StaticResource SummaryStyle}" />
-                        </Grid>
-                    </Expander.Header>
-                    <StackPanel Margin="0,8,0,0">
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GroupCardStyle}">
+                    <StackPanel>
+
+                        <TextBlock Text="故障特效" Style="{StaticResource GroupHeaderStyle}" />
+
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -760,8 +733,9 @@
                                        Text="需开启「显示期故障抽动」"
                                        Style="{StaticResource HintStyle}" />
                         </StackPanel>
+
                     </StackPanel>
-                </Expander>
+                </Border>
 
             </StackPanel>
         </ScrollViewer>

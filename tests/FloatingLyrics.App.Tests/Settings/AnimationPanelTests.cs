@@ -12,10 +12,10 @@ namespace FloatingLyrics.App.Tests.Settings;
 
 /// <summary>
 /// The animation inspector: it binds to the session, disables the dependent rows
-/// when their parent switch is off, keeps the collapsed groups closed with a live
-/// summary, and refuses to clear the last selected exit effect. Every WPF body
-/// runs through <see cref="WpfTestHost"/> so the process-wide application and its
-/// resources live on one STA thread.
+/// when their parent switch is off, shows every group as an always-visible card,
+/// and refuses to clear the last selected exit effect. Every WPF body runs through
+/// <see cref="WpfTestHost"/> so the process-wide application and its resources
+/// live on one STA thread.
 /// </summary>
 public class AnimationPanelTests
 {
@@ -68,39 +68,13 @@ public class AnimationPanelTests
     });
 
     [StaFact]
-    public void CollapsedGroups_StartCollapsedWithNonEmptySummaries() => WpfTestHost.Run(() =>
+    public void Layout_UsesCardStyleAndScrollGutter() => WpfTestHost.Run(() =>
     {
         using var fixture = new PanelFixture();
 
-        Assert.False(fixture.Panel.PerspectiveExpander.IsExpanded);
-        Assert.False(fixture.Panel.FloatExpander.IsExpanded);
-        Assert.False(fixture.Panel.GlitchExpander.IsExpanded);
-
-        Assert.False(string.IsNullOrWhiteSpace(fixture.Panel.PerspectiveSummary.Text));
-        Assert.False(string.IsNullOrWhiteSpace(fixture.Panel.FloatSummary.Text));
-        Assert.False(string.IsNullOrWhiteSpace(fixture.Panel.GlitchSummary.Text));
-    });
-
-    [StaFact]
-    public void CollapsedGroupSummaries_UpdateWithValues() => WpfTestHost.Run(() =>
-    {
-        using var fixture = new PanelFixture();
-
-        Assert.Equal("已开启 · 6 项", fixture.Panel.PerspectiveSummary.Text);
-        Assert.Equal("单字 · 5 px", fixture.Panel.FloatSummary.Text);
-        Assert.Equal("已关闭", fixture.Panel.GlitchSummary.Text);
-
-        fixture.Session.Update(config =>
-        {
-            config.Animation.Perspective3D = false;
-            config.Animation.MotionMode = MotionMode.WholeLine;
-            config.Animation.FloatAmplitude = 9.5;
-            config.Animation.GlitchBurst = true;
-        });
-
-        Assert.Equal("已关闭", fixture.Panel.PerspectiveSummary.Text);
-        Assert.Equal("整句 · 9.5 px", fixture.Panel.FloatSummary.Text);
-        Assert.Equal("已开启 · 1 项", fixture.Panel.GlitchSummary.Text);
+        Assert.Equal(8, fixture.Panel.RootGrid.Margin.Right);
+        Assert.Equal(new Thickness(0, 0, 10, 0), fixture.Panel.ScrollHost.Padding);
+        Assert.IsType<Style>(fixture.Panel.FindResource("GroupCardStyle"));
     });
 
     [StaFact]

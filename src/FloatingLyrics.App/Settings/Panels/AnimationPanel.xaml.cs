@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -14,9 +13,9 @@ namespace FloatingLyrics.App.Settings.Panels;
 
 /// <summary>
 /// The animation inspector: entrance switches, the multi-select exit effects,
-/// rhythm, music reactivity, and the three collapsed groups (3D perspective,
-/// float and shake, glitch). Every numeric item is a slider plus a HandyControl
-/// numeric box plus a unit label. Writes go through
+/// rhythm, music reactivity, and the always-visible cards for 3D perspective,
+/// float and shake, and glitch. Every numeric item is a slider plus a
+/// HandyControl numeric box plus a unit label. Writes go through
 /// <see cref="SettingsSession.Update"/> so the window's existing
 /// <c>Changed</c> handling rebuilds the stage; this control has no second
 /// refresh path. An external reload only refreshes the controls.
@@ -245,7 +244,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
             // events, and those must not write back.
             UpdateEnabledStates(animation);
             UpdateExitEffectLockState();
-            UpdateSummaries(animation);
         }
         finally
         {
@@ -281,20 +279,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         row.IsEnabled = enabled;
         row.Opacity = enabled ? 1.0 : DisabledOpacity;
     }
-
-    private void UpdateSummaries(AnimationConfig animation)
-    {
-        PerspectiveSummary.Text = animation.Perspective3D ? "已开启 · 6 项" : "已关闭";
-
-        var mode = animation.MotionMode == MotionMode.PerCharacter ? "单字" : "整句";
-        FloatSummary.Text = $"{mode} · {FormatNumber(animation.FloatAmplitude)} px";
-
-        var glitchCount = (animation.GlitchBurst ? 1 : 0) + (animation.GlitchPersistent ? 1 : 0);
-        GlitchSummary.Text = glitchCount == 0 ? "已关闭" : $"已开启 · {glitchCount} 项";
-    }
-
-    private static string FormatNumber(double value) =>
-        value.ToString("0.#", CultureInfo.InvariantCulture);
 
     private void OnSliderValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
