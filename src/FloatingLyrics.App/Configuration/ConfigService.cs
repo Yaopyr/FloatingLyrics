@@ -41,6 +41,9 @@ public sealed class ConfigService : IDisposable
 
     public event Action<AppConfig>? Changed;
 
+    /// <summary>Raised when writing the configuration file failed.</summary>
+    public event Action<Exception>? SaveFailed;
+
     public void Update(Action<AppConfig> mutate)
     {
         ArgumentNullException.ThrowIfNull(mutate);
@@ -102,6 +105,7 @@ public sealed class ConfigService : IDisposable
         {
             // Saving is best effort; the next change tries again.
             AppLog.Error("Configuration save failed.", ex);
+            SaveFailed?.Invoke(ex);
         }
     }
 
@@ -127,6 +131,7 @@ public sealed class ConfigService : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 AppLog.Error("Configuration save failed during shutdown.", ex);
+                SaveFailed?.Invoke(ex);
             }
         }
 
