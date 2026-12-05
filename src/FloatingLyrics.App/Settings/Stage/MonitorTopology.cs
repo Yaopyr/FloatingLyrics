@@ -102,6 +102,30 @@ internal static class MonitorTopology
             contentHeight * scale);
 
     /// <summary>
+    /// Clamps a monitor-local hint fully inside its monitor box, leaving
+    /// <paramref name="inset"/> free on every side so a dashed stroke is not
+    /// clipped at the border. The size is clamped first, then the position.
+    /// </summary>
+    public static Rect InsetHint(Rect hint, double boxWidth, double boxHeight, double inset)
+    {
+        if (hint.Width <= 0 || hint.Height <= 0 || boxWidth <= 0 || boxHeight <= 0)
+        {
+            return hint;
+        }
+
+        var width = Math.Min(hint.Width, Math.Max(0, boxWidth - inset * 2));
+        var height = Math.Min(hint.Height, Math.Max(0, boxHeight - inset * 2));
+        var maxX = Math.Max(inset, boxWidth - inset - width);
+        var maxY = Math.Max(inset, boxHeight - inset - height);
+
+        return new Rect(
+            Math.Clamp(hint.X, inset, maxX),
+            Math.Clamp(hint.Y, inset, maxY),
+            width,
+            height);
+    }
+
+    /// <summary>
     /// Placement hint for one enabled monitor, in monitor-local canvas
     /// coordinates. The representative line uses the configured maximum width
     /// and one row at the configured font size; the padded surface goes through

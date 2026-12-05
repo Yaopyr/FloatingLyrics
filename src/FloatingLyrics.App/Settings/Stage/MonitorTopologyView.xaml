@@ -55,24 +55,28 @@
                                 </Style>
                             </Border.Style>
                             <Grid>
-                                <TextBlock Text="{Binding Label}"
-                                           Margin="5,3"
-                                           FontSize="10"
-                                           HorizontalAlignment="Left"
-                                           VerticalAlignment="Top"
-                                           TextTrimming="CharacterEllipsis"
-                                           Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
                                 <Canvas ClipToBounds="True" IsHitTestVisible="False">
                                     <Rectangle Width="{Binding Hint.Width}"
                                                Height="{Binding Hint.Height}"
                                                Canvas.Left="{Binding Hint.X}"
                                                Canvas.Top="{Binding Hint.Y}"
-                                               Fill="#226E9BFF"
+                                               Fill="#336E9BFF"
                                                Stroke="{DynamicResource ThemeTokens.Accent}"
-                                               StrokeThickness="1"
-                                               StrokeDashArray="3 2"
+                                               StrokeThickness="1.5"
+                                               StrokeDashArray="4 2"
                                                Visibility="{Binding HintVisibility}" />
                                 </Canvas>
+                                <Border Background="{DynamicResource ThemeTokens.PanelBackground}"
+                                        CornerRadius="3"
+                                        Padding="4,2"
+                                        Margin="4"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Bottom">
+                                    <TextBlock Text="{Binding Label}"
+                                               FontSize="10"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                                </Border>
                             </Grid>
                         </Border>
                     </DataTemplate>

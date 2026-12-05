@@ -99,6 +99,7 @@ public partial class MonitorTopologyView : UserControl, IDisposable
             var box = boxes[i];
             var monitor = monitors[i];
             var isEnabled = enabledIds.Contains(box.Id);
+            var hint = isEnabled ? MonitorTopology.HintFor(monitor, box.Bounds, config) : default;
             items.Add(new MonitorTopologyItem(
                 box.Id,
                 box.Bounds,
@@ -106,7 +107,9 @@ public partial class MonitorTopologyView : UserControl, IDisposable
                 isEnabled,
                 LabelFor(monitor),
                 TooltipFor(monitor),
-                isEnabled ? MonitorTopology.HintFor(monitor, box.Bounds, config) : default));
+                isEnabled
+                    ? MonitorTopology.InsetHint(hint, box.Bounds.Width, box.Bounds.Height, 1)
+                    : hint));
         }
 
         MonitorBoxes.ItemsSource = items;
@@ -170,5 +173,5 @@ public partial class MonitorTopologyView : UserControl, IDisposable
     }
 
     private static string TooltipFor(MonitorInfo monitor) =>
-        $"{monitor.Id}\n{monitor.Bounds.Width:0}×{monitor.Bounds.Height:0} · 点击启用/停用";
+        $"{monitor.Id}\n{monitor.Bounds.Width:0}×{monitor.Bounds.Height:0} · 点击启用/停用\n虚线框为歌词落点示意";
 }

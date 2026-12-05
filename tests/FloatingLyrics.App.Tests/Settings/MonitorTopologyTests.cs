@@ -285,6 +285,30 @@ public class MonitorTopologyTests
         Assert.True(hint.Width < box.Width);
     }
 
+    [Fact]
+    public void InsetHint_ShiftsTopLeftInsideTheBox()
+    {
+        var result = MonitorTopology.InsetHint(new Rect(0, 0, 40, 10), 100, 40, 1);
+
+        Assert.Equal(new Rect(1, 1, 40, 10), result);
+    }
+
+    [Fact]
+    public void InsetHint_ShiftsBottomRightInsideTheBox()
+    {
+        var result = MonitorTopology.InsetHint(new Rect(60, 30, 40, 10), 100, 40, 1);
+
+        Assert.Equal(new Rect(59, 29, 40, 10), result);
+    }
+
+    [Fact]
+    public void InsetHint_ClampsRectLargerThanTheBox()
+    {
+        var result = MonitorTopology.InsetHint(new Rect(0, 0, 200, 100), 100, 40, 1);
+
+        Assert.Equal(new Rect(1, 1, 98, 38), result);
+    }
+
     // WPF's Rect.IntersectsWith treats touching edges as an intersection, so
     // check the intersected area instead.
     private static void AssertNoAreaOverlap(Rect first, Rect second)
