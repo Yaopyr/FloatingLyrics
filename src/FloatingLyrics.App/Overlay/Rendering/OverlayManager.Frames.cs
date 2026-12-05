@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using FloatingLyrics.App.Infrastructure;
 
@@ -64,71 +65,82 @@ public sealed partial class OverlayManager
             return;
         }
 
-        _frameLines.Clear();
-        foreach (var line in _lines.Values)
+        var startTicks = Stopwatch.GetTimestamp();
+        try
         {
-            _frameLines.Add(line);
-        }
-
-        foreach (var line in _frameLines)
-        {
-            // A line whose animation is at rest and whose pixels are already on
-            // screen needs neither a sample nor a composite this frame.
-            if (!line.Timeline.HasActiveFrame
-                && !line.Surface.NeedsPresent(line.Timeline.FrameVersion))
+            _frameLines.Clear();
+            foreach (var line in _lines.Values)
             {
-                continue;
+                _frameLines.Add(line);
             }
 
-            if (!TryRenderLine(line, now, deltaSeconds))
+            foreach (var line in _frameLines)
             {
-                _lines.Remove(line.LineIndex);
-            }
-        }
-
-        if (_previewLine is not null
-            && (_previewLine.Timeline.HasActiveFrame
-                || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
-            && !TryRenderLine(_previewLine, now, deltaSeconds))
-        {
-            _previewLine = null;
-        }
-
-        if (_fading.Count > 0)
-        {
-            _frameFading.Clear();
-            foreach (var fading in _fading.Values)
-            {
-                _frameFading.Add(fading);
-            }
-
-            foreach (var fading in _frameFading)
-            {
-                if (fading.Dust is not null)
+                // A line whose animation is at rest and whose pixels are already on
+                // screen needs neither a sample nor a composite this frame.
+                if (!line.Timeline.HasActiveFrame
+                    && !line.Surface.NeedsPresent(line.Timeline.FrameVersion))
                 {
-                    if (!TryRenderDust(fading, now, deltaSeconds))
-                    {
-                        _fading.Remove(fading.Line);
-                        CloseFading(fading);
-                        RequestReclaimIfIdle("overlay-idle");
-                    }
-
                     continue;
                 }
 
-                var line = fading.Line;
-                if (!TryRenderLine(line, now, deltaSeconds)
-                    || line.Timeline.ExitCompleted(now))
+                if (!TryRenderLine(line, now, deltaSeconds))
                 {
-                    _fading.Remove(line);
-                    CloseFading(fading);
-                    RequestReclaimIfIdle("overlay-idle");
+                    _lines.Remove(line.LineIndex);
                 }
             }
-        }
 
-        LogGlyphCacheUsage();
-        UpdateClockState();
+            if (_previewLine is not null
+                && (_previewLine.Timeline.HasActiveFrame
+                    || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
+                && !TryRenderLine(_previewLine, now, deltaSeconds))
+            {
+                _previewLine = null;
+            }
+
+            if (_fading.Count > 0)
+            {
+                _frameFading.Clear();
+                foreach (var fading in _fading.Values)
+                {
+                    _frameFading.Add(fading);
+                }
+
+                foreach (var fading in _frameFading)
+                {
+                    if (fading.Dust is not null)
+                    {
+                        if (!TryRenderDust(fading, now, deltaSeconds))
+                        {
+                            _fading.Remove(fading.Line);
+                            CloseFading(fading);
+                            RequestReclaimIfIdle("overlay-idle");
+                        }
+
+                        continue;
+                    }
+
+                    var line = fading.Line;
+                    if (!TryRenderLine(line, now, deltaSeconds)
+                        || line.Timeline.ExitCompleted(now))
+                    {
+                        _fading.Remove(line);
+                        CloseFading(fading);
+                        RequestReclaimIfIdle("overlay-idle");
+                    }
+                }
+            }
+
+            LogGlyphCacheUsage();
+            UpdateClockState();
+        }
+        finally
+        {
+            // The clock only runs while composition is active, so this samples
+            // exactly the load the reclaim guardrail cares about.
+            var endTicks = Stopwatch.GetTimestamp();
+            _frameTimings.Add((endTicks - startTicks) * 1000.0 / Stopwatch.Frequency, endTicks);
+        }
     }
 
     /// <summary>
@@ -146,8 +158,8 @@ public sealed partial class OverlayManager
         _lastGlyphCacheLogUtc = now;
         AppLog.Info(
             $"Glyph cache estimate {_cache.EstimatedBytes / (1024.0 * 1024.0):F1} MB of {_cache.BudgetBytes / (1024 * 1024)} MB budget."
-            + $" Private WS {ProcessMemory.GetPrivateWorkingSetBytes() / (1024.0 * 1024.0):F1} MB, "
-            + $"private {ProcessMemory.GetPrivateBytes() / (1024.0 * 1024.0):F1} MB, "
+            + $" Private WS {ProcessMemory.FormatMegabytes(ProcessMemory.GetPrivateWorkingSetBytes())}, "
+            + $"private {ProcessMemory.FormatMegabytes(ProcessMemory.GetPrivateBytes())}, "
             + $"handles {ProcessMemory.GetHandleCount()}, lines {_lines.Count}.");
     }
 }

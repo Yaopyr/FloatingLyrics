@@ -54,13 +54,13 @@ dotnet run --project tools/FloatingLyrics.RenderProbe -- win32
 pwsh -File tools/measure-memory.ps1 -Minutes 10
 ```
 
-内存验收线：播放时任务管理器私有工作集 ≤100MB（`measure-memory.ps1` 的最大值）。
+内存验收线（2026-12 内存优化）：关闭设置页后，播放时任务管理器私有工作集平均值 ≤55MB、最大值 ≤60MB（`measure-memory.ps1` 的最大值）。
 
 ## 核心数据流
 
 ```
 SMTC 轮询 (500ms, 后台线程)
-  → SmtcPlaybackWatcher.Emit(PlaybackSample)
+  → SmtcSessionHub 单次轮询 → SmtcPlaybackView.Emit(PlaybackSample)
   → LyricEngine (Dispatcher 上处理)
       → SongMatchCacheStore / NeteaseClient.SearchAsync → SongMatcher.Match
       → NeteaseClient.GetLyricsAsync (LRC + tlyric + yrc, 30 天缓存)
@@ -82,7 +82,7 @@ SMTC 轮询 (500ms, 后台线程)
 - **渲染层禁止回退到 WPF 视觉树**：1.4 起歌词直接合成到 Win32 分层窗口的 32bpp DIB（premultiplied BGRA，top-down），每行一个 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` 窗口。字形来自 `GlyphBitmapCache` 烘焙的原始像素（`byte[]`），不是 `BitmapSource`。这是 80MB vs 300MB 内存差异的来源。
 - **落点与多显示器**：`PlacementEngine` 在显示器工作区内随机放置并避让已占用矩形；所有坐标是物理像素，DIP↔像素通过每显示器 `DpiScale` 转换。显示器拓扑/DPI 变化会重建受影响的 surface 并清空字形缓存。
 - **全屏**：`FullscreenService`/`FullscreenDetector` 检测“前台窗口铺满所在显示器”。全屏时歌词不隐藏，而是每秒重压 topmost；任务栏小组件在全屏时隐藏。独占全屏无法覆盖。
-- **任务栏小组件**：独立于歌词引擎，使用自己的 `SmtcPlaybackWatcher(followAnyPlayer: false)`，只跟随网易云。控制器拥有并负责释放该 watcher；250ms 定位/刷新 + 16ms topmost 复位。
+- **任务栏小组件**：独立于歌词引擎，由共享的 `SmtcSessionHub` 拥有唯一的 session manager 与轮询，并向两个视图分发样本（歌词引擎按配置选择会话，小组件只跟随网易云）；小组件控制器不拥有也不释放该轮询。250ms 定位/刷新 + 16ms topmost 复位。
 
 ## 配置
 

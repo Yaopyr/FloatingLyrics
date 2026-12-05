@@ -32,8 +32,8 @@ public sealed partial class OverlayManager
 
         var effect = NextExitEffect();
 
-        // Only one dust dissolve can run at a time; the old code also prepared a
-        // dust window per line, but the design budgets a single global buffer.
+        // Only one dust dissolve can run at a time; each exit builds its own
+        // ink-cropped snapshot inside DustExit.Create.
         if (effect == ExitEffect.Dust
             && _fading.Values.Any(fading => fading.Dust is not null))
         {
@@ -74,10 +74,12 @@ public sealed partial class OverlayManager
     }
 
     /// <summary>
-    /// Snapshots the last full-opacity DIB frame into one reusable buffer,
-    /// starts the particle dissolve on a second layered surface cropped to the
-    /// ink plus the old travel padding and closes the line surface immediately.
-    /// Returns false when the exit must fall back to a plain fade.
+    /// Starts the particle dissolve from the line's last composited frame. The
+    /// per-exit ink-cropped snapshot is created inside
+    /// <see cref="DustExit.Create"/>; the dissolve runs on a second layered
+    /// surface cropped to the ink plus the old travel padding, and the line
+    /// surface closes immediately. Returns false when the exit must fall back
+    /// to a plain fade.
     /// </summary>
     private bool TryStartDust(FadingLine fading, int fadeMs)
     {

@@ -54,6 +54,8 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
     /// </summary>
     internal Task StartAsync(CancellationToken cancellationToken = default)
     {
+        // App-lifetime hub: once the last view disposed it (see StopLoopAsync),
+        // it is not restartable.
         lock (_viewsGate)
         {
             if (_disposed || _loop is not null || _stopTask is not null || _views.Count == 0)
@@ -303,7 +305,11 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         if (!captureFailed)
         {
             // Re-arm the failure log once a full poll captured cleanly.
-            _loggedCaptureFailure = null;
+            if (_loggedCaptureFailure is not null)
+            {
+                _loggedCaptureFailure = null;
+                AppLog.Info("SMTC capture recovered.");
+            }
         }
     }
 

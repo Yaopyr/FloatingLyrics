@@ -59,12 +59,16 @@ public sealed class DustExit : IDisposable
     public int PixelHeight { get; }
 
     /// <summary>
-    /// Left edge of the dust buffer relative to the line snapshot. Negative when
-    /// the crop reaches past the snapshot's left edge.
+    /// Left edge of the dust buffer relative to the line surface (the full
+    /// frame, before the ink crop). Negative when the crop reaches past the
+    /// frame's left edge.
     /// </summary>
     public int OffsetX { get; }
 
-    /// <summary>Top edge of the dust buffer relative to the line snapshot.</summary>
+    /// <summary>
+    /// Top edge of the dust buffer relative to the line surface (the full
+    /// frame, before the ink crop).
+    /// </summary>
     public int OffsetY { get; }
 
     public int ParticleCount => _particles.Length;
@@ -247,7 +251,8 @@ public sealed class DustExit : IDisposable
     {
         if (inkMaxX <= inkMinX || inkMaxY <= inkMinY)
         {
-            // No ink: keep the snapshot plus padding so the buffer is non-empty.
+            // Defensive: Create normalizes empty ink bounds to the full frame,
+            // so this branch is unreachable today.
             return (-paddingPixels, -paddingPixels, width + paddingPixels * 2, height + paddingPixels * 2);
         }
 

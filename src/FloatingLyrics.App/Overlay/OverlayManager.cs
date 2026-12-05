@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -51,6 +52,8 @@ public sealed partial class OverlayManager : IDisposable
     private readonly DispatcherTimer _monitorRefreshTimer;
     private readonly DispatcherTimer _reclaimTimer;
     private readonly DispatcherTimer _topmostTimer;
+    private readonly FrameTimingRecorder _frameTimings = new();
+    private readonly Dispatcher _dispatcher;
     private VisibleLine? _previewLine;
     private string _glyphFontFamily;
     private string _glyphWeight;
@@ -58,6 +61,9 @@ public sealed partial class OverlayManager : IDisposable
     private DateTime _lastGlyphCacheLogUtc = DateTime.MinValue;
     private string? _reclaimReason;
     private int _reclaimRunning;
+    private FrameTiming _reclaimBeforeTiming;
+    private bool _reclaimHadVisibleContent;
+    private volatile bool _trimDuringPlaybackDisabled;
     private bool _userVisible = true;
     private bool _playbackActive;
     private bool _disposed;
@@ -67,6 +73,7 @@ public sealed partial class OverlayManager : IDisposable
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _dispatcher = Dispatcher.CurrentDispatcher;
 
         _random = CreateRandom();
 
@@ -448,6 +455,10 @@ public sealed partial class OverlayManager : IDisposable
             return;
         }
 
+        // The guardrail compares this window with the one observed 60 s after
+        // the reclaim; content visible at request time gates the trim fallback.
+        _reclaimBeforeTiming = _frameTimings.Snapshot(Stopwatch.GetTimestamp());
+        _reclaimHadVisibleContent = _lines.Count > 0 || _previewLine is not null;
         _reclaimReason = reason;
         _reclaimTimer.Stop();
         _reclaimTimer.Start();
@@ -485,33 +496,90 @@ public sealed partial class OverlayManager : IDisposable
 
     /// <summary>
     /// Runs on the thread pool. Collects without blocking, waits for the
-    /// background collection to finish, then trims the working set. Never
+    /// background collection to finish, then trims the working set unless an
+    /// earlier reclaim degraded frame pacing while content is visible. Never
     /// blocks the UI thread.
     /// </summary>
     private void Reclaim(string reason)
     {
-        var beforeWorkingSet = ProcessMemory.GetPrivateWorkingSetBytes();
-        var beforeHandles = ProcessMemory.GetHandleCount();
+        var beforeTiming = _reclaimBeforeTiming;
+        var hadVisibleContent = _reclaimHadVisibleContent;
 
         try
         {
+            var beforeWorkingSet = ProcessMemory.GetPrivateWorkingSetBytes();
+            var beforeHandles = ProcessMemory.GetHandleCount();
+
             GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
 
             // The non-blocking collection finishes on its own threads; wait so
             // the trim actually returns the pages the collection released.
             Thread.Sleep(2000);
 
-            NativeMethods.TrimWorkingSet();
+            if (_trimDuringPlaybackDisabled && hadVisibleContent)
+            {
+                AppLog.Info(
+                    $"Memory reclaim after {reason}: GC only (trim skipped, degraded frame pacing).");
+            }
+            else
+            {
+                NativeMethods.TrimWorkingSet();
+            }
+
+            var afterWorkingSet = ProcessMemory.GetPrivateWorkingSetBytes();
+            var afterHandles = ProcessMemory.GetHandleCount();
+            AppLog.Info(
+                $"Memory reclaim after {reason}: private WS {ProcessMemory.FormatMegabytes(beforeWorkingSet)} -> {ProcessMemory.FormatMegabytes(afterWorkingSet)}, handles {beforeHandles} -> {afterHandles}.");
+            AppLog.Info(
+                $"Frame timing before {reason}: avg {beforeTiming.AverageMs:F1} ms max {beforeTiming.MaxMs:F1} ms ({beforeTiming.Count}).");
         }
         finally
         {
             Interlocked.Exchange(ref _reclaimRunning, 0);
         }
 
-        var afterWorkingSet = ProcessMemory.GetPrivateWorkingSetBytes();
-        var afterHandles = ProcessMemory.GetHandleCount();
-        AppLog.Info(
-            $"Memory reclaim after {reason}: private WS {beforeWorkingSet / (1024.0 * 1024.0):F1} MB -> {afterWorkingSet / (1024.0 * 1024.0):F1} MB, handles {beforeHandles} -> {afterHandles}.");
+        ScheduleFrameTimingCapture(beforeTiming);
+    }
+
+    /// <summary>
+    /// Snapshots the 60-second window that follows a reclaim and disables
+    /// trimming during visible playback if composition regressed. Never blocks
+    /// the caller; the snapshot runs on the UI thread where frames are recorded.
+    /// </summary>
+    private void ScheduleFrameTimingCapture(FrameTiming before)
+    {
+        _ = CaptureFrameTimingAsync(before);
+    }
+
+    private async Task CaptureFrameTimingAsync(FrameTiming before)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
+
+        try
+        {
+            _ = _dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                var after = _frameTimings.Snapshot(Stopwatch.GetTimestamp());
+                AppLog.Info(
+                    $"Frame timing before: avg {before.AverageMs:F1} ms max {before.MaxMs:F1} ms ({before.Count}); after: avg {after.AverageMs:F1} ms max {after.MaxMs:F1} ms ({after.Count}).");
+
+                if (ReclaimTrimPolicy.ShouldDisableTrim(before, after))
+                {
+                    _trimDuringPlaybackDisabled = true;
+                    AppLog.Info(
+                        "Frame pacing degraded: future reclaims will skip TrimWorkingSet while lyrics are visible.");
+                }
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The dispatcher shut down before the capture could be queued.
+        }
     }
 
     public void Dispose()
@@ -1209,8 +1277,10 @@ public sealed partial class OverlayManager : IDisposable
             IntPtr maximumWorkingSetSize);
 
         /// <summary>
-        /// Pages out an idle working set without releasing committed memory.
-        /// Called only when no lyric/preview surface is on screen.
+        /// Pages out the working set without releasing committed memory.
+        /// Reclaims run for idle and settings-close events and may trim while a
+        /// line is visible, unless frame pacing has degraded and trimming is
+        /// disabled during playback.
         /// </summary>
         internal static void TrimWorkingSet() =>
             SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
