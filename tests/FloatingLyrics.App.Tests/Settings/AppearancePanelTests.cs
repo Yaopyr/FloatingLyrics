@@ -30,6 +30,16 @@ public class AppearancePanelTests
     });
 
     [StaFact]
+    public void Layout_UsesCardStyleAndScrollGutter() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.Equal(8, fixture.Panel.RootGrid.Margin.Right);
+        Assert.Equal(new Thickness(0, 0, 10, 0), fixture.Panel.ScrollHost.Padding);
+        Assert.IsType<Style>(fixture.Panel.FindResource("GroupCardStyle"));
+    });
+
+    [StaFact]
     public void OutlineDisabled_DisablesColorAndThicknessRowsAndRestores() => WpfTestHost.Run(() =>
     {
         using var fixture = new PanelFixture();
