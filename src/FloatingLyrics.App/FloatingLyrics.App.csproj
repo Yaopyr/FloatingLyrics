@@ -15,12 +15,11 @@
     <AssemblyTitle>FloatingLyrics</AssemblyTitle>
     <Product>FloatingLyrics</Product>
     <Company>FloatingLyrics</Company>
-    <!-- Managed assemblies stay inside the bundle and load from memory, but
-         the native runtime libraries are shipped next to the exe. Extracting
-         them to %TEMP%\.net fails on machines that forbid the host from
-         creating that directory (error 5), which made the exe unlaunchable. -->
+    <!-- Native runtime libraries self-extract to %TEMP%\.net on first launch;
+         the exe must not be launched from a folder tagged Low integrity, or
+         the host runs low-privileged and cannot create that directory. -->
     <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
   </PropertyGroup>
 
