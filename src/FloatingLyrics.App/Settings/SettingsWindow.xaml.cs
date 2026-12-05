@@ -456,7 +456,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         }
 
         try { DragMove(); }
-        catch (InvalidOperationException) { /* 鼠标已释放 */ }
+        catch (InvalidOperationException) { /* mouse released during drag */ }
     }
 
     internal static bool IsInteractiveSource(DependencyObject? source)
