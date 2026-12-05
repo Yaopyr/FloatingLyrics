@@ -68,11 +68,14 @@ internal sealed class SettingsSession : IDisposable
             return;
         }
 
+        // Saving has to be visible to the Changed subscribers of this very write:
+        // ConfigService raises Changed synchronously on this dispatcher.
+        _saveStatusTimer.Stop();
+        SetSaveStatus(SaveStatus.Saving);
+
         _config.Update(mutate);
 
         // The write is debounced inside ConfigService, so it is only pending here.
-        _saveStatusTimer.Stop();
-        SetSaveStatus(SaveStatus.Saving);
         _saveStatusTimer.Start();
     }
 
@@ -113,7 +116,26 @@ internal sealed class SettingsSession : IDisposable
         Changed?.Invoke(config);
     }
 
-    private void OnSaveFailed(Exception exception)
+    private void OnSaveFailed(Exception _)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // ConfigService.SaveNow() is public and can be called from any thread, so
+        // hop onto the session's dispatcher before touching the timer and status.
+        var dispatcher = _saveStatusTimer.Dispatcher;
+        if (dispatcher.CheckAccess())
+        {
+            MarkSaveFailed();
+            return;
+        }
+
+        dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(MarkSaveFailed));
+    }
+
+    private void MarkSaveFailed()
     {
         if (_disposed)
         {

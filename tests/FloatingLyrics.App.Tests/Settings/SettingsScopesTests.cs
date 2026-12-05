@@ -212,6 +212,58 @@ public class SettingsScopesTests
             $"CreateFullyCustomized left these fields at their defaults: {string.Join(", ", atDefault)}.");
     }
 
+    /// <summary>
+    /// Design doc section 14 restores whole sections for 外观 / 动效 / 布局. A field
+    /// added to one of those sections has to reach both the implementation and this
+    /// whitelist, otherwise the per-scope assertions would keep it as "not owned by
+    /// the scope" and pass while the section is only partly restored.
+    /// </summary>
+    [Fact]
+    public void Whitelist_CoversEveryFieldOfTheWholeSectionScopes()
+    {
+        var missing = new List<string>();
+        foreach (var (section, property) in AllFields())
+        {
+            var key = $"{section}.{property}";
+            var required = section switch
+            {
+                "Appearance" => true,
+                "Animation" => key != "Animation.ColorGlow",
+                "Layout" => true,
+                _ => false,
+            };
+
+            if (!required)
+            {
+                continue;
+            }
+
+            var scope = section switch
+            {
+                "Appearance" => SettingsScope.Appearance,
+                "Animation" => SettingsScope.Animation,
+                _ => SettingsScope.Layout,
+            };
+
+            if (!Whitelist[scope].Contains(key))
+            {
+                missing.Add(key);
+            }
+        }
+
+        Assert.True(
+            missing.Count == 0,
+            $"These whole-section fields are missing from the reset whitelist: {string.Join(", ", missing)}.");
+    }
+
+    /// <summary>ColorGlow is the one Animation field the animation scope must not own.</summary>
+    [Fact]
+    public void Whitelist_KeepsColorGlowOutOfTheAnimationScope()
+    {
+        Assert.Contains("Animation.ColorGlow", Whitelist[SettingsScope.Appearance]);
+        Assert.DoesNotContain("Animation.ColorGlow", Whitelist[SettingsScope.Animation]);
+    }
+
     [Fact]
     public void Reset_RejectsAnUnknownScope()
     {

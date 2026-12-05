@@ -51,7 +51,7 @@ internal static class SettingsScopes
         }
     }
 
-    /// <summary>Restores all five scopes; backs the "恢复默认设置" menu entry.</summary>
+    /// <summary>Restores all five scopes; backs the "restore defaults" menu entry.</summary>
     public static void ResetAll(AppConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -85,7 +85,7 @@ internal static class SettingsScopes
         config.Lyrics.SplitMode = defaults.Lyrics.SplitMode;
         config.Lyrics.ShowTranslation = defaults.Lyrics.ShowTranslation;
 
-        // 彩色光晕 is stored under Animation but shown in the appearance section.
+        // ColorGlow is stored under Animation but shown in the appearance section.
         config.Animation.ColorGlow = defaults.Animation.ColorGlow;
     }
 

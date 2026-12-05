@@ -10,6 +10,9 @@ namespace FloatingLyrics.App.Tests.Settings;
 /// The bridge between the settings UI and <see cref="ConfigService"/>: reads,
 /// writes, save status, lightweight notifications and scope resets. The
 /// dispatcher-bound parts need a real STA thread, hence <see cref="StaFactAttribute"/>.
+/// Every <see cref="ConfigService"/> here is pinned to the test thread's dispatcher,
+/// so the debounce timers and <see cref="ConfigService.Changed"/> do not depend on
+/// whichever dispatcher a process-wide Application created by another test owns.
 /// </summary>
 public class SettingsSessionTests
 {
@@ -17,7 +20,7 @@ public class SettingsSessionTests
     public void Update_MovesSaveStatusFromSavingToSaved()
     {
         using var workspace = new TempWorkspace();
-        using var configService = new ConfigService(new ConfigStore(workspace.ConfigPath));
+        using var configService = CreateConfigService(workspace.ConfigPath);
         using var session = new SettingsSession(configService);
 
         var statuses = new List<SaveStatus>();
@@ -43,6 +46,25 @@ public class SettingsSessionTests
     }
 
     /// <summary>
+    /// Saving must already be visible to the Changed subscribers of the write that
+    /// is being reported, otherwise a footer reading SaveStatus shows the previous cycle.
+    /// </summary>
+    [StaFact]
+    public void Update_ReportsSavingBeforeForwardingChanged()
+    {
+        using var workspace = new TempWorkspace();
+        using var configService = CreateConfigService(workspace.ConfigPath);
+        using var session = new SettingsSession(configService);
+
+        SaveStatus? observedInChanged = null;
+        session.Changed += _ => observedInChanged ??= session.SaveStatus;
+
+        session.Update(config => config.Appearance.FontSize = 40);
+
+        Assert.Equal(SaveStatus.Saving, observedInChanged);
+    }
+
+    /// <summary>
     /// Review focus 2: an external edit of config.json refreshes the UI but must
     /// never be written back, otherwise the file bounces between two writers.
     /// </summary>
@@ -50,14 +72,17 @@ public class SettingsSessionTests
     public void ExternalChange_RefreshesStateWithoutWritingBack()
     {
         using var workspace = new TempWorkspace();
-        using var configService = new ConfigService(new ConfigStore(workspace.ConfigPath));
+        using var configService = CreateConfigService(workspace.ConfigPath);
         using var session = new SettingsSession(configService);
 
-        var mutateCalls = 0;
+        // ConfigService.Update always raises Changed, so counting the raises counts
+        // the writes: exactly one raise means the external reload was not written back.
+        var configChanged = 0;
+        configService.Changed += _ => configChanged++;
+        var forwarded = new List<AppConfig>();
+        session.Changed += forwarded.Add;
         var statuses = new List<SaveStatus>();
-        var changed = new List<AppConfig>();
         session.SaveStatusChanged += statuses.Add;
-        session.Changed += changed.Add;
 
         // The user edits config.json by hand while the settings window is open.
         var external = AppConfig.CreateDefault();
@@ -68,20 +93,21 @@ public class SettingsSessionTests
 
         Assert.Equal(44, session.Current.Appearance.FontSize);
         Assert.Same(configService.Current, session.Current);
-        Assert.Equal(0, mutateCalls);
+        Assert.Equal(1, configChanged);
+        Assert.Single(forwarded);
+        Assert.Equal(44, forwarded[0].Appearance.FontSize);
+
+        // A write-back would flip the session into Saving, raise Changed a second
+        // time and rewrite the file.
         Assert.Equal(SaveStatus.Idle, session.SaveStatus);
         Assert.Empty(statuses);
 
-        // A write-back would flip the session into Saving and rewrite the file, and
-        // it would surface as a second Changed event. ConfigService raises Changed
-        // on its own dispatcher, which another test class in this assembly can leave
-        // unpumped (a process-wide Application created on a different STA thread),
-        // so zero forwarded events is valid; more than one never is.
         Pump(TimeSpan.FromMilliseconds(700));
+
+        Assert.Equal(1, configChanged);
+        Assert.Single(forwarded);
         Assert.Equal(SaveStatus.Idle, session.SaveStatus);
         Assert.Empty(statuses);
-        Assert.True(changed.Count <= 1, $"the external change was forwarded {changed.Count} times.");
-        Assert.All(changed, config => Assert.Equal(44, config.Appearance.FontSize));
         Assert.Equal(writtenAt, File.GetLastWriteTimeUtc(workspace.ConfigPath));
     }
 
@@ -89,7 +115,7 @@ public class SettingsSessionTests
     public void ResetScope_OnlyRestoresTheFieldsOfThatScope()
     {
         using var workspace = new TempWorkspace();
-        using var configService = new ConfigService(new ConfigStore(workspace.ConfigPath));
+        using var configService = CreateConfigService(workspace.ConfigPath);
         using var session = new SettingsSession(configService);
 
         session.Update(config =>
@@ -116,7 +142,7 @@ public class SettingsSessionTests
     public void Notify_RaisesNotifiedWithMessageAndErrorFlag()
     {
         using var workspace = new TempWorkspace();
-        using var configService = new ConfigService(new ConfigStore(workspace.ConfigPath));
+        using var configService = CreateConfigService(workspace.ConfigPath);
         using var session = new SettingsSession(configService);
 
         var notifications = new List<(string Message, bool IsError)>();
@@ -132,7 +158,7 @@ public class SettingsSessionTests
     public void SaveFailure_MovesSaveStatusToFailedAndKeepsIt()
     {
         using var workspace = new TempWorkspace();
-        using var configService = new ConfigService(new ConfigStore(CreateBlockedConfigPath(workspace.Root)));
+        using var configService = CreateConfigService(CreateBlockedConfigPath(workspace.Root));
         using var session = new SettingsSession(configService);
 
         var statuses = new List<SaveStatus>();
@@ -151,16 +177,66 @@ public class SettingsSessionTests
         Pump(TimeSpan.FromMilliseconds(700));
 
         Assert.Equal(SaveStatus.Failed, session.SaveStatus);
-        var failedAt = statuses.IndexOf(SaveStatus.Failed);
-        Assert.True(failedAt >= 0, $"SaveStatusChanged never reported Failed: {string.Join(", ", statuses)}.");
-        Assert.DoesNotContain(SaveStatus.Saved, statuses.Skip(failedAt));
+        AssertNoSavedAfterFailed(statuses);
+    }
+
+    /// <summary>
+    /// ConfigService.SaveNow() is public and can be called from any thread; the
+    /// failure must reach the session on its own dispatcher.
+    /// </summary>
+    [StaFact]
+    public void SaveFailureFromAnotherThread_IsMarshalledToTheSessionDispatcher()
+    {
+        using var workspace = new TempWorkspace();
+        using var configService = CreateConfigService(CreateBlockedConfigPath(workspace.Root));
+        using var session = new SettingsSession(configService);
+
+        var statuses = new List<SaveStatus>();
+        session.SaveStatusChanged += statuses.Add;
+
+        session.Update(config => config.Appearance.FontSize = 40);
+
+        var worker = new Thread(() => configService.SaveNow());
+        worker.Start();
+        worker.Join();
+
+        // Still Saving: nothing may touch the timer or the status off the UI thread.
+        Assert.Equal(SaveStatus.Saving, session.SaveStatus);
+
+        PumpUntil(() => session.SaveStatus == SaveStatus.Failed);
+
+        Assert.Equal(SaveStatus.Failed, session.SaveStatus);
+        AssertNoSavedAfterFailed(statuses);
+    }
+
+    /// <summary>
+    /// Covers the shutdown flush in ConfigService.Dispose(): a pending write that
+    /// fails there has to reach the session through SaveFailed as well.
+    /// </summary>
+    [StaFact]
+    public void ShutdownFlushFailure_ReportsFailed()
+    {
+        using var workspace = new TempWorkspace();
+        using var configService = CreateConfigService(CreateBlockedConfigPath(workspace.Root));
+        using var session = new SettingsSession(configService);
+
+        var statuses = new List<SaveStatus>();
+        session.SaveStatusChanged += statuses.Add;
+
+        session.Update(config => config.Appearance.FontSize = 40);
+        Assert.Equal(SaveStatus.Saving, session.SaveStatus);
+
+        configService.Dispose();
+
+        Assert.Equal(SaveStatus.Failed, session.SaveStatus);
+        AssertNoSavedAfterFailed(statuses);
     }
 
     [StaFact]
     public void Dispose_StopsListeningToTheConfigurationService()
     {
         using var workspace = new TempWorkspace();
-        using var configService = new ConfigService(new ConfigStore(workspace.ConfigPath));
+        using var configService = CreateConfigService(workspace.ConfigPath);
         var session = new SettingsSession(configService);
 
         var changed = 0;
@@ -187,6 +263,16 @@ public class SettingsSessionTests
         Assert.Equal(0, statuses);
         Assert.Equal(0, notified);
         Assert.Equal(44, configService.Current.Appearance.FontSize);
+    }
+
+    private static ConfigService CreateConfigService(string path) =>
+        new(new ConfigStore(path), Dispatcher.CurrentDispatcher);
+
+    private static void AssertNoSavedAfterFailed(List<SaveStatus> statuses)
+    {
+        var failedAt = statuses.IndexOf(SaveStatus.Failed);
+        Assert.True(failedAt >= 0, $"SaveStatusChanged never reported Failed: {string.Join(", ", statuses)}.");
+        Assert.DoesNotContain(SaveStatus.Saved, statuses.Skip(failedAt));
     }
 
     private static string CreateBlockedConfigPath(string root)
