@@ -54,7 +54,7 @@
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                               RecognizesAccessKey="True"
-                                              TextElement.Foreground="{TemplateBinding Foreground}" />
+                                              TextElement.Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
                             <Border x:Name="SelectedUnderline"
                                     Height="2"
                                     VerticalAlignment="Bottom"
@@ -89,7 +89,6 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
@@ -144,24 +143,6 @@
                         Padding="12,4"
                         VerticalAlignment="Center"
                         Click="OnPreviewClick" />
-
-                <Button Grid.Column="4"
-                        x:Name="MoreButton"
-                        Content="⋯"
-                        Width="32"
-                        Height="28"
-                        Margin="8,0,0,0"
-                        Padding="0"
-                        VerticalAlignment="Center"
-                        Click="OnMoreClick">
-                    <Button.ContextMenu>
-                        <ContextMenu>
-                            <MenuItem Header="打开配置目录" Click="OnOpenConfigDirectoryClick" />
-                            <MenuItem Header="恢复默认设置" Click="OnResetAllClick" />
-                            <MenuItem Header="关于" Click="OnAboutClick" />
-                        </ContextMenu>
-                    </Button.ContextMenu>
-                </Button>
             </Grid>
         </Border>
     </hc:Window.NonClientAreaContent>

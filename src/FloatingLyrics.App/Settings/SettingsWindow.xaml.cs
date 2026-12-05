@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -613,27 +612,6 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         PreviewButton.Content = "实时预览";
         _overlay.StopPreview();
     }
-
-    private void OnMoreClick(object sender, RoutedEventArgs e)
-    {
-        if (_disposed || MoreButton.ContextMenu is null)
-        {
-            return;
-        }
-
-        MoreButton.ContextMenu.PlacementTarget = MoreButton;
-        MoreButton.ContextMenu.Placement = PlacementMode.Bottom;
-        MoreButton.ContextMenu.IsOpen = true;
-    }
-
-    private void OnOpenConfigDirectoryClick(object sender, RoutedEventArgs e) =>
-        SystemSection.OpenConfigDirectory();
-
-    private void OnResetAllClick(object sender, RoutedEventArgs e) =>
-        SystemSection.RequestResetAll();
-
-    private void OnAboutClick(object sender, RoutedEventArgs e) =>
-        SystemSection.ShowAbout();
 
     private void OnNotified(string message, bool isError)
     {
