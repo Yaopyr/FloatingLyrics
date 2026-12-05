@@ -25,7 +25,7 @@ namespace FloatingLyrics.App.Tests.Settings;
 /// thread; the fixture merges the token dictionary when absent and never
 /// clears the merged dictionaries.
 /// </summary>
-public class StageSettingsWindowTests
+public class SettingsWindowTests
 {
     [StaFact]
     public void Constructor_WithRealDependencies_DoesNotThrow() => WpfTestHost.Run(() =>
@@ -60,7 +60,7 @@ public class StageSettingsWindowTests
     [InlineData(901, 380)]
     [InlineData(1200, 380)]
     public void InspectorWidthFor_ShrinksAtTheMinimumWindowWidth(double windowWidth, double expected) =>
-        Assert.Equal(expected, StageSettingsWindow.InspectorWidthFor(windowWidth));
+        Assert.Equal(expected, SettingsWindow.InspectorWidthFor(windowWidth));
 
     /// <summary>
     /// Drives the actual inspector column, not just the pure width computation:
@@ -263,7 +263,7 @@ public class StageSettingsWindowTests
 
         public LyricEngine Engine { get; }
 
-        public StageSettingsWindow CreateWindow() =>
+        public SettingsWindow CreateWindow() =>
             new(Config, Overlay, Monitors, Engine, Hotkeys);
 
         public void Dispose()
@@ -285,7 +285,7 @@ public class StageSettingsWindowTests
         private static void EnsureApplication()
         {
             var application = System.Windows.Application.Current
-                ?? throw new InvalidOperationException("StageSettingsWindowTests must run through WpfTestHost.");
+                ?? throw new InvalidOperationException("SettingsWindowTests must run through WpfTestHost.");
             var dictionaries = application.Resources.MergedDictionaries;
             if (!dictionaries.Any(IsTokenDictionary))
             {
@@ -306,7 +306,7 @@ public class StageSettingsWindowTests
     {
         public TempWorkspace()
         {
-            Root = Path.Combine(Path.GetTempPath(), "FloatingLyrics.StageSettingsWindowTests", Guid.NewGuid().ToString("N"));
+            Root = Path.Combine(Path.GetTempPath(), "FloatingLyrics.SettingsWindowTests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Root);
             ConfigPath = Path.Combine(Root, "config.json");
             LyricsDirectory = Path.Combine(Root, "lyrics");

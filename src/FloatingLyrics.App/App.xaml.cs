@@ -39,7 +39,6 @@ public partial class App : System.Windows.Application
     private UpdateService? _updates;
     private HotkeyManager? _hotkeys;
     private SettingsWindow? _settingsWindow;
-    private StageSettingsWindow? _stageSettingsWindow;
     private (string Toggle, string Pause, string Settings)? _appliedHotkeys;
     private SingleInstance? _singleInstance;
     private AppLogTraceListener? _traceListener;
@@ -54,7 +53,6 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
 
         // WPF otherwise ticks storyboards at the monitor refresh rate. Cap
         // every timeline (and its children) at 60 FPS so high-refresh displays
@@ -247,8 +245,6 @@ public partial class App : System.Windows.Application
                 _fullscreen = null;
             }
 
-            TryDispose("stage settings window", _stageSettingsWindow);
-            _stageSettingsWindow = null;
             TryDispose("settings window", _settingsWindow);
             _settingsWindow = null;
 
@@ -471,27 +467,6 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        // The rebuilt shell is behind a development flag until Task 14 replaces
-        // the old window; the old path below stays untouched.
-        if (Environment.GetEnvironmentVariable("FL_STAGE_SETTINGS") == "1")
-        {
-            if (_stageSettingsWindow is null)
-            {
-                var stageWindow = new StageSettingsWindow(
-                    _config,
-                    _overlay,
-                    _monitors,
-                    _engine,
-                    _hotkeys);
-                stageWindow.Closed += OnStageSettingsWindowClosed;
-                _stageSettingsWindow = stageWindow;
-                AppLog.Info("Stage settings window created.");
-            }
-
-            _stageSettingsWindow.ShowOrActivate();
-            return;
-        }
-
         if (_settingsWindow is null)
         {
             var window = new SettingsWindow(
@@ -506,17 +481,6 @@ public partial class App : System.Windows.Application
         }
 
         _settingsWindow.ShowOrActivate();
-    }
-
-    private void OnStageSettingsWindowClosed(object? sender, EventArgs e)
-    {
-        if (sender is StageSettingsWindow window)
-        {
-            window.Closed -= OnStageSettingsWindowClosed;
-        }
-
-        _stageSettingsWindow = null;
-        AppLog.Info("Stage settings window closed.");
     }
 
     /// <summary>
