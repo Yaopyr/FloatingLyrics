@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
@@ -492,7 +493,9 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     }
 
     private static DependencyObject? ParentOf(DependencyObject current) =>
-        VisualTreeHelper.GetParent(current) ?? LogicalTreeHelper.GetParent(current);
+        current is Visual or Visual3D
+            ? VisualTreeHelper.GetParent(current)
+            : LogicalTreeHelper.GetParent(current);
 
     private void OnCapsuleClick(object sender, RoutedEventArgs e)
     {

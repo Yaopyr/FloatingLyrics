@@ -203,6 +203,13 @@ internal sealed class ColorPickerPopup : IDisposable
 
     private void OnPopupClosed(object? sender, EventArgs e)
     {
+        // A Close followed by a quick Open leaves this stale Closed queued; the
+        // popup is already open again, so it belongs to the old session.
+        if (_popup is { IsOpen: true })
+        {
+            return;
+        }
+
         if (_suppressClosed)
         {
             _suppressClosed = false;

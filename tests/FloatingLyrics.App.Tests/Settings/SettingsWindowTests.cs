@@ -2,6 +2,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
@@ -260,6 +261,8 @@ public class SettingsWindowTests
         Assert.True(SettingsWindow.IsInteractiveSource(new Slider()));
         Assert.True(SettingsWindow.IsInteractiveSource(new ComboBox()));
         Assert.False(SettingsWindow.IsInteractiveSource(new TextBlock()));
+        // Inline content is not a Visual; the parent walk must not throw.
+        Assert.False(SettingsWindow.IsInteractiveSource(new Run("title")));
     });
 
     [StaFact]
