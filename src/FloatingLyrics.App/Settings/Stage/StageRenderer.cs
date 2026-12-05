@@ -43,25 +43,36 @@ internal sealed class StageRenderer : IDisposable
     private readonly int _pixelHeight;
     private readonly GlyphBitmapCache _cache = new(GlyphCacheBudget);
     private readonly TextMeasurer _measurer = new();
-    private readonly byte[] _stage = new byte[VirtualWidth * VirtualHeight * 4];
+    private readonly Action<string> _logInfo;
     private readonly List<Slot> _slots = [];
 
     private AppConfig _config = AppConfig.CreateDefault();
     private Random _random = CreateRandom();
+    private byte[]? _stage = new byte[VirtualWidth * VirtualHeight * 4];
     private byte[] _scratch = [];
     private bool _disposed;
 
-    internal StageRenderer(int pixelWidth, int pixelHeight)
+    internal StageRenderer(int pixelWidth, int pixelHeight, Action<string>? logInfo = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pixelWidth, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(pixelHeight, 1);
 
         _pixelWidth = pixelWidth;
         _pixelHeight = pixelHeight;
+        _logInfo = logInfo ?? (message => AppLog.Info(message));
     }
 
     /// <summary>Budget of the stage-owned glyph cache, exposed for the test.</summary>
     internal long GlyphCacheBudgetBytes => _cache.BudgetBytes;
+
+    /// <summary>Bytes still held by the virtual stage buffer, exposed for the test.</summary>
+    internal int StageBufferBytes => _stage?.Length ?? 0;
+
+    /// <summary>
+    /// Number of units already popped on the first slot, exposed so the test can
+    /// prove the first-to-second unit gap is one interval, not two.
+    /// </summary>
+    internal int FirstLinePoppedUnits => _slots.Count == 0 ? 0 : _slots[0].NextUnitIndex;
 
     /// <summary>
     /// True while at least one line still animates or has not been presented
@@ -129,6 +140,8 @@ internal sealed class StageRenderer : IDisposable
             return false;
         }
 
+        var stage = _stage ?? throw new ObjectDisposedException(nameof(StageRenderer));
+
         foreach (var slot in _slots)
         {
             Advance(slot, now);
@@ -139,9 +152,9 @@ internal sealed class StageRenderer : IDisposable
             slot.LastSample = slot.Timeline.Sample(now, deltaSeconds);
         }
 
-        ComposeStage();
+        ComposeStage(stage);
         ScaleBilinear(
-            _stage,
+            stage,
             VirtualWidth,
             VirtualHeight,
             target,
@@ -167,6 +180,10 @@ internal sealed class StageRenderer : IDisposable
         _disposed = true;
         _slots.Clear();
         _scratch = [];
+
+        // Drop the ~3.6 MB virtual screen now instead of waiting for the finalizer
+        // or the next GC; the settings window may stay closed for a long time.
+        _stage = null;
         _cache.Clear();
     }
 
@@ -316,7 +333,7 @@ internal sealed class StageRenderer : IDisposable
             : new Random(DefaultSeed);
     }
 
-    private static void LogDustSkipIfNeeded(AppConfig config)
+    private void LogDustSkipIfNeeded(AppConfig config)
     {
         var effects = config.Animation.ExitEffects;
         var hasDust = effects is { Count: > 0 }
@@ -324,7 +341,7 @@ internal sealed class StageRenderer : IDisposable
             : config.Animation.ExitEffect == ExitEffect.Dust;
         if (hasDust && Interlocked.Exchange(ref _dustSkipLogged, 1) == 0)
         {
-            AppLog.Info(
+            _logInfo(
                 "Stage renderer skips the dust exit effect: it depends on the overlay's particle pipeline.");
         }
     }
@@ -482,7 +499,11 @@ internal sealed class StageRenderer : IDisposable
         else
         {
             slot.State = SlotState.Popping;
-            slot.NextUnitAt = now + UnitInterval;
+
+            // The first unit started one interval early, so the second unit is
+            // due now, exactly one interval after the first. Using now + interval
+            // here would open a 240 ms gap between the first two glyphs.
+            slot.NextUnitAt = firstPop + UnitInterval;
         }
     }
 
@@ -532,9 +553,9 @@ internal sealed class StageRenderer : IDisposable
         StartLine(slot, now);
     }
 
-    private void ComposeStage()
+    private void ComposeStage(byte[] stage)
     {
-        Array.Clear(_stage);
+        Array.Clear(stage);
 
         foreach (var slot in _slots)
         {
@@ -554,11 +575,23 @@ internal sealed class StageRenderer : IDisposable
                 surfaceOpacity: slot.StyleOpacity,
                 offsetX: slot.OffsetX,
                 offsetY: slot.OffsetY);
-            Composite(line, slot.Width, slot.Height, (int)Math.Round(slot.Anchor.X), (int)Math.Round(slot.Anchor.Y));
+            Composite(
+                stage,
+                line,
+                slot.Width,
+                slot.Height,
+                (int)Math.Round(slot.Anchor.X),
+                (int)Math.Round(slot.Anchor.Y));
         }
     }
 
-    private void Composite(ReadOnlySpan<byte> source, int width, int height, int left, int top)
+    private void Composite(
+        byte[] stage,
+        ReadOnlySpan<byte> source,
+        int width,
+        int height,
+        int left,
+        int top)
     {
         var x0 = Math.Max(0, left);
         var y0 = Math.Max(0, top);
@@ -585,36 +618,36 @@ internal sealed class StageRenderer : IDisposable
                 var destinationIndex = destinationRow + x * 4;
                 if (alpha == 255)
                 {
-                    _stage[destinationIndex] = source[sourceIndex];
-                    _stage[destinationIndex + 1] = source[sourceIndex + 1];
-                    _stage[destinationIndex + 2] = source[sourceIndex + 2];
-                    _stage[destinationIndex + 3] = 255;
+                    stage[destinationIndex] = source[sourceIndex];
+                    stage[destinationIndex + 1] = source[sourceIndex + 1];
+                    stage[destinationIndex + 2] = source[sourceIndex + 2];
+                    stage[destinationIndex + 3] = 255;
                     continue;
                 }
 
                 var inverse = 255 - alpha;
-                var destinationAlpha = alpha + _stage[destinationIndex + 3] * inverse / 255;
+                var destinationAlpha = alpha + stage[destinationIndex + 3] * inverse / 255;
                 if (destinationAlpha > 255)
                 {
                     destinationAlpha = 255;
                 }
 
-                _stage[destinationIndex] = CompositeChannel(
+                stage[destinationIndex] = CompositeChannel(
                     source[sourceIndex],
-                    _stage[destinationIndex],
+                    stage[destinationIndex],
                     inverse,
                     destinationAlpha);
-                _stage[destinationIndex + 1] = CompositeChannel(
+                stage[destinationIndex + 1] = CompositeChannel(
                     source[sourceIndex + 1],
-                    _stage[destinationIndex + 1],
+                    stage[destinationIndex + 1],
                     inverse,
                     destinationAlpha);
-                _stage[destinationIndex + 2] = CompositeChannel(
+                stage[destinationIndex + 2] = CompositeChannel(
                     source[sourceIndex + 2],
-                    _stage[destinationIndex + 2],
+                    stage[destinationIndex + 2],
                     inverse,
                     destinationAlpha);
-                _stage[destinationIndex + 3] = (byte)destinationAlpha;
+                stage[destinationIndex + 3] = (byte)destinationAlpha;
             }
         }
     }

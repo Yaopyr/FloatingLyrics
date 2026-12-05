@@ -17,10 +17,17 @@ public class StageRendererTests
     private const int Height = 360;
     private const int Stride = Width * 4;
 
+    /// <summary>
+    /// Every test passes a no-op log hook so the stage never writes into the
+    /// user's real <c>%APPDATA%\FloatingLyrics\logs</c> directory.
+    /// </summary>
+    private static StageRenderer CreateRenderer(int width = Width, int height = Height) =>
+        new(width, height, _ => { });
+
     [StaFact]
     public void FirstFrame_IsRenderedAndContainsVisiblePixels()
     {
-        using var renderer = new StageRenderer(Width, Height);
+        using var renderer = CreateRenderer();
         renderer.Rebuild(AppConfig.CreateDefault());
         var buffer = new byte[Stride * Height];
 
@@ -31,9 +38,27 @@ public class StageRendererTests
     }
 
     [StaFact]
+    public void FirstUnitGap_IsOneInterval()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
+
+        using var renderer = CreateRenderer();
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+
+        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
+
+        // Unit 0 starts at -120 ms, so unit 1 must be due at 0 ms: after the
+        // first frame two units are already popped. A 240 ms first gap would
+        // leave only unit 0 popped here.
+        Assert.Equal(2, renderer.FirstLinePoppedUnits);
+    }
+
+    [StaFact]
     public void EveryPixel_StaysPremultiplied()
     {
-        using var renderer = new StageRenderer(Width, Height);
+        using var renderer = CreateRenderer();
         renderer.Rebuild(AppConfig.CreateDefault());
         var buffer = new byte[Stride * Height];
 
@@ -70,7 +95,7 @@ public class StageRendererTests
         config.Animation.FloatAmplitude = 0;
         config.Animation.ShakeAmplitude = 0;
 
-        using var renderer = new StageRenderer(Width, Height);
+        using var renderer = CreateRenderer();
         renderer.Rebuild(config);
         var buffer = new byte[Stride * Height];
 
@@ -87,7 +112,7 @@ public class StageRendererTests
     [StaFact]
     public void LargerFont_ChangesTheVisiblePixelCount()
     {
-        using var renderer = new StageRenderer(Width, Height);
+        using var renderer = CreateRenderer();
 
         var small = AppConfig.CreateDefault();
         small.Appearance.FontSize = 24;
@@ -110,10 +135,14 @@ public class StageRendererTests
     [StaFact]
     public void Dispose_ThenRender_ThrowsAndSecondDisposeIsSafe()
     {
-        var renderer = new StageRenderer(Width, Height);
+        var renderer = CreateRenderer();
         renderer.Rebuild(AppConfig.CreateDefault());
+        Assert.True(renderer.StageBufferBytes > 0, "The stage buffer must exist before Dispose.");
 
         renderer.Dispose();
+
+        // The ~3.6 MB virtual screen is released immediately, not left to the GC.
+        Assert.Equal(0, renderer.StageBufferBytes);
 
         var buffer = new byte[Stride * Height];
         Assert.Throws<ObjectDisposedException>(() =>
@@ -125,7 +154,7 @@ public class StageRendererTests
     [StaFact]
     public void UsesItsOwnFourMegabyteGlyphCacheAndNoOverlayManager()
     {
-        using var renderer = new StageRenderer(Width, Height);
+        using var renderer = CreateRenderer();
 
         Assert.Equal(4L * 1024 * 1024, renderer.GlyphCacheBudgetBytes);
         AssertDoesNotReferenceOverlayManager(typeof(StageRenderer));
