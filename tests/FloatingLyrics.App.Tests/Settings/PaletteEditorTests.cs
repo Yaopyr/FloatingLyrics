@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using DataObject = System.Windows.DataObject;
@@ -126,6 +127,25 @@ public class PaletteEditorTests
         Assert.Empty(editor.Colors);
         Assert.True(editor.CanAdd);
     }
+
+    [Fact]
+    public void FocusLoss_IsSuppressedWhilePickerIsOpen()
+    {
+        Assert.False(PaletteEditorView.ShouldHandleFocusLoss(pickerOpen: true));
+        Assert.True(PaletteEditorView.ShouldHandleFocusLoss(pickerOpen: false));
+    }
+
+    [StaFact]
+    public void ApplyPickedColor_AddsAndUpdatesTheCustomPalette() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new ViewFixture();
+
+        Assert.True(fixture.View.ApplyPickedColor(null, Color.FromRgb(0x11, 0x22, 0x33)));
+        Assert.Equal(new[] { "#112233" }, fixture.Config.Current.Appearance.CustomPalette);
+
+        Assert.True(fixture.View.ApplyPickedColor(0, Color.FromRgb(0xFF, 0x00, 0x00)));
+        Assert.Equal(new[] { "#FF0000" }, fixture.Config.Current.Appearance.CustomPalette);
+    });
 
     [StaFact]
     public void View_LoadsColorsAndWritesAnAddedColorThroughTheSession() => WpfTestHost.Run(() =>

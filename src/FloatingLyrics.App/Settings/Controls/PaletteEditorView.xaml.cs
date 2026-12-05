@@ -17,7 +17,6 @@ using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using MediaColors = System.Windows.Media.Colors;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
-using Orientation = System.Windows.Controls.Orientation;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using TextBlock = System.Windows.Controls.TextBlock;
 using TextBox = System.Windows.Controls.TextBox;
@@ -40,11 +39,20 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
 
     private readonly PaletteEditor _editor = new();
     private readonly PaletteDragController _drag;
+    private readonly ColorPickerPopup _picker;
     private SettingsSession? _session;
     private int _expandedIndex = -1;
     private bool _adding;
     private bool _rendering;
     private bool _disposed;
+
+    // Popup interaction state. The picker takes keyboard focus, so focus loss
+    // is ignored while it is open and the clicked row's controls are remembered
+    // for the confirm/cancel callbacks.
+    private bool _pickerOpen;
+    private int? _pickerIndex;
+    private HcTextBox? _pickerBox;
+    private TextBlock? _pickerError;
 
     // The editor panel currently on screen; used to commit an in-flight edit
     // before another gesture (switching swatches, adding, deleting, dragging).
@@ -61,6 +69,10 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
     {
         _drag = drag ?? throw new ArgumentNullException(nameof(drag));
         InitializeComponent();
+
+        _picker = new ColorPickerPopup();
+        _picker.Confirmed += OnPickerConfirmed;
+        _picker.Canceled += OnPickerCanceled;
 
         _drag.MoveRequested += OnDragMoveRequested;
         MouseMove += OnViewMouseMove;
@@ -94,6 +106,10 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         }
 
         _disposed = true;
+
+        _picker.Confirmed -= OnPickerConfirmed;
+        _picker.Canceled -= OnPickerCanceled;
+        _picker.Dispose();
 
         if (_session is not null)
         {
@@ -156,6 +172,22 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         Render();
         WriteToSession();
         return true;
+    }
+
+    /// <summary>Focus loss only ends a draft when the picker is not the new focus owner.</summary>
+    internal static bool ShouldHandleFocusLoss(bool pickerOpen) => !pickerOpen;
+
+    /// <summary>Commits a colour chosen in the picker through the normal add/update path.</summary>
+    internal bool ApplyPickedColor(int? index, Color color, TextBlock? error = null)
+    {
+        var hex = ColorHex.ToHex(color);
+        var applied = index is int i ? TryUpdateColor(i, hex) : TryAddColor(hex);
+        if (!applied && error is not null)
+        {
+            ShowError(error, DuplicateMessage);
+        }
+
+        return applied;
     }
 
     internal void DeleteColor(int index)
@@ -255,6 +287,8 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
             return;
         }
 
+        ClosePicker();
+
         _rendering = true;
         try
         {
@@ -290,6 +324,8 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
 
     private void RenderExpanded()
     {
+        ClosePicker();
+
         ExpandedHost.Content = null;
         ExpandedHost.Visibility = Visibility.Collapsed;
         _activeBox = null;
@@ -455,10 +491,27 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
             CornerRadius = new CornerRadius(3),
             Background = CreateBrush(ParseColor(hex)),
             BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
         preview.SetResourceReference(Border.BorderBrushProperty, ThemeTokens.ResourceKey("Stroke"));
+
+        var previewButton = new Button
+        {
+            Width = 20,
+            Height = 20,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 8, 0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            // Keeps keyboard focus on the HEX box until the popup takes it, so
+            // the draft cannot be cancelled before the picker opens.
+            Focusable = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "点击取色",
+            Content = preview,
+        };
+        AutomationProperties.SetName(previewButton, "打开取色器");
 
         var box = new HcTextBox
         {
@@ -467,7 +520,6 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
             // The new-colour draft starts empty; only the placeholder shows
             // #RRGGBB so Enter does not immediately fail on the literal text.
             Text = hex ?? string.Empty,
-            Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
         HandyControl.Controls.InfoElement.SetPlaceholder(box, PlaceholderHex);
@@ -475,19 +527,29 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         box.TextChanged += (_, _) =>
             preview.Background = CreateBrush(ColorHex.TryParse(box.Text, out var typed) ? typed : MediaColors.Transparent);
 
-        var presets = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        previewButton.Click += (_, _) =>
+        {
+            _pickerIndex = index;
+            _pickerBox = box;
+            _pickerError = error;
+            _pickerOpen = true;
+            var current = ColorHex.TryParse(box.Text, out var typed) ? typed : MediaColors.White;
+            _picker.Open(current, previewButton);
+        };
+
+        var presets = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         foreach (var preset in ColorPresets.Hex)
         {
             presets.Children.Add(CreatePresetSwatch(preset, error, index));
         }
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(preview);
-        row.Children.Add(box);
-        row.Children.Add(presets);
+        var inputRow = new DockPanel { LastChildFill = false };
+        inputRow.Children.Add(previewButton);
+        inputRow.Children.Add(box);
 
         var root = new StackPanel();
-        root.Children.Add(row);
+        root.Children.Add(inputRow);
+        root.Children.Add(presets);
         root.Children.Add(error);
 
         _activeBox = box;
@@ -528,6 +590,11 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         box.LostKeyboardFocus += (_, _) =>
         {
             if (_rendering || _disposed)
+            {
+                return;
+            }
+
+            if (!ShouldHandleFocusLoss(_pickerOpen))
             {
                 return;
             }
@@ -742,6 +809,27 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
 
         _adding = false;
         Render();
+    }
+
+    private void OnPickerConfirmed(object? sender, Color color)
+    {
+        _pickerOpen = false;
+        ApplyPickedColor(_pickerIndex, color, _pickerError);
+    }
+
+    private void OnPickerCanceled(object? sender, EventArgs e)
+    {
+        _pickerOpen = false;
+        if (_pickerBox is { } box && box.IsVisible)
+        {
+            Keyboard.Focus(box);
+        }
+    }
+
+    private void ClosePicker()
+    {
+        _pickerOpen = false;
+        _picker.Close();
     }
 
     private void OnAddRequested(object sender, RoutedEventArgs e) => BeginAdd();
