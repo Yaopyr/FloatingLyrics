@@ -31,10 +31,10 @@ public sealed record TaskbarWidgetState(
 /// and are marshalled to the UI thread before touching any WPF state.
 /// </summary>
 /// <remarks>
-/// The controller owns the <see cref="IPlaybackWatcher"/> it is given: it must
-/// be a widget-dedicated, NetEase-only watcher (never the configurable lyrics
-/// watcher). <see cref="Start"/> subscribes and starts polling, and
-/// <see cref="Dispose"/> stops and disposes it with a synchronous wait.
+/// The controller does not own the <see cref="IPlaybackWatcher"/> it is given;
+/// it must be a NetEase-only view on the shared SMTC session hub (never the
+/// configurable lyrics view). <see cref="Start"/> subscribes and starts polling;
+/// <see cref="Dispose"/> only unsubscribes so the hub outlives the widget.
 /// </remarks>
 public sealed class TaskbarWidgetController : IDisposable
 {
@@ -242,18 +242,6 @@ public sealed class TaskbarWidgetController : IDisposable
         {
             _watcher.SampleReceived -= OnSampleReceived;
             _started = false;
-
-            try
-            {
-                // The widget watcher's poll loop uses ConfigureAwait(false) and
-                // marshals samples through BeginInvoke, so this bounded wait
-                // cannot deadlock the UI thread.
-                _watcher.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("Taskbar widget playback watcher failed to stop.", ex);
-            }
         }
 
         _menuWindow?.Close();

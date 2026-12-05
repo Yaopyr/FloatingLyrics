@@ -336,6 +336,7 @@ public class SettingsWindowTests
     private sealed class WindowFixture : IDisposable
     {
         private readonly TempWorkspace _workspace = new();
+        private readonly SmtcSessionHub _hub = new();
 
         public WindowFixture()
         {
@@ -351,7 +352,7 @@ public class SettingsWindowTests
             var lyrics = new LyricCacheStore(_workspace.LyricsDirectory);
             Netease = new NeteaseClient(lyricCache: lyrics);
             Engine = new LyricEngine(
-                new SmtcPlaybackWatcher(),
+                _hub.CreateView(followAnyPlayer: false),
                 Netease,
                 new LyricScheduler(),
                 Overlay,
@@ -378,6 +379,7 @@ public class SettingsWindowTests
         public void Dispose()
         {
             Engine.Dispose();
+            _hub.DisposeAsync().AsTask().GetAwaiter().GetResult();
             Netease.Dispose();
             Hotkeys.Dispose();
             Overlay.Dispose();

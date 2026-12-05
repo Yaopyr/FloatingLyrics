@@ -31,7 +31,8 @@ public partial class App : System.Windows.Application
     private OverlayManager? _overlay;
     private FullscreenService? _fullscreen;
     private NeteaseClient? _netease;
-    private SmtcPlaybackWatcher? _watcher;
+    private SmtcSessionHub? _sessionHub;
+    private SmtcPlaybackView? _watcher;
     private LyricEngine? _engine;
     private AppMenu? _appMenu;
     private TrayIcon? _tray;
@@ -103,7 +104,8 @@ public partial class App : System.Windows.Application
         _cache = new GlyphBitmapCache();
         _overlay = new OverlayManager(_monitors, _cache, _config);
 
-        _watcher = new SmtcPlaybackWatcher(_config.Current.System.FollowAnyPlayer);
+        _sessionHub = new SmtcSessionHub();
+        _watcher = _sessionHub.CreateView(_config.Current.System.FollowAnyPlayer);
         _engine = new LyricEngine(
             _watcher,
             _netease,
@@ -128,10 +130,10 @@ public partial class App : System.Windows.Application
         AppLog.Info("Tray icon created.");
 
         // The widget must always mirror the NetEase session, even when the
-        // lyrics engine follows any player, so it gets a dedicated NetEase-only
-        // watcher. TaskbarWidgetController takes ownership and disposes it.
-        var widgetWatcher = new SmtcPlaybackWatcher(followAnyPlayer: false);
-        _taskbarWidget = new TaskbarWidgetController(widgetWatcher, widgetWatcher, _appMenu);
+        // lyrics engine follows any player, so it gets its own view on the
+        // shared SMTC session hub.
+        var widgetView = _sessionHub.CreateView(followAnyPlayer: false);
+        _taskbarWidget = new TaskbarWidgetController(widgetView, widgetView, _appMenu);
         _taskbarWidget.Start();
         _taskbarWidget.SetFullscreenHidden(_fullscreen.IsFullscreen);
         _taskbarWidget.SetEnabled(_config.Current.System.ShowTaskbarWidget);
@@ -250,6 +252,8 @@ public partial class App : System.Windows.Application
 
             TryDispose("lyric engine", _engine);
             _engine = null;
+            TryDisposeAsync("session hub", _sessionHub);
+            _sessionHub = null;
             TryDispose("overlay manager", _overlay);
             _overlay = null;
             TryDispose("monitor service", _monitors);
@@ -325,6 +329,24 @@ public partial class App : System.Windows.Application
         try
         {
             disposable.Dispose();
+        }
+        catch (Exception ex)
+        {
+            // One faulty cleanup must not skip the remaining disposals.
+            AppLog.Error($"Cleanup failed: {name}.", ex);
+        }
+    }
+
+    private static void TryDisposeAsync(string name, IAsyncDisposable? disposable)
+    {
+        if (disposable is null)
+        {
+            return;
+        }
+
+        try
+        {
+            disposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {

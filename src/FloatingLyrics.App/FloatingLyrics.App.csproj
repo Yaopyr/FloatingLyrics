@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="FloatingLyrics.App.Tests" />
+    <InternalsVisibleTo Include="FloatingLyrics.Probe" />
   </ItemGroup>
 
 </Project>

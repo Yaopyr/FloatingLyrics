@@ -55,7 +55,8 @@ internal static class Program
             string.Equals(argument, "--any", StringComparison.OrdinalIgnoreCase));
         var coverPath = GetOption(args, "--cover");
 
-        var watcher = new SmtcPlaybackWatcher(followAnyPlayer);
+        var hub = new SmtcSessionHub();
+        var watcher = hub.CreateView(followAnyPlayer);
         var missingReported = false;
         var coverHandled = false;
 
@@ -136,6 +137,7 @@ internal static class Program
         finally
         {
             await watcher.DisposeAsync();
+            await hub.DisposeAsync();
         }
 
         Console.WriteLine("监听结束。");
