@@ -4,7 +4,9 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
@@ -18,8 +20,12 @@ using FloatingLyrics.App.Settings.Stage;
 using FloatingLyrics.App.Settings.Theme;
 using FloatingLyrics.Core.Config;
 using WpfButton = System.Windows.Controls.Button;
+using WpfButtonBase = System.Windows.Controls.Primitives.ButtonBase;
+using WpfComboBox = System.Windows.Controls.ComboBox;
 using WpfControl = System.Windows.Controls.Control;
+using WpfMenuItem = System.Windows.Controls.MenuItem;
 using WpfOrientation = System.Windows.Controls.Orientation;
+using WpfTextBoxBase = System.Windows.Controls.Primitives.TextBoxBase;
 
 namespace FloatingLyrics.App.Settings;
 
@@ -441,6 +447,33 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         SmtcGuideBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         Diagnostics.SetGuideVisible(show);
     }
+
+    private void OnTitleBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || IsInteractiveSource(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        try { DragMove(); }
+        catch (InvalidOperationException) { /* 鼠标已释放 */ }
+    }
+
+    internal static bool IsInteractiveSource(DependencyObject? source)
+    {
+        for (var current = source; current is not null; current = ParentOf(current))
+        {
+            if (current is WpfButtonBase or WpfTextBoxBase or Slider or WpfComboBox or WpfMenuItem)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static DependencyObject? ParentOf(DependencyObject current) =>
+        VisualTreeHelper.GetParent(current) ?? LogicalTreeHelper.GetParent(current);
 
     private void OnCapsuleClick(object sender, RoutedEventArgs e)
     {

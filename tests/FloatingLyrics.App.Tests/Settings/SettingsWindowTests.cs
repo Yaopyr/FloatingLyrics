@@ -252,6 +252,27 @@ public class SettingsWindowTests
         Assert.False(window.Diagnostics.StatusLoading.IsRunning);
     });
 
+    [StaFact]
+    public void TitleBarSource_IgnoresInteractiveControls() => WpfTestHost.Run(() =>
+    {
+        Assert.True(SettingsWindow.IsInteractiveSource(new Button()));
+        Assert.True(SettingsWindow.IsInteractiveSource(new TextBox()));
+        Assert.True(SettingsWindow.IsInteractiveSource(new Slider()));
+        Assert.True(SettingsWindow.IsInteractiveSource(new ComboBox()));
+        Assert.False(SettingsWindow.IsInteractiveSource(new TextBlock()));
+    });
+
+    [StaFact]
+    public void InspectorTabs_AreThreeEqualThirdsWithoutOverflow() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        Assert.Equal(3, window.InspectorTabs.Items.Count);
+        Assert.True(window.InspectorTabs.IsTabFillEnabled);
+        Assert.False(window.InspectorTabs.ShowOverflowButton);
+    });
+
     private sealed class WindowFixture : IDisposable
     {
         private readonly TempWorkspace _workspace = new();
