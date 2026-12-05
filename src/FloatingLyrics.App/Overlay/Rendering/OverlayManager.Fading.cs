@@ -281,6 +281,7 @@ public sealed partial class OverlayManager
         }
 
         _fading.Clear();
+        RequestReclaimIfIdle("overlay-idle");
     }
 
     /// <summary>

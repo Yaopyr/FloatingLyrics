@@ -110,6 +110,7 @@ public sealed partial class OverlayManager
                     {
                         _fading.Remove(fading.Line);
                         CloseFading(fading);
+                        RequestReclaimIfIdle("overlay-idle");
                     }
 
                     continue;
@@ -121,6 +122,7 @@ public sealed partial class OverlayManager
                 {
                     _fading.Remove(line);
                     CloseFading(fading);
+                    RequestReclaimIfIdle("overlay-idle");
                 }
             }
         }
@@ -143,6 +145,9 @@ public sealed partial class OverlayManager
 
         _lastGlyphCacheLogUtc = now;
         AppLog.Info(
-            $"Glyph cache estimate {_cache.EstimatedBytes / (1024.0 * 1024.0):F1} MB of {_cache.BudgetBytes / (1024 * 1024)} MB budget.");
+            $"Glyph cache estimate {_cache.EstimatedBytes / (1024.0 * 1024.0):F1} MB of {_cache.BudgetBytes / (1024 * 1024)} MB budget."
+            + $" Private WS {ProcessMemory.GetPrivateWorkingSetBytes() / (1024.0 * 1024.0):F1} MB, "
+            + $"private {ProcessMemory.GetPrivateBytes() / (1024.0 * 1024.0):F1} MB, "
+            + $"handles {ProcessMemory.GetHandleCount()}, lines {_lines.Count}.");
     }
 }

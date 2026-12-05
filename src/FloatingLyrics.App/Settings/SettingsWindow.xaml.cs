@@ -395,6 +395,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         SystemSection.Dispose();
         Topology.Dispose();
         _overlay.ClearIdleGlyphCache();
+        _overlay.RequestMemoryReclaim("settings-closed");
         StopPreview();
     }
 

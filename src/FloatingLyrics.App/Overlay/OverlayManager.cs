@@ -49,13 +49,15 @@ public sealed partial class OverlayManager : IDisposable
     private readonly List<FadingLine> _frameFading = [];
     private readonly List<DispatcherTimer> _previewTimers = new();
     private readonly DispatcherTimer _monitorRefreshTimer;
-    private readonly DispatcherTimer _idleTrimTimer;
+    private readonly DispatcherTimer _reclaimTimer;
     private readonly DispatcherTimer _topmostTimer;
     private VisibleLine? _previewLine;
     private string _glyphFontFamily;
     private string _glyphWeight;
     private string _displayDpiSignature;
     private DateTime _lastGlyphCacheLogUtc = DateTime.MinValue;
+    private string? _reclaimReason;
+    private int _reclaimRunning;
     private bool _userVisible = true;
     private bool _playbackActive;
     private bool _disposed;
@@ -82,11 +84,13 @@ public sealed partial class OverlayManager : IDisposable
         _monitorRefreshTimer.Tick += OnMonitorRefreshTick;
         _monitors.Changed += OnMonitorsChanged;
 
-        _idleTrimTimer = new DispatcherTimer(DispatcherPriority.Background)
+        // One-shot debounce: every lifecycle request restarts it, so bursts
+        // (fade-out completion, settings close) coalesce into one reclaim.
+        _reclaimTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(1200),
+            Interval = TimeSpan.FromSeconds(2),
         };
-        _idleTrimTimer.Tick += OnIdleTrimTick;
+        _reclaimTimer.Tick += OnReclaimTick;
 
         // Independent from the 16 ms frame clock: the window must be pushed back
         // to the top layer even while a static line is not being re-rendered.
@@ -161,6 +165,7 @@ public sealed partial class OverlayManager : IDisposable
 
         UpdateClockState();
         UpdateMusicReactiveState();
+        RequestReclaimIfIdle("lyrics-reset");
     }
 
     public bool IsUserVisible => _userVisible;
@@ -307,7 +312,6 @@ public sealed partial class OverlayManager : IDisposable
             return;
         }
 
-        _idleTrimTimer.Stop();
         StopPreviewTimers();
 
         var previousAnchor = _previewLine?.Anchor;
@@ -428,26 +432,86 @@ public sealed partial class OverlayManager : IDisposable
         AppLog.Info(
             $"Glyph cache cleared while the overlay is idle (released an estimated {releasedBytes} bytes).");
 
-        // Fading surfaces still reference their bitmaps; collect once they are
+        // Fading surfaces still reference their bitmaps; reclaim once they are
         // gone so the idle process actually returns the memory.
-        _idleTrimTimer.Stop();
-        _idleTrimTimer.Start();
+        RequestMemoryReclaim("overlay-idle");
     }
 
-    private void OnIdleTrimTick(object? sender, EventArgs e)
+    /// <summary>
+    /// Debounces a background memory reclaim; the last reason wins and only one
+    /// reclaim runs at a time. Must be called on the UI thread.
+    /// </summary>
+    public void RequestMemoryReclaim(string reason)
     {
-        _idleTrimTimer.Stop();
-        if (_disposed || _lines.Count > 0 || _previewLine is not null)
+        if (_disposed)
         {
             return;
         }
 
-        GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
+        _reclaimReason = reason;
+        _reclaimTimer.Stop();
+        _reclaimTimer.Start();
+    }
 
-        var before = Environment.WorkingSet;
-        NativeMethods.TrimWorkingSet();
+    private void RequestReclaimIfIdle(string reason)
+    {
+        if (_lines.Count == 0 && _previewLine is null && _fading.Count == 0)
+        {
+            RequestMemoryReclaim(reason);
+        }
+    }
+
+    private void OnReclaimTick(object? sender, EventArgs e)
+    {
+        _reclaimTimer.Stop();
+        if (_disposed || _reclaimReason is not { } reason)
+        {
+            return;
+        }
+
+        _reclaimReason = null;
+
+        // A reclaim from an earlier request is still in flight; keep the reason
+        // and retry after the debounce interval instead of dropping it.
+        if (Interlocked.CompareExchange(ref _reclaimRunning, 1, 0) != 0)
+        {
+            _reclaimReason = reason;
+            _reclaimTimer.Start();
+            return;
+        }
+
+        _ = Task.Run(() => Reclaim(reason));
+    }
+
+    /// <summary>
+    /// Runs on the thread pool. Collects without blocking, waits for the
+    /// background collection to finish, then trims the working set. Never
+    /// blocks the UI thread.
+    /// </summary>
+    private void Reclaim(string reason)
+    {
+        var beforeWorkingSet = ProcessMemory.GetPrivateWorkingSetBytes();
+        var beforeHandles = ProcessMemory.GetHandleCount();
+
+        try
+        {
+            GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false);
+
+            // The non-blocking collection finishes on its own threads; wait so
+            // the trim actually returns the pages the collection released.
+            Thread.Sleep(2000);
+
+            NativeMethods.TrimWorkingSet();
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _reclaimRunning, 0);
+        }
+
+        var afterWorkingSet = ProcessMemory.GetPrivateWorkingSetBytes();
+        var afterHandles = ProcessMemory.GetHandleCount();
         AppLog.Info(
-            $"Idle overlay memory trim completed (working set {before / (1024 * 1024)} MB -> {Environment.WorkingSet / (1024 * 1024)} MB).");
+            $"Memory reclaim after {reason}: private WS {beforeWorkingSet / (1024.0 * 1024.0):F1} MB -> {afterWorkingSet / (1024.0 * 1024.0):F1} MB, handles {beforeHandles} -> {afterHandles}.");
     }
 
     public void Dispose()
@@ -461,8 +525,8 @@ public sealed partial class OverlayManager : IDisposable
         _monitors.Changed -= OnMonitorsChanged;
         _monitorRefreshTimer.Stop();
         _monitorRefreshTimer.Tick -= OnMonitorRefreshTick;
-        _idleTrimTimer.Stop();
-        _idleTrimTimer.Tick -= OnIdleTrimTick;
+        _reclaimTimer.Stop();
+        _reclaimTimer.Tick -= OnReclaimTick;
         _topmostTimer.Stop();
         _topmostTimer.Tick -= OnTopmostTick;
         StopPreviewTimers();
@@ -500,8 +564,6 @@ public sealed partial class OverlayManager : IDisposable
         {
             return;
         }
-
-        _idleTrimTimer.Stop();
 
         if (_lines.Remove(lineIndex, out var existing))
         {

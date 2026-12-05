@@ -5,10 +5,10 @@
 
 .DESCRIPTION
     Every 5 seconds this samples WorkingSet64, PrivateMemorySize64, the private
-    working set shown by Task Manager (Win32_PerfRawData_PerfProc_Process) and
-    the CPU time consumed since the previous sample. When the run finishes it
-    prints min/avg/max values and writes every sample to a CSV under the
-    repository's artifacts directory.
+    working set shown by Task Manager (Win32_PerfRawData_PerfProc_Process),
+    the CPU time consumed since the previous sample and the handle count. When
+    the run finishes it prints min/avg/max values and writes every sample to a
+    CSV under the repository's artifacts directory.
 
     Memory acceptance gate: Task Manager private working set max <= 100MB.
 
@@ -101,6 +101,7 @@ while ($true) {
         PrivateMemorySize64Bytes  = [long]$process.PrivateMemorySize64
         TaskManagerPrivateBytes   = Get-TaskManagerPrivateBytes -Name $ProcessName
         CpuMsPerSecond            = $cpuMsPerSecond
+        HandleCount               = [int]$process.HandleCount
     }
     $samples.Add($sample)
 
@@ -154,6 +155,7 @@ Get-Statistics -Values $samples.WorkingSet64Bytes -Label 'WorkingSet64' -Unit 'M
 Get-Statistics -Values $samples.PrivateMemorySize64Bytes -Label 'PrivateMemorySize64' -Unit 'MB' -Divisor 1MB
 Get-Statistics -Values $samples.TaskManagerPrivateBytes -Label 'Task Manager private WS' -Unit 'MB' -Divisor 1MB
 Get-Statistics -Values $samples.CpuMsPerSecond -Label 'CPU' -Unit 'ms/s' -Divisor 1
+Get-Statistics -Values $samples.HandleCount -Label 'HandleCount' -Unit 'handles' -Divisor 1
 
 $tmMax = @($samples.TaskManagerPrivateBytes | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ }) |
     Measure-Object -Maximum
