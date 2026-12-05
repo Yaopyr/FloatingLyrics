@@ -23,6 +23,13 @@ public class ColorFieldTests
     }
 
     [StaFact]
+    public void Presets_ComeFromSharedColorPresets()
+    {
+        Assert.Equal(12, ColorPresets.Hex.Count);
+        Assert.Equal(ColorPresets.Hex, ColorField.Presets);
+    }
+
+    [StaFact]
     public void ExternalSelectedColor_UpdatesHexWithoutRaising()
     {
         var (field, hex, swatches, _) = Create();

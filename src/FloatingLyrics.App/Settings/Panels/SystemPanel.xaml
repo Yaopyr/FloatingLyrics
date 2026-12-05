@@ -1,0 +1,231 @@
+<UserControl x:Class="FloatingLyrics.App.Settings.Panels.SystemPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:hc="https://handyorg.github.io/handycontrol"
+             Background="Transparent">
+    <UserControl.Resources>
+        <Style x:Key="GroupHeaderStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,14,0,6" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextPrimary}" />
+        </Style>
+        <Style x:Key="RowLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextSecondary}" />
+        </Style>
+        <Style x:Key="NoteStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,4,0,8" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextSecondary}" />
+        </Style>
+        <Style x:Key="ErrorStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.Danger}" />
+            <Setter Property="Visibility" Value="Collapsed" />
+        </Style>
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button">
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="{DynamicResource ThemeTokens.Accent}" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextPrimary}" />
+            <Setter Property="Background" Value="{DynamicResource ThemeTokens.PanelBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeTokens.Stroke}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="16,12,16,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <TextBlock x:Name="TitleText"
+                       Text="系统"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+            <Button x:Name="ResetButton"
+                    Content="恢复本范围默认"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    Padding="8,3"
+                    FontSize="11"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Foreground="{DynamicResource ThemeTokens.Accent}"
+                    Click="OnResetClick" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="1"
+                      Margin="0,4,0,0"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+
+                <TextBlock Text="启动与窗口" Style="{StaticResource GroupHeaderStyle}" Margin="0,0,0,6" />
+
+                <Grid Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="开机自动启动" Style="{StaticResource RowLabelStyle}" />
+                    <ToggleButton x:Name="AutoStartSwitch"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{DynamicResource ToggleButtonSwitch}"
+                                  AutomationProperties.Name="开机自动启动" />
+                </Grid>
+                <TextBlock Text="写入当前用户的启动项（HKCU Run）。仅在切换该选项时修改注册表。"
+                           Style="{StaticResource NoteStyle}" />
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="显示任务栏小组件" Style="{StaticResource RowLabelStyle}" />
+                    <ToggleButton x:Name="ShowTaskbarWidgetToggle"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{DynamicResource ToggleButtonSwitch}"
+                                  AutomationProperties.Name="显示任务栏小组件" />
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="跟随任意播放器（实验性）" Style="{StaticResource RowLabelStyle}" />
+                    <ToggleButton x:Name="FollowAnyPlayerToggle"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{DynamicResource ToggleButtonSwitch}"
+                                  AutomationProperties.Name="跟随任意播放器" />
+                </Grid>
+
+                <TextBlock Text="全屏时歌词保持置顶：仅支持无边框/窗口化全屏，独占全屏无法覆盖。"
+                           Style="{StaticResource NoteStyle}" />
+
+                <TextBlock Text="全局热键" Style="{StaticResource GroupHeaderStyle}" />
+
+                <StackPanel Margin="0,0,0,8">
+                    <TextBlock Text="显示/隐藏歌词" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
+                    <hc:TextBox x:Name="ToggleHotkeyBox"
+                                MaxLength="64"
+                                hc:InfoElement.Placeholder="点击后按下组合键"
+                                AutomationProperties.Name="显示/隐藏歌词热键" />
+                    <TextBlock x:Name="ToggleHotkeyError"
+                               Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
+                               Style="{StaticResource ErrorStyle}" />
+                </StackPanel>
+
+                <StackPanel Margin="0,0,0,8">
+                    <TextBlock Text="暂停/恢复歌词" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
+                    <hc:TextBox x:Name="PauseHotkeyBox"
+                                MaxLength="64"
+                                hc:InfoElement.Placeholder="点击后按下组合键"
+                                AutomationProperties.Name="暂停/恢复歌词热键" />
+                    <TextBlock x:Name="PauseHotkeyError"
+                               Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
+                               Style="{StaticResource ErrorStyle}" />
+                </StackPanel>
+
+                <StackPanel Margin="0,0,0,8">
+                    <TextBlock Text="打开设置" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
+                    <hc:TextBox x:Name="SettingsHotkeyBox"
+                                MaxLength="64"
+                                hc:InfoElement.Placeholder="点击后按下组合键"
+                                AutomationProperties.Name="打开设置热键" />
+                    <TextBlock x:Name="SettingsHotkeyError"
+                               Text="请至少按下一个修饰键（Ctrl/Alt/Shift/Win）后再按一个按键。"
+                               Style="{StaticResource ErrorStyle}" />
+                </StackPanel>
+
+                <Grid Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="SaveHotkeysButton"
+                            Content="保存热键"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Click="OnSaveHotkeysClick" />
+                    <TextBlock x:Name="HotkeyStatusText"
+                               Grid.Column="1"
+                               Margin="12,0,0,0"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                </Grid>
+
+                <TextBlock Text="格式示例：Ctrl+Alt+L（修饰键 Ctrl/Alt/Shift/Win + 一个按键）。留空表示不启用该热键；与其它程序冲突时会保留原热键。"
+                           Style="{StaticResource NoteStyle}" />
+
+                <TextBlock Text="维护" Style="{StaticResource GroupHeaderStyle}" />
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                    <Button x:Name="OpenConfigButton"
+                            Content="打开配置目录"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="OnOpenConfigClick" />
+                    <Button x:Name="ResetDefaultsButton"
+                            Content="恢复默认设置"
+                            Margin="8,0,0,0"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Click="OnResetDefaultsClick" />
+                </StackPanel>
+                <TextBlock Text="恢复默认会重置所有设置，操作前会再次确认。"
+                           Style="{StaticResource NoteStyle}" />
+
+                <TextBlock Text="关于" Style="{StaticResource GroupHeaderStyle}" />
+
+                <TextBlock Text="FloatingLyrics 浮动歌词"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+                <TextBlock x:Name="AboutVersionText"
+                           Margin="0,4,0,0"
+                           FontSize="11"
+                           Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                <TextBlock Text="配置文件"
+                           Margin="0,8,0,2"
+                           FontSize="11"
+                           Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                <TextBlock x:Name="AboutConfigFileText"
+                           FontSize="11"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                <TextBlock x:Name="AboutTechStackText"
+                           Margin="0,8,0,0"
+                           FontSize="11"
+                           Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                <TextBlock x:Name="AboutPrivacyText"
+                           Margin="0,8,0,0"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

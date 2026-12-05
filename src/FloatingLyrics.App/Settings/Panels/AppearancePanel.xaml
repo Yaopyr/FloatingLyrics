@@ -1,0 +1,408 @@
+<UserControl x:Class="FloatingLyrics.App.Settings.Panels.AppearancePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:hc="https://handyorg.github.io/handycontrol"
+             Background="Transparent">
+    <UserControl.Resources>
+        <Style x:Key="GroupHeaderStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,14,0,6" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextPrimary}" />
+        </Style>
+        <Style x:Key="RowLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextSecondary}" />
+        </Style>
+        <Style x:Key="UnitStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextSecondary}" />
+        </Style>
+        <Style x:Key="HintStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextDisabled}" />
+            <Setter Property="Visibility" Value="Collapsed" />
+        </Style>
+        <Style x:Key="ErrorStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.Danger}" />
+            <Setter Property="Visibility" Value="Collapsed" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="16,12,16,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <TextBlock x:Name="TitleText"
+                       Text="外观"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+            <Button x:Name="ResetButton"
+                    Content="恢复本范围默认"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    Padding="8,3"
+                    FontSize="11"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Foreground="{DynamicResource ThemeTokens.Accent}"
+                    Click="OnResetClick" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="1"
+                      Margin="0,4,0,0"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+
+                <TextBlock Text="字体与字号" Style="{StaticResource GroupHeaderStyle}" Margin="0,0,0,6" />
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="字体" Style="{StaticResource RowLabelStyle}" />
+                    <hc:ComboBox x:Name="FontBox"
+                                 Grid.Column="1"
+                                 Height="26"
+                                 VerticalAlignment="Center"
+                                 DisplayMemberPath="Label"
+                                 SelectedValuePath="Value"
+                                 AutomationProperties.Name="字体" />
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="22" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="字号" Style="{StaticResource RowLabelStyle}" />
+                    <Slider x:Name="FontSizeSlider"
+                            Grid.Column="1"
+                            Margin="6,0"
+                            Minimum="20"
+                            Maximum="160"
+                            TickFrequency="1"
+                            IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="字号" />
+                    <hc:NumericUpDown x:Name="FontSizeBox"
+                                      Grid.Column="2"
+                                      Height="24"
+                                      Minimum="20"
+                                      Maximum="160"
+                                      Increment="1"
+                                      DecimalPlaces="0"
+                                      ValueFormat="0"
+                                      VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="px" Style="{StaticResource UnitStyle}" />
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="字重" Style="{StaticResource RowLabelStyle}" />
+                    <hc:ComboBox x:Name="WeightBox"
+                                 Grid.Column="1"
+                                 Height="26"
+                                 VerticalAlignment="Center"
+                                 DisplayMemberPath="Label"
+                                 SelectedValuePath="Value"
+                                 AutomationProperties.Name="字重" />
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="22" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="整体透明度" Style="{StaticResource RowLabelStyle}" />
+                    <Slider x:Name="OpacitySlider"
+                            Grid.Column="1"
+                            Margin="6,0"
+                            Minimum="20"
+                            Maximum="100"
+                            TickFrequency="1"
+                            IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="整体透明度" />
+                    <hc:NumericUpDown x:Name="OpacityBox"
+                                      Grid.Column="2"
+                                      Height="24"
+                                      Minimum="20"
+                                      Maximum="100"
+                                      Increment="1"
+                                      DecimalPlaces="0"
+                                      ValueFormat="0"
+                                      VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="大小随机方式" Style="{StaticResource RowLabelStyle}" />
+                    <hc:ComboBox x:Name="FontSizeVariationModeBox"
+                                 Grid.Column="1"
+                                 Height="26"
+                                 VerticalAlignment="Center"
+                                 DisplayMemberPath="Label"
+                                 SelectedValuePath="Value"
+                                 AutomationProperties.Name="大小随机方式" />
+                </Grid>
+
+                <StackPanel x:Name="VariationRow" Margin="0,0,0,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="84" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="58" />
+                            <ColumnDefinition Width="22" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="字号随机幅度" Style="{StaticResource RowLabelStyle}" />
+                        <Slider x:Name="VariationSlider"
+                                Grid.Column="1"
+                                Margin="6,0"
+                                Minimum="0"
+                                Maximum="30"
+                                TickFrequency="1"
+                                IsSnapToTickEnabled="True"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="字号随机幅度" />
+                        <hc:NumericUpDown x:Name="VariationBox"
+                                          Grid.Column="2"
+                                          Height="24"
+                                          Minimum="0"
+                                          Maximum="30"
+                                          Increment="1"
+                                          DecimalPlaces="0"
+                                          ValueFormat="0"
+                                          VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
+                    </Grid>
+                    <TextBlock x:Name="VariationHint"
+                               Text="需选择「整句随机」或「逐字随机」"
+                               Style="{StaticResource HintStyle}" />
+                </StackPanel>
+
+                <TextBlock Text="颜色" Style="{StaticResource GroupHeaderStyle}" />
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="颜色模式" Style="{StaticResource RowLabelStyle}" />
+                    <hc:ComboBox x:Name="ColorModeBox"
+                                 Grid.Column="1"
+                                 Height="26"
+                                 VerticalAlignment="Center"
+                                 DisplayMemberPath="Label"
+                                 SelectedValuePath="Value"
+                                 AutomationProperties.Name="颜色模式" />
+                </Grid>
+
+                <StackPanel x:Name="PaletteRow" Margin="0,0,0,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="84" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="调色板" Style="{StaticResource RowLabelStyle}" />
+                        <hc:ComboBox x:Name="PaletteBox"
+                                     Grid.Column="1"
+                                     Height="26"
+                                     VerticalAlignment="Center"
+                                     DisplayMemberPath="Label"
+                                     SelectedValuePath="Value"
+                                     AutomationProperties.Name="调色板" />
+                    </Grid>
+                    <TextBlock x:Name="PaletteHint"
+                               Text="需选择「随机彩色」"
+                               Style="{StaticResource HintStyle}" />
+                </StackPanel>
+
+                <!-- Task 10 mounts the custom palette editor here, visible only when
+                     the palette is 自定义. -->
+                <ContentControl x:Name="CustomPaletteHost"
+                                Margin="0,0,0,8"
+                                Visibility="Collapsed" />
+
+                <StackPanel x:Name="SingleColorRow" Margin="0,0,0,8">
+                    <TextBlock Text="单色" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
+                    <hc:TextBox x:Name="SingleColorHex"
+                                MaxLength="7"
+                                hc:InfoElement.Placeholder="#RRGGBB"
+                                AutomationProperties.Name="单色 HEX" />
+                    <WrapPanel x:Name="SingleColorSwatches" Margin="0,6,0,0" />
+                    <TextBlock x:Name="SingleColorError"
+                               Text="请输入 #RRGGBB 格式的颜色值。"
+                               Style="{StaticResource ErrorStyle}" />
+                    <TextBlock x:Name="SingleColorHint"
+                               Text="需选择「单色」"
+                               Style="{StaticResource HintStyle}" />
+                </StackPanel>
+
+                <TextBlock Text="描边与光晕" Style="{StaticResource GroupHeaderStyle}" />
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="启用描边" Style="{StaticResource RowLabelStyle}" />
+                    <ToggleButton x:Name="OutlineEnabledToggle"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{DynamicResource ToggleButtonSwitch}"
+                                  AutomationProperties.Name="启用描边" />
+                </Grid>
+
+                <StackPanel x:Name="OutlineColorRow" Margin="0,0,0,8">
+                    <TextBlock Text="描边颜色" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
+                    <hc:TextBox x:Name="OutlineColorHex"
+                                MaxLength="7"
+                                hc:InfoElement.Placeholder="#RRGGBB"
+                                AutomationProperties.Name="描边颜色 HEX" />
+                    <WrapPanel x:Name="OutlineColorSwatches" Margin="0,6,0,0" />
+                    <TextBlock x:Name="OutlineColorError"
+                               Text="请输入 #RRGGBB 格式的颜色值。"
+                               Style="{StaticResource ErrorStyle}" />
+                    <TextBlock x:Name="OutlineColorHint"
+                               Text="需开启「启用描边」"
+                               Style="{StaticResource HintStyle}" />
+                </StackPanel>
+
+                <StackPanel x:Name="OutlineThicknessRow" Margin="0,0,0,8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="84" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="58" />
+                            <ColumnDefinition Width="22" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="描边粗细" Style="{StaticResource RowLabelStyle}" />
+                        <Slider x:Name="OutlineThicknessSlider"
+                                Grid.Column="1"
+                                Margin="6,0"
+                                Minimum="0"
+                                Maximum="5"
+                                SmallChange="0.1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.Name="描边粗细" />
+                        <hc:NumericUpDown x:Name="OutlineThicknessBox"
+                                          Grid.Column="2"
+                                          Height="24"
+                                          Minimum="0"
+                                          Maximum="5"
+                                          Increment="0.1"
+                                          DecimalPlaces="2"
+                                          ValueFormat="0.00"
+                                          VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Text="px" Style="{StaticResource UnitStyle}" />
+                    </Grid>
+                    <TextBlock x:Name="OutlineThicknessHint"
+                               Text="需开启「启用描边」"
+                               Style="{StaticResource HintStyle}" />
+                </StackPanel>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="58" />
+                        <ColumnDefinition Width="22" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="光晕强度" Style="{StaticResource RowLabelStyle}" />
+                    <Slider x:Name="GlowSlider"
+                            Grid.Column="1"
+                            Margin="6,0"
+                            Minimum="0"
+                            Maximum="100"
+                            TickFrequency="1"
+                            IsSnapToTickEnabled="True"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="光晕强度" />
+                    <hc:NumericUpDown x:Name="GlowBox"
+                                      Grid.Column="2"
+                                      Height="24"
+                                      Minimum="0"
+                                      Maximum="100"
+                                      Increment="1"
+                                      DecimalPlaces="0"
+                                      ValueFormat="0"
+                                      VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="彩色光晕" Style="{StaticResource RowLabelStyle}" />
+                    <ToggleButton x:Name="ColorGlowToggle"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{DynamicResource ToggleButtonSwitch}"
+                                  AutomationProperties.Name="彩色光晕" />
+                </Grid>
+
+                <TextBlock Text="歌词文本" Style="{StaticResource GroupHeaderStyle}" />
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="84" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="拆分方式" Style="{StaticResource RowLabelStyle}" />
+                    <hc:ComboBox x:Name="SplitModeBox"
+                                 Grid.Column="1"
+                                 Height="26"
+                                 VerticalAlignment="Center"
+                                 DisplayMemberPath="Label"
+                                 SelectedValuePath="Value"
+                                 AutomationProperties.Name="拆分方式" />
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="翻译副行" Style="{StaticResource RowLabelStyle}" />
+                    <ToggleButton x:Name="TranslationToggle"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{DynamicResource ToggleButtonSwitch}"
+                                  AutomationProperties.Name="翻译副行" />
+                </Grid>
+
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

@@ -1,35 +1,52 @@
+using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
-using FloatingLyrics.App.Settings.Pages;
-using Wpf.Ui;
-using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
+using FloatingLyrics.App.Playback;
+using FloatingLyrics.App.Settings.Controls;
+using FloatingLyrics.App.Settings.Panels;
+using FloatingLyrics.App.Settings.Stage;
+using FloatingLyrics.App.Settings.Theme;
+using FloatingLyrics.Core.Config;
+using WpfButton = System.Windows.Controls.Button;
+using WpfControl = System.Windows.Controls.Control;
+using WpfOrientation = System.Windows.Controls.Orientation;
 
 namespace FloatingLyrics.App.Settings;
 
 /// <summary>
-/// Settings window hosted by the WPF dispatcher. The window is destroyed when
-/// the user closes it: preview stops, the idle glyph cache is cleared and the
-/// pages unsubscribe before the app drops its reference, so the next request
-/// builds a fresh instance. The shell is a FluentWindow whose NavigationView
-/// hosts one page per section; <see cref="SettingsPageProvider"/> creates each
-/// page on first navigation and keeps it alive. Pages write through
-/// <see cref="ConfigService"/>; the app host debounces
-/// <see cref="OverlayManager.RefreshStyle"/> so slider drags do not thrash the
-/// overlay.
+/// The stage-based settings shell: a 48 px top bar with the song capsule and
+/// the preview/menu actions, a left column with the live stage, and a right
+/// inspector with three sections. The window is destroyed on close (the next
+/// request builds a fresh instance) and owns its <see cref="SettingsSession"/>,
+/// the system-theme controller and the in-window stage.
 /// </summary>
-public sealed partial class SettingsWindow : FluentWindow, IDisposable
+internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDisposable
 {
+    private const string PreviewText = "让歌词漂浮在屏幕之上";
+    private const string PreviewTranslation = "实时预览";
+
+    private readonly ConfigService _config;
     private readonly OverlayManager _overlay;
-    private readonly SettingsPageProvider _pageProvider;
-    private readonly SnackbarService _snackbar;
+    private readonly MonitorService _monitors;
+    private readonly LyricEngine _engine;
+    private readonly HotkeyManager _hotkeys;
+    private readonly SettingsSession _session;
+    private readonly SystemThemeController _theme = new();
+    private readonly DispatcherTimer _notificationTimer;
+    private readonly DispatcherTimer _songTimer;
+    private DateTimeOffset? _noSampleSince;
+    private bool _lastHadSample;
+    private bool _guideDismissed;
     private bool _disposed;
     private bool _closed;
     private bool _cleanedUp;
@@ -41,36 +58,86 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
         LyricEngine engine,
         HotkeyManager hotkeys)
     {
+        _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
+        _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
+        _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
 
         InitializeComponent();
 
-        _pageProvider = new SettingsPageProvider(config, monitors, engine, hotkeys, Notify);
-        RootNavigation.SetPageProviderService(_pageProvider);
+        // The session must be created on the UI thread: its status timer uses
+        // Dispatcher.CurrentDispatcher.
+        _session = new SettingsSession(_config);
+        _session.Changed += OnSessionChanged;
+        _session.SaveStatusChanged += OnSaveStatusChanged;
+        _session.Notified += OnNotified;
 
-        _snackbar = new SnackbarService();
-        _snackbar.SetSnackbarPresenter(SnackbarPresenter);
+        Stage.Config = _session.Current;
+        Topology.Initialize(_monitors, _session);
+        LayoutBar.Initialize(_session);
+        LayoutBar.ResetRequested += OnLayoutResetRequested;
 
-        // WPF-UI's theme watcher writes ApplicationBackgroundBrush into
-        // Application.Current.MainWindow; with no explicit MainWindow that is
-        // the first-created window (overlay/taskbar widget), which it paints
-        // opaque white. Target this window instead.
-        System.Windows.Application.Current.MainWindow = this;
-        SystemThemeWatcher.Watch(this);
-        Loaded += (_, _) =>
+        AppearanceSection.Initialize(_session);
+        AppearanceSection.ResetRequested += OnAppearanceResetRequested;
+        AnimationSection.Initialize(_session);
+        AnimationSection.ResetRequested += OnAnimationResetRequested;
+
+        ConfirmReset = ShowResetConfirmation;
+        ConfirmResetAll = ShowResetAllConfirmation;
+        SystemSection.Initialize(_session, _hotkeys, () => ConfirmResetAll());
+        SystemSection.ResetRequested += OnSystemResetRequested;
+
+        // Diagnostics: the flyout mirrors the engine's status event, while the
+        // capsule and the source id refresh on the same one-second cadence the
+        // old playback page used.
+        Diagnostics.Initialize(_session, _engine);
+        Diagnostics.GuideDismissed += OnDiagnosticsGuideDismissed;
+        Diagnostics.ResetRequested += OnLyricsResetRequested;
+        _engine.StatusChanged += OnEngineStatusChanged;
+        SmtcGuideBannerText.Text = DiagnosticsText.SmtcGuideMessage;
+
+        _songTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
         {
-            // The NavigationView content Frame must stretch its page too;
-            // otherwise it sizes to the page's content and nothing scrolls.
-            RootNavigation.ApplyTemplate();
-            if (RootNavigation.Template.FindName("PART_NavigationViewContentPresenter", RootNavigation) is Frame frame)
-            {
-                frame.VerticalContentAlignment = System.Windows.VerticalAlignment.Stretch;
-                frame.HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch;
-            }
-
-            RootNavigation.Navigate(typeof(PlaybackPage));
+            Interval = TimeSpan.FromSeconds(1),
         };
+        _songTimer.Tick += OnSongTimerTick;
+
+        _notificationTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(2),
+        };
+        _notificationTimer.Tick += OnNotificationTimerTick;
+
+        UpdateSaveStatus(_session.SaveStatus);
+        UpdateFooter();
+        UpdatePreviewButton();
+        RefreshDiagnostics();
     }
+
+    /// <summary>The live settings bridge used by the inspector sections.</summary>
+    internal SettingsSession Session => _session;
+
+    /// <summary>Display topology source; Task 8 binds it to the topology view.</summary>
+    internal MonitorService Monitors => _monitors;
+
+    /// <summary>Lyrics engine; the diagnostics flyout reads the current song from it.</summary>
+    internal LyricEngine Engine => _engine;
+
+    /// <summary>Global hotkey manager; Task 12 owns the hotkey editor.</summary>
+    internal HotkeyManager Hotkeys => _hotkeys;
+
+    /// <summary>
+    /// Confirmation gate for a scope reset. Tests replace it to drive the reset
+    /// without opening a modal window; the default shows the modal dialog.
+    /// </summary>
+    internal Func<SettingsScope, bool> ConfirmReset { get; set; }
+
+    /// <summary>
+    /// Confirmation gate for the global reset. The panel's maintenance button
+    /// and the <c>[⋯]</c> menu share it so both paths show the same dialog.
+    /// </summary>
+    internal Func<bool> ConfirmResetAll { get; set; }
 
     /// <summary>Shows the window and brings it to the foreground without making it topmost.</summary>
     public void ShowOrActivate()
@@ -90,9 +157,571 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
             WindowState = WindowState.Normal;
         }
 
-        PreviewButton.Content = _overlay.IsPreviewVisible ? "停止预览" : "实时预览";
+        UpdatePreviewButton();
         Activate();
         BringToFront();
+    }
+
+    /// <summary>
+    /// Tears the window down for app shutdown. Safe to call more than once and
+    /// safe after the user already closed the window; it never hides.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Cleanup();
+
+        if (_closed)
+        {
+            return;
+        }
+
+        try
+        {
+            Close();
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The window may already be tearing down on another path.
+            AppLog.Warn($"Settings window could not be closed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Switches the inspector to one of the three sections (0-based).</summary>
+    internal void SelectSection(int index) => InspectorTabs.SelectedIndex = index;
+
+    /// <summary>
+    /// Inspector width from design doc section 6: 380 px normally, shrinking to
+    /// 340 px when the window is at its 900 px minimum.
+    /// </summary>
+    internal static double InspectorWidthFor(double windowWidth) => windowWidth <= 900 ? 340 : 380;
+
+    /// <summary>Width of the inspector column currently applied to the layout.</summary>
+    internal double InspectorColumnWidth => BodyGrid.ColumnDefinitions[2].Width.Value;
+
+    /// <summary>Applies the responsive inspector width for a given window width.</summary>
+    internal void ApplyInspectorWidth(double windowWidth) =>
+        BodyGrid.ColumnDefinitions[2].Width = new GridLength(InspectorWidthFor(windowWidth));
+
+    /// <summary>Title of the panel that is currently visible in the inspector.</summary>
+    internal string? VisibleSectionTitle => InspectorTabs.SelectedIndex switch
+    {
+        0 => AppearanceSection.SectionTitle,
+        1 => AnimationSection.SectionTitle,
+        2 => SystemSection.SectionTitle,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Runs the scope reset after the confirmation gate. Shared by the section
+    /// reset buttons and (in later tasks) the global menu entry.
+    /// </summary>
+    internal void RequestResetScope(SettingsScope scope)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!ConfirmReset(scope))
+        {
+            return;
+        }
+
+        // Defaults have autostart off; clear the Run entry before the config
+        // reload so the switch and the registry cannot disagree.
+        if (scope == SettingsScope.System)
+        {
+            SystemPanel.ClearAutoStartEntry();
+        }
+
+        _session.ResetScope(scope);
+        _session.Notify($"已恢复「{ScopeName(scope)}」默认设置");
+    }
+
+    internal static string ScopeName(SettingsScope scope) => scope switch
+    {
+        SettingsScope.Appearance => "外观",
+        SettingsScope.Animation => "动效",
+        SettingsScope.Layout => "布局",
+        SettingsScope.System => "系统",
+        SettingsScope.Lyrics => "歌词源",
+        _ => scope.ToString(),
+    };
+
+    /// <summary>
+    /// Applies the Windows light/dark theme before the first frame is painted.
+    /// Doing it in Loaded would let the statically merged dark dictionary show
+    /// for one frame on a light-theme system. <see cref="SystemThemeController.Attach"/>
+    /// detaches first, so an extra call cannot subscribe twice.
+    /// </summary>
+    private void OnWindowSourceInitialized(object? sender, EventArgs e)
+    {
+        if (_disposed || System.Windows.Application.Current is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _theme.Attach(this);
+        }
+        catch (Exception ex)
+        {
+            // A theme failure must not stop the settings window from opening.
+            AppLog.Warn($"System theme could not be attached: {ex.Message}");
+        }
+    }
+
+    private void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        ApplyInspectorWidth(ActualWidth);
+
+        if (!ReferenceEquals(Stage.Config, _session.Current))
+        {
+            Stage.Config = _session.Current;
+        }
+
+        UpdatePreviewButton();
+
+        if (!_songTimer.IsEnabled)
+        {
+            _songTimer.Start();
+        }
+
+        RefreshDiagnostics();
+    }
+
+    private void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        _songTimer.Stop();
+        _theme.Detach();
+    }
+
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!IsInitialized)
+        {
+            return;
+        }
+
+        ApplyInspectorWidth(e.NewSize.Width);
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _closed = true;
+        _disposed = true;
+        Cleanup();
+    }
+
+    private void Cleanup()
+    {
+        if (_cleanedUp)
+        {
+            return;
+        }
+
+        _cleanedUp = true;
+
+        _session.Changed -= OnSessionChanged;
+        _session.SaveStatusChanged -= OnSaveStatusChanged;
+        _session.Notified -= OnNotified;
+        _session.Dispose();
+
+        _theme.Detach();
+
+        _engine.StatusChanged -= OnEngineStatusChanged;
+        _songTimer.Stop();
+        _songTimer.Tick -= OnSongTimerTick;
+        Diagnostics.GuideDismissed -= OnDiagnosticsGuideDismissed;
+        Diagnostics.ResetRequested -= OnLyricsResetRequested;
+        Diagnostics.Dispose();
+        if (IsInitialized)
+        {
+            DiagnosticsPopup.IsOpen = false;
+        }
+
+        _notificationTimer.Stop();
+        _notificationTimer.Tick -= OnNotificationTimerTick;
+        if (IsInitialized)
+        {
+            NotificationHost.BeginAnimation(UIElement.OpacityProperty, null);
+        }
+
+        Stage.Dispose();
+        LayoutBar.ResetRequested -= OnLayoutResetRequested;
+        LayoutBar.Dispose();
+        AppearanceSection.ResetRequested -= OnAppearanceResetRequested;
+        AppearanceSection.Dispose();
+        AnimationSection.ResetRequested -= OnAnimationResetRequested;
+        AnimationSection.Dispose();
+        SystemSection.ResetRequested -= OnSystemResetRequested;
+        SystemSection.Dispose();
+        Topology.Dispose();
+        _overlay.ClearIdleGlyphCache();
+        StopPreview();
+    }
+
+    private void OnSessionChanged(AppConfig config)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(Stage.Config, config))
+        {
+            // The Config property setter rebuilds the stage when it is loaded.
+            Stage.Config = config;
+            return;
+        }
+
+        Stage.Refresh();
+    }
+
+    private void OnSaveStatusChanged(SaveStatus status) => UpdateSaveStatus(status);
+
+    private void OnEngineStatusChanged(string status) => Dispatch(RefreshDiagnostics);
+
+    private void OnSongTimerTick(object? sender, EventArgs e) => RefreshDiagnostics();
+
+    /// <summary>
+    /// Refreshes the capsule text and the flyout from the engine and updates the
+    /// SMTC guide visibility. Runs once per second while the window is open and
+    /// on every status change.
+    /// </summary>
+    private void RefreshDiagnostics()
+    {
+        if (_disposed || !IsInitialized)
+        {
+            return;
+        }
+
+        var sample = _engine.CurrentSample;
+        if (sample is null)
+        {
+            _lastHadSample = false;
+            _noSampleSince ??= DateTimeOffset.Now;
+        }
+        else
+        {
+            if (!_lastHadSample)
+            {
+                // A new playback episode may show the guide again after the
+                // user dismissed it during the previous idle period.
+                _guideDismissed = false;
+            }
+
+            _lastHadSample = true;
+            _noSampleSince = null;
+        }
+
+        var status = _engine.Status;
+        SongCapsuleText.Text = DiagnosticsText.CapsuleSummary(sample, status);
+        Diagnostics.Refresh();
+        UpdateSmtcGuide(sample, status);
+    }
+
+    private void UpdateSmtcGuide(PlaybackSample? sample, string status)
+    {
+        var waiting = _noSampleSince is { } since ? DateTimeOffset.Now - since : TimeSpan.Zero;
+        var show = !_guideDismissed && DiagnosticsText.ShouldShowSmtcGuide(sample, status, waiting);
+
+        SmtcGuideBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        Diagnostics.SetGuideVisible(show);
+    }
+
+    private void OnCapsuleClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RefreshDiagnostics();
+        DiagnosticsPopup.IsOpen = !DiagnosticsPopup.IsOpen;
+    }
+
+    private void OnDismissSmtcGuideClick(object sender, RoutedEventArgs e) => DismissSmtcGuide();
+
+    private void OnDiagnosticsGuideDismissed(object? sender, EventArgs e) => DismissSmtcGuide();
+
+    private void DismissSmtcGuide()
+    {
+        if (_disposed || !IsInitialized)
+        {
+            return;
+        }
+
+        _guideDismissed = true;
+        SmtcGuideBanner.Visibility = Visibility.Collapsed;
+        Diagnostics.SetGuideVisible(false);
+    }
+
+    private void Dispatch(Action action)
+    {
+        if (_disposed || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return;
+        }
+
+        if (Dispatcher.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, action);
+        }
+    }
+
+    private void UpdateSaveStatus(SaveStatus status)
+    {
+        if (!IsInitialized)
+        {
+            return;
+        }
+
+        var (text, token) = status switch
+        {
+            SaveStatus.Saving => ("正在保存…", "TextSecondary"),
+            SaveStatus.Saved => ($"✓ 已自动保存 {DateTime.Now:HH:mm:ss}", "TextSecondary"),
+            SaveStatus.Failed => ("保存失败", "Danger"),
+            _ => ("修改后自动保存", "TextSecondary"),
+        };
+
+        SaveStatusText.Text = text;
+        SaveStatusText.SetResourceReference(WpfControl.ForegroundProperty, ThemeTokens.ResourceKey(token));
+    }
+
+    private void UpdateFooter()
+    {
+        if (!IsInitialized)
+        {
+            return;
+        }
+
+        var version = typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3) ?? "2.0.0";
+        FooterInfoText.Text = $"v{version} · .NET 10 · WPF · SMTC · {AppPaths.ConfigFile}";
+        FooterInfoText.ToolTip = AppPaths.ConfigFile;
+    }
+
+    private void UpdatePreviewButton()
+    {
+        if (!IsInitialized)
+        {
+            return;
+        }
+
+        PreviewButton.Content = _overlay.IsPreviewVisible ? "停止预览" : "实时预览";
+    }
+
+    private void OnPreviewClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_overlay.IsPreviewVisible)
+        {
+            _overlay.StopPreview();
+        }
+        else
+        {
+            _overlay.ShowPreview(PreviewText, PreviewTranslation);
+        }
+
+        UpdatePreviewButton();
+    }
+
+    private void StopPreview()
+    {
+        // A XAML load failure can leave the generated fields unset; closing the
+        // partially constructed window must not throw a second exception.
+        if (!IsInitialized)
+        {
+            return;
+        }
+
+        PreviewButton.Content = "实时预览";
+        _overlay.StopPreview();
+    }
+
+    private void OnMoreClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed || MoreButton.ContextMenu is null)
+        {
+            return;
+        }
+
+        MoreButton.ContextMenu.PlacementTarget = MoreButton;
+        MoreButton.ContextMenu.Placement = PlacementMode.Bottom;
+        MoreButton.ContextMenu.IsOpen = true;
+    }
+
+    private void OnOpenConfigDirectoryClick(object sender, RoutedEventArgs e) =>
+        SystemSection.OpenConfigDirectory();
+
+    private void OnResetAllClick(object sender, RoutedEventArgs e) =>
+        SystemSection.RequestResetAll();
+
+    private void OnAboutClick(object sender, RoutedEventArgs e) =>
+        SystemSection.ShowAbout();
+
+    private void OnNotified(string message, bool isError)
+    {
+        if (_disposed || !IsInitialized)
+        {
+            return;
+        }
+
+        // Inline footer notification: hc:Growl.Register needs a running
+        // Application (ResourceHelper), which would couple the window tests to
+        // the process-wide Application. The footer path is the documented
+        // fallback and keeps a single code path.
+        NotificationText.Text = message;
+        NotificationDot.SetResourceReference(
+            Border.BackgroundProperty,
+            ThemeTokens.ResourceKey(isError ? "Danger" : "Success"));
+        NotificationHost.BeginAnimation(UIElement.OpacityProperty, null);
+        NotificationHost.Opacity = 1;
+
+        _notificationTimer.Stop();
+        _notificationTimer.Start();
+    }
+
+    private void OnNotificationTimerTick(object? sender, EventArgs e)
+    {
+        _notificationTimer.Stop();
+        if (_disposed || !IsInitialized)
+        {
+            return;
+        }
+
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(300));
+        fade.Completed += (_, _) =>
+        {
+            if (!_disposed && IsInitialized)
+            {
+                NotificationHost.Opacity = 0;
+            }
+        };
+        NotificationHost.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    private void OnAppearanceResetRequested(object? sender, EventArgs e) =>
+        RequestResetScope(SettingsScope.Appearance);
+
+    private void OnAnimationResetRequested(object? sender, EventArgs e) =>
+        RequestResetScope(SettingsScope.Animation);
+
+    private void OnSystemResetRequested(object? sender, EventArgs e) =>
+        RequestResetScope(SettingsScope.System);
+
+    private void OnLayoutResetRequested(object? sender, EventArgs e) =>
+        RequestResetScope(SettingsScope.Layout);
+
+    private void OnLyricsResetRequested(object? sender, EventArgs e) =>
+        RequestResetScope(SettingsScope.Lyrics);
+
+    private bool ShowResetConfirmation(SettingsScope scope) =>
+        ShowConfirmation($"将只恢复「{ScopeName(scope)}」设置为默认值，确定继续吗？");
+
+    private bool ShowResetAllConfirmation() =>
+        ShowConfirmation("将恢复全部设置为默认值，确定继续吗？");
+
+    private bool ShowConfirmation(string messageText)
+    {
+        var dialog = new Window
+        {
+            Title = "恢复默认设置",
+            Owner = IsVisible ? this : null,
+            WindowStartupLocation = IsVisible
+                ? WindowStartupLocation.CenterOwner
+                : WindowStartupLocation.CenterScreen,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStyle = WindowStyle.ToolWindow,
+            ShowInTaskbar = false,
+            MinWidth = 340,
+        };
+
+        var message = new TextBlock
+        {
+            Text = messageText,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 13,
+            Margin = new Thickness(0, 0, 0, 16),
+        };
+
+        var confirm = new WpfButton
+        {
+            Content = "确定",
+            MinWidth = 72,
+            Padding = new Thickness(12, 4, 12, 4),
+        };
+
+        var cancel = new WpfButton
+        {
+            Content = "取消",
+            MinWidth = 72,
+            Margin = new Thickness(8, 0, 0, 0),
+            Padding = new Thickness(12, 4, 12, 4),
+            IsDefault = true,
+            IsCancel = true,
+        };
+
+        var buttons = new StackPanel
+        {
+            Orientation = WpfOrientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+        };
+        buttons.Children.Add(confirm);
+        buttons.Children.Add(cancel);
+
+        var root = new StackPanel { Margin = new Thickness(20) };
+        root.Children.Add(message);
+        root.Children.Add(buttons);
+        dialog.Content = root;
+
+        dialog.SetResourceReference(WpfControl.BackgroundProperty, ThemeTokens.ResourceKey("PanelBackground"));
+        dialog.SetResourceReference(WpfControl.ForegroundProperty, ThemeTokens.ResourceKey("TextPrimary"));
+        confirm.SetResourceReference(WpfControl.ForegroundProperty, ThemeTokens.ResourceKey("Danger"));
+
+        var confirmed = false;
+        confirm.Click += (_, _) =>
+        {
+            confirmed = true;
+            dialog.Close();
+        };
+        cancel.Click += (_, _) => dialog.Close();
+
+        // Default focus stays on cancel; Enter cancels as well.
+        dialog.Loaded += (_, _) => cancel.Focus();
+
+        try
+        {
+            dialog.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Reset confirmation could not be shown: {ex.Message}");
+            return false;
+        }
+
+        return confirmed;
     }
 
     private void BringToFront()
@@ -145,104 +774,6 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
                 NativeMethods.AttachThreadInput(currentThread, foregroundThread, false);
             }
         }
-    }
-
-    /// <summary>
-    /// Tears the window down for app shutdown. Safe to call more than once and
-    /// safe after the user already closed the window; it never hides.
-    /// </summary>
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        Cleanup();
-
-        if (_closed)
-        {
-            return;
-        }
-
-        try
-        {
-            Close();
-        }
-        catch (InvalidOperationException ex)
-        {
-            // The window may already be tearing down on another path.
-            AppLog.Warn($"Settings window could not be closed: {ex.Message}");
-        }
-    }
-
-    private void Cleanup()
-    {
-        if (_cleanedUp)
-        {
-            return;
-        }
-
-        _cleanedUp = true;
-        _pageProvider.Dispose();
-        _overlay.ClearIdleGlyphCache();
-        StopPreview();
-    }
-
-    private void OnWindowClosing(object? sender, CancelEventArgs e)
-    {
-        if (IsLoaded)
-        {
-            SystemThemeWatcher.UnWatch(this);
-        }
-    }
-
-    private void OnWindowClosed(object? sender, EventArgs e)
-    {
-        _closed = true;
-        _disposed = true;
-        Cleanup();
-    }
-
-    private void Notify(string message, bool isError)
-    {
-        _snackbar.Show(
-            isError ? "错误" : "提示",
-            message,
-            isError ? ControlAppearance.Danger : ControlAppearance.Success,
-            new SymbolIcon(isError ? SymbolRegular.ErrorCircle24 : SymbolRegular.CheckmarkCircle24),
-            TimeSpan.FromSeconds(2));
-    }
-
-    private void OnPreviewClick(object sender, RoutedEventArgs e)
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        if (_overlay.IsPreviewVisible)
-        {
-            StopPreview();
-            return;
-        }
-
-        _overlay.ShowPreview("让歌词漂浮在屏幕之上", "实时预览");
-        PreviewButton.Content = "停止预览";
-    }
-
-    private void StopPreview()
-    {
-        // A XAML load failure can leave the generated fields unset; closing the
-        // partially constructed window must not throw a second exception.
-        if (!IsInitialized)
-        {
-            return;
-        }
-
-        PreviewButton.Content = "实时预览";
-        _overlay.StopPreview();
     }
 
     private static class NativeMethods

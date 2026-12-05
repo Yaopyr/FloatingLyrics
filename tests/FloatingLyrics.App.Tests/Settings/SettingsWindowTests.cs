@@ -1,0 +1,364 @@
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Engine;
+using FloatingLyrics.App.Infrastructure;
+using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Playback;
+using FloatingLyrics.App.Settings;
+using FloatingLyrics.App.Settings.Theme;
+using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Netease;
+
+namespace FloatingLyrics.App.Tests.Settings;
+
+/// <summary>
+/// The stage settings shell: construction with the real dependencies, the
+/// three-section switch, the responsive inspector width, the scope reset
+/// confirmation gate (including the panel button wiring), and the dispose
+/// lifecycle. Every WPF body runs through <see cref="WpfTestHost"/> so the
+/// process-wide <see cref="Application"/> and its resources live on one STA
+/// thread; the fixture merges the token dictionary when absent and never
+/// clears the merged dictionaries.
+/// </summary>
+public class SettingsWindowTests
+{
+    [StaFact]
+    public void Constructor_WithRealDependencies_DoesNotThrow() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        Assert.Equal("浮动歌词设置", window.Title);
+        Assert.NotNull(window.Session);
+        Assert.Same(fixture.Config.Current, window.Session.Current);
+    });
+
+    [StaFact]
+    public void SwitchingSections_ShowsPanelsInOrder() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        var titles = new List<string?>();
+        for (var index = 0; index < 3; index++)
+        {
+            window.SelectSection(index);
+            titles.Add(window.VisibleSectionTitle);
+        }
+
+        Assert.Equal(new[] { "外观", "动效", "系统" }, titles);
+    });
+
+    [Theory]
+    [InlineData(899, 340)]
+    [InlineData(900, 340)]
+    [InlineData(901, 380)]
+    [InlineData(1200, 380)]
+    public void InspectorWidthFor_ShrinksAtTheMinimumWindowWidth(double windowWidth, double expected) =>
+        Assert.Equal(expected, SettingsWindow.InspectorWidthFor(windowWidth));
+
+    /// <summary>
+    /// Drives the actual inspector column, not just the pure width computation:
+    /// a wrong grid reference would throw here instead of silently leaving the
+    /// column at 380.
+    /// </summary>
+    [StaFact]
+    public void InspectorColumnWidth_FollowsTheWindowWidth() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        window.ApplyInspectorWidth(900);
+        Assert.Equal(340, window.InspectorColumnWidth);
+
+        window.ApplyInspectorWidth(1000);
+        Assert.Equal(380, window.InspectorColumnWidth);
+    });
+
+    [StaFact]
+    public void ConfirmingScopeReset_RestoresOnlyThatScope() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        var config = fixture.Config;
+
+        config.Update(current =>
+        {
+            current.Appearance.FontSize = 40;
+            current.Animation.ColorGlow = false;
+            current.Animation.SpeedMultiplier = 1.5;
+            current.Layout.MaxVisibleLines = 4;
+            current.Lyrics.SyncOffsetSeconds = 2.5;
+            current.Lyrics.ShowTranslation = true;
+            current.Lyrics.SplitMode = LyricSplitMode.Word;
+            current.System.AutoStart = true;
+        });
+
+        var defaults = AppConfig.CreateDefault();
+        window.ConfirmReset = _ => true;
+        window.RequestResetScope(SettingsScope.Appearance);
+
+        Assert.Equal(defaults.Appearance.FontSize, config.Current.Appearance.FontSize);
+        Assert.Equal(defaults.Animation.ColorGlow, config.Current.Animation.ColorGlow);
+        Assert.Equal(defaults.Lyrics.ShowTranslation, config.Current.Lyrics.ShowTranslation);
+        Assert.Equal(defaults.Lyrics.SplitMode, config.Current.Lyrics.SplitMode);
+
+        // The other scopes must survive untouched.
+        Assert.Equal(1.5, config.Current.Animation.SpeedMultiplier);
+        Assert.Equal(4, config.Current.Layout.MaxVisibleLines);
+        Assert.Equal(2.5, config.Current.Lyrics.SyncOffsetSeconds);
+        Assert.True(config.Current.System.AutoStart);
+    });
+
+    /// <summary>
+    /// Tasks 9/11/12 rely on the panel button raising the reset request and the
+    /// window mapping it to the right scope, so this test drives the real button
+    /// instead of the window helper.
+    /// </summary>
+    [StaFact]
+    public void PanelResetButton_RunsConfirmationAndResetsTheMatchingScope() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        var config = fixture.Config;
+
+        config.Update(current => current.Appearance.FontSize = 40);
+
+        var confirmedScopes = new List<SettingsScope>();
+        window.ConfirmReset = scope =>
+        {
+            confirmedScopes.Add(scope);
+            return true;
+        };
+
+        window.AppearanceSection.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Assert.Equal(new[] { SettingsScope.Appearance }, confirmedScopes);
+        Assert.Equal(
+            AppConfig.CreateDefault().Appearance.FontSize,
+            config.Current.Appearance.FontSize);
+    });
+
+    /// <summary>
+    /// Design doc section 14/D7 has five scopes; the 歌词源 scope lives in the
+    /// diagnostics flyout and must run the same confirmation path.
+    /// </summary>
+    [StaFact]
+    public void FlyoutResetButton_ResetsTheLyricsScopeAfterConfirmation() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        var config = fixture.Config;
+
+        config.Update(current => current.Lyrics.SyncOffsetSeconds = 2.5);
+
+        var confirmedScopes = new List<SettingsScope>();
+        window.ConfirmReset = scope =>
+        {
+            confirmedScopes.Add(scope);
+            return true;
+        };
+
+        window.Diagnostics.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Assert.Equal(new[] { SettingsScope.Lyrics }, confirmedScopes);
+        Assert.Equal(
+            AppConfig.CreateDefault().Lyrics.SyncOffsetSeconds,
+            config.Current.Lyrics.SyncOffsetSeconds);
+    });
+
+    [StaFact]
+    public void CancellingScopeReset_LeavesConfigurationUntouched() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        var config = fixture.Config;
+        config.Update(current => current.Appearance.FontSize = 40);
+
+        var confirmations = 0;
+        window.ConfirmReset = _ =>
+        {
+            confirmations++;
+            return false;
+        };
+
+        window.RequestResetScope(SettingsScope.Appearance);
+
+        Assert.Equal(1, confirmations);
+        Assert.Equal(40, config.Current.Appearance.FontSize);
+    });
+
+    [StaFact]
+    public void Dispose_ThenShowOrActivate_DoesNotThrow() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        var window = fixture.CreateWindow();
+
+        window.Dispose();
+        window.Dispose();
+        window.ShowOrActivate();
+    });
+
+    /// <summary>
+    /// The top-bar capsule is driven by the engine's current sample and status;
+    /// with no playback it must show the placeholder plus the waiting status.
+    /// </summary>
+    [StaFact]
+    public void Capsule_WithoutPlayback_ShowsTheWaitingSummary() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        Assert.Contains("未检测到正在播放的歌曲", window.SongCapsuleText.Text);
+        Assert.Contains("等待网易云音乐播放", window.SongCapsuleText.Text);
+    });
+
+    /// <summary>
+    /// The flyout's sync offset writes through the session: editing the numeric
+    /// box must land in the shared configuration, not only in the control.
+    /// </summary>
+    [StaFact]
+    public void FlyoutSyncOffset_WritesThroughTheSession() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        window.Diagnostics.SyncOffsetBox.Value = 2.0;
+
+        Assert.Equal(2.0, fixture.Config.Current.Lyrics.SyncOffsetSeconds);
+    });
+
+    /// <summary>
+    /// Design doc section 7 item 57: the loading indicator is visible only while
+    /// the engine reports the in-progress match status.
+    /// </summary>
+    [StaFact]
+    public void Flyout_ShowsLoadingIndicator_WhileMatching() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        window.Diagnostics.RenderStatus("匹配歌曲…");
+        Assert.Equal(Visibility.Visible, window.Diagnostics.StatusLoading.Visibility);
+        Assert.True(window.Diagnostics.StatusLoading.IsRunning);
+
+        window.Diagnostics.RenderStatus("歌词已加载");
+        Assert.Equal(Visibility.Collapsed, window.Diagnostics.StatusLoading.Visibility);
+        Assert.False(window.Diagnostics.StatusLoading.IsRunning);
+    });
+
+    private sealed class WindowFixture : IDisposable
+    {
+        private readonly TempWorkspace _workspace = new();
+
+        public WindowFixture()
+        {
+            EnsureApplication();
+            Config = new ConfigService(new ConfigStore(_workspace.ConfigPath), Dispatcher.CurrentDispatcher);
+            Monitors = new MonitorService();
+            Overlay = new OverlayManager(Monitors, new GlyphBitmapCache(), Config);
+            Hotkeys = new HotkeyManager();
+
+            // Task 13 makes the engine a required dependency. It is never started,
+            // so it never polls SMTC or hits the network; constructing it only
+            // gives the window a live CurrentSample/Status/StatusChanged source.
+            var lyrics = new LyricCacheStore(_workspace.LyricsDirectory);
+            Netease = new NeteaseClient(lyricCache: lyrics);
+            Engine = new LyricEngine(
+                new SmtcPlaybackWatcher(),
+                Netease,
+                new LyricScheduler(),
+                Overlay,
+                Config,
+                lyrics,
+                new SongMatchCacheStore(_workspace.SongMatchesPath));
+        }
+
+        public ConfigService Config { get; }
+
+        public MonitorService Monitors { get; }
+
+        public OverlayManager Overlay { get; }
+
+        public HotkeyManager Hotkeys { get; }
+
+        public NeteaseClient Netease { get; }
+
+        public LyricEngine Engine { get; }
+
+        public SettingsWindow CreateWindow() =>
+            new(Config, Overlay, Monitors, Engine, Hotkeys);
+
+        public void Dispose()
+        {
+            Engine.Dispose();
+            Netease.Dispose();
+            Hotkeys.Dispose();
+            Overlay.Dispose();
+            Monitors.Dispose();
+            Config.Dispose();
+            _workspace.Dispose();
+        }
+
+        /// <summary>
+        /// The shared host owns the process-wide <see cref="Application"/>; this
+        /// only merges the token dictionary when another test cleared it. It
+        /// never clears the merged dictionaries.
+        /// </summary>
+        private static void EnsureApplication()
+        {
+            var application = System.Windows.Application.Current
+                ?? throw new InvalidOperationException("SettingsWindowTests must run through WpfTestHost.");
+            var dictionaries = application.Resources.MergedDictionaries;
+            if (!dictionaries.Any(IsTokenDictionary))
+            {
+                dictionaries.Add(SystemThemeController.CreateTokenDictionary(isDark: true));
+            }
+        }
+
+        private static bool IsTokenDictionary(ResourceDictionary dictionary)
+        {
+            var source = dictionary.Source?.OriginalString;
+            return source is not null
+                && (source.EndsWith("ThemeDictionary.Dark.xaml", StringComparison.OrdinalIgnoreCase)
+                    || source.EndsWith("ThemeDictionary.Light.xaml", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private sealed class TempWorkspace : IDisposable
+    {
+        public TempWorkspace()
+        {
+            Root = Path.Combine(Path.GetTempPath(), "FloatingLyrics.SettingsWindowTests", Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Root);
+            ConfigPath = Path.Combine(Root, "config.json");
+            LyricsDirectory = Path.Combine(Root, "lyrics");
+            SongMatchesPath = Path.Combine(Root, "song-matches.json");
+        }
+
+        public string Root { get; }
+
+        public string ConfigPath { get; }
+
+        public string LyricsDirectory { get; }
+
+        public string SongMatchesPath { get; }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A locked temp file must not fail the test.
+            }
+        }
+    }
+}

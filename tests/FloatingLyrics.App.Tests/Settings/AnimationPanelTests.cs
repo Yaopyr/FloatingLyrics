@@ -1,0 +1,217 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
+using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Settings;
+using FloatingLyrics.App.Settings.Panels;
+using FloatingLyrics.Core.Config;
+
+namespace FloatingLyrics.App.Tests.Settings;
+
+/// <summary>
+/// The animation inspector: it binds to the session, disables the dependent rows
+/// when their parent switch is off, keeps the collapsed groups closed with a live
+/// summary, and refuses to clear the last selected exit effect. Every WPF body
+/// runs through <see cref="WpfTestHost"/> so the process-wide application and its
+/// resources live on one STA thread.
+/// </summary>
+public class AnimationPanelTests
+{
+    [StaFact]
+    public void Panel_Constructs() => WpfTestHost.Run(() =>
+    {
+        var panel = new AnimationPanel();
+
+        Assert.Equal("动效", panel.SectionTitle);
+    });
+
+    [StaFact]
+    public void MusicReactiveOff_DisablesIntensityRowAndRestores() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        fixture.Session.Update(config => config.Animation.MusicReactiveEnabled = false);
+
+        Assert.False(fixture.Panel.MusicReactiveIntensityRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.MusicReactiveIntensityRow.Opacity, 3);
+        Assert.Equal(Visibility.Visible, fixture.Panel.MusicReactiveIntensityHint.Visibility);
+
+        fixture.Session.Update(config => config.Animation.MusicReactiveEnabled = true);
+
+        Assert.True(fixture.Panel.MusicReactiveIntensityRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.MusicReactiveIntensityRow.Opacity, 3);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MusicReactiveIntensityHint.Visibility);
+    });
+
+    [StaFact]
+    public void PerspectiveOff_DisablesDependentRowsAndKeepsTheSwitchUsable() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        fixture.Session.Update(config => config.Animation.Perspective3D = false);
+
+        Assert.False(fixture.Panel.PerspectiveYawRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectivePitchRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectiveRollRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectiveDirectionRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.PerspectiveYawRow.Opacity, 3);
+        Assert.True(fixture.Panel.Perspective3DToggle.IsEnabled);
+
+        fixture.Session.Update(config => config.Animation.Perspective3D = true);
+
+        Assert.True(fixture.Panel.PerspectiveYawRow.IsEnabled);
+        Assert.True(fixture.Panel.PerspectiveDirectionRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.PerspectiveYawRow.Opacity, 3);
+    });
+
+    [StaFact]
+    public void CollapsedGroups_StartCollapsedWithNonEmptySummaries() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.False(fixture.Panel.PerspectiveExpander.IsExpanded);
+        Assert.False(fixture.Panel.FloatExpander.IsExpanded);
+        Assert.False(fixture.Panel.GlitchExpander.IsExpanded);
+
+        Assert.False(string.IsNullOrWhiteSpace(fixture.Panel.PerspectiveSummary.Text));
+        Assert.False(string.IsNullOrWhiteSpace(fixture.Panel.FloatSummary.Text));
+        Assert.False(string.IsNullOrWhiteSpace(fixture.Panel.GlitchSummary.Text));
+    });
+
+    [StaFact]
+    public void CollapsedGroupSummaries_UpdateWithValues() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.Equal("已开启 · 6 项", fixture.Panel.PerspectiveSummary.Text);
+        Assert.Equal("单字 · 5 px", fixture.Panel.FloatSummary.Text);
+        Assert.Equal("已关闭", fixture.Panel.GlitchSummary.Text);
+
+        fixture.Session.Update(config =>
+        {
+            config.Animation.Perspective3D = false;
+            config.Animation.MotionMode = MotionMode.WholeLine;
+            config.Animation.FloatAmplitude = 9.5;
+            config.Animation.GlitchBurst = true;
+        });
+
+        Assert.Equal("已关闭", fixture.Panel.PerspectiveSummary.Text);
+        Assert.Equal("整句 · 9.5 px", fixture.Panel.FloatSummary.Text);
+        Assert.Equal("已开启 · 1 项", fixture.Panel.GlitchSummary.Text);
+    });
+
+    [StaFact]
+    public void LastSelectedExitEffect_CannotBeUnchecked() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(config => config.Animation.ExitEffects = [ExitEffect.Fade]);
+
+        var chip = fixture.Panel.ExitEffectChip(ExitEffect.Fade);
+        Assert.True(chip.IsChecked);
+        Assert.Equal("至少保留一个退场效果", chip.ToolTip);
+
+        // Simulate the user unchecking the only remaining effect.
+        chip.IsChecked = false;
+        chip.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, chip));
+
+        Assert.True(chip.IsChecked);
+        Assert.Equal(new[] { ExitEffect.Fade }, fixture.Config.Current.Animation.ExitEffects);
+    });
+
+    [StaFact]
+    public void ExitEffectChips_WriteThePositiveSelectionToConfig() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        // Default selection is Scatter + ReversePerCharacter + Dust.
+        var fadeChip = fixture.Panel.ExitEffectChip(ExitEffect.Fade);
+        Assert.False(fadeChip.IsChecked);
+
+        fadeChip.IsChecked = true;
+        fadeChip.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, fadeChip));
+
+        Assert.Contains(ExitEffect.Fade, fixture.Config.Current.Animation.ExitEffects);
+        Assert.Equal(
+            fixture.Panel.SelectedExitEffects,
+            fixture.Config.Current.Animation.ExitEffects);
+
+        // Unchecking one of the remaining selected effects removes it again.
+        var scatterChip = fixture.Panel.ExitEffectChip(ExitEffect.Scatter);
+        Assert.True(scatterChip.IsChecked);
+
+        scatterChip.IsChecked = false;
+        scatterChip.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, scatterChip));
+
+        Assert.DoesNotContain(ExitEffect.Scatter, fixture.Config.Current.Animation.ExitEffects);
+        Assert.Equal(
+            fixture.Panel.SelectedExitEffects,
+            fixture.Config.Current.Animation.ExitEffects);
+    });
+
+    /// <summary>
+    /// A real <see cref="ConfigService"/> in a temp directory, a
+    /// <see cref="SettingsSession"/> on the test host's dispatcher, and an
+    /// initialised panel. Disposing tears all of it down.
+    /// </summary>
+    private sealed class PanelFixture : IDisposable
+    {
+        private readonly TempWorkspace _workspace;
+
+        public PanelFixture()
+        {
+            _workspace = new TempWorkspace();
+            Config = new ConfigService(
+                new ConfigStore(_workspace.ConfigPath),
+                Dispatcher.CurrentDispatcher);
+            Session = new SettingsSession(Config);
+            Panel = new AnimationPanel();
+            Panel.Initialize(Session);
+        }
+
+        public ConfigService Config { get; }
+
+        public SettingsSession Session { get; }
+
+        public AnimationPanel Panel { get; }
+
+        public void Dispose()
+        {
+            Panel.Dispose();
+            Session.Dispose();
+            Config.Dispose();
+            _workspace.Dispose();
+        }
+    }
+
+    private sealed class TempWorkspace : IDisposable
+    {
+        public TempWorkspace()
+        {
+            Root = Path.Combine(
+                Path.GetTempPath(),
+                "FloatingLyrics.AnimationPanelTests",
+                Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Root);
+            ConfigPath = Path.Combine(Root, "config.json");
+        }
+
+        public string Root { get; }
+
+        public string ConfigPath { get; }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A locked temp file must not fail the test.
+            }
+        }
+    }
+}

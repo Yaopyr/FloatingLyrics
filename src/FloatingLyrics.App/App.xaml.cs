@@ -53,7 +53,6 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        Wpf.Ui.Appearance.ApplicationThemeManager.ApplySystemTheme();
 
         // WPF otherwise ticks storyboards at the monitor refresh rate. Cap
         // every timeline (and its children) at 60 FPS so high-refresh displays

@@ -21,10 +21,16 @@ public sealed class ConfigService : IDisposable
     private bool _usingFallbackDefaults;
     private bool _disposed;
 
-    public ConfigService(ConfigStore store)
+    /// <param name="store">Configuration file to load and save.</param>
+    /// <param name="dispatcher">
+    /// Dispatcher that owns the debounce timers and raises <see cref="Changed"/>.
+    /// Defaults to the application's dispatcher; tests pass the current thread's
+    /// dispatcher so they can drive the timers without a process-wide Application.
+    /// </param>
+    public ConfigService(ConfigStore store, Dispatcher? dispatcher = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        _dispatcher = dispatcher ?? System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         Current = LoadOrDefault(out _usingFallbackDefaults);
         _lastConfigJson = ConfigStore.Serialize(Current);
 
@@ -40,6 +46,13 @@ public sealed class ConfigService : IDisposable
     public AppConfig Current { get; private set; }
 
     public event Action<AppConfig>? Changed;
+
+    /// <summary>
+    /// Raised when writing the configuration file failed. Subscribers must not
+    /// throw: an exception here would replace the original I/O error and escape
+    /// <see cref="SaveNow"/> or <see cref="Dispose"/>.
+    /// </summary>
+    public event Action<Exception>? SaveFailed;
 
     public void Update(Action<AppConfig> mutate)
     {
@@ -102,6 +115,7 @@ public sealed class ConfigService : IDisposable
         {
             // Saving is best effort; the next change tries again.
             AppLog.Error("Configuration save failed.", ex);
+            SaveFailed?.Invoke(ex);
         }
     }
 
@@ -127,6 +141,7 @@ public sealed class ConfigService : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 AppLog.Error("Configuration save failed during shutdown.", ex);
+                SaveFailed?.Invoke(ex);
             }
         }
 
