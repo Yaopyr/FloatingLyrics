@@ -30,6 +30,9 @@ internal static class AboutInfo
     /// <summary>Per-user configuration folder; also opened by the menu entry.</summary>
     public static string ConfigPath() => AppPaths.Root;
 
+    /// <summary>Full path of the configuration file shown in the about block.</summary>
+    public static string ConfigFile() => AppPaths.ConfigFile;
+
     public static string TechStack() => ".NET 10 · WPF · SMTC";
 
     public static string PrivacyNotice() =>

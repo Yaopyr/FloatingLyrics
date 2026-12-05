@@ -22,6 +22,12 @@ public class AboutInfoTests
     }
 
     [Fact]
+    public void ConfigFile_EndsWithTheConfigurationFileName()
+    {
+        Assert.EndsWith("config.json", AboutInfo.ConfigFile());
+    }
+
+    [Fact]
     public void TechStack_MatchesTheDesign()
     {
         Assert.Equal(".NET 10 · WPF · SMTC", AboutInfo.TechStack());

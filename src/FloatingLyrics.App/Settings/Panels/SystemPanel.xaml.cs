@@ -47,6 +47,8 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         _pauseHotkey.CombinationChanged += OnHotkeyCombinationChanged;
         _settingsHotkey.CombinationChanged += OnHotkeyCombinationChanged;
 
+        IsVisibleChanged += OnIsVisibleChanged;
+
         AutoStartSwitch.Checked += OnAutoStartChanged;
         AutoStartSwitch.Unchecked += OnAutoStartChanged;
         ShowTaskbarWidgetToggle.Checked += OnSystemToggleChanged;
@@ -95,6 +97,11 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         }
 
         _disposed = true;
+
+        _toggleHotkey.CombinationChanged -= OnHotkeyCombinationChanged;
+        _pauseHotkey.CombinationChanged -= OnHotkeyCombinationChanged;
+        _settingsHotkey.CombinationChanged -= OnHotkeyCombinationChanged;
+        IsVisibleChanged -= OnIsVisibleChanged;
 
         AutoStartSwitch.Checked -= OnAutoStartChanged;
         AutoStartSwitch.Unchecked -= OnAutoStartChanged;
@@ -207,7 +214,7 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         });
         content.Children.Add(new TextBlock
         {
-            Text = $"配置目录：{AboutInfo.ConfigPath()}",
+            Text = $"配置文件：{AboutInfo.ConfigFile()}",
             Margin = new Thickness(0, 6, 0, 0),
             TextWrapping = TextWrapping.Wrap,
         });
@@ -253,6 +260,33 @@ public sealed partial class SystemPanel : UserControl, IDisposable
 
     private void OnSessionChanged(AppConfig config) => LoadFromConfig(force: false);
 
+    /// <summary>Re-reads autostart when the system tab becomes visible again.</summary>
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsVisible)
+        {
+            RefreshAutoStart();
+        }
+    }
+
+    private void RefreshAutoStart()
+    {
+        if (_disposed || _session is null)
+        {
+            return;
+        }
+
+        _syncing = true;
+        try
+        {
+            AutoStartSwitch.IsChecked = AutoStart.IsEnabled();
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
     /// <summary>
     /// Reloads the controls from the configuration. A non-forced load keeps the
     /// hotkey boxes the user already edited so an unrelated change cannot
@@ -270,7 +304,17 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         _syncing = true;
         try
         {
-            AutoStartSwitch.IsChecked = AutoStart.IsEnabled();
+            // The registry is the source of truth for autostart, but reading it on
+            // every session change would hit HKCU while the user drags sliders on
+            // another panel. Only read it when this panel is actually visible, or
+            // when the configured value disagrees with what the switch shows.
+            var autoStart = AutoStartSwitch.IsChecked == true;
+            if (IsVisible || system.AutoStart != autoStart)
+            {
+                autoStart = AutoStart.IsEnabled();
+            }
+
+            AutoStartSwitch.IsChecked = autoStart;
             ShowTaskbarWidgetToggle.IsChecked = system.ShowTaskbarWidget;
             FollowAnyPlayerToggle.IsChecked = system.FollowAnyPlayer;
 
@@ -436,8 +480,8 @@ public sealed partial class SystemPanel : UserControl, IDisposable
     private void ApplyAbout()
     {
         AboutVersionText.Text = $"版本 {AboutInfo.Version()}";
-        AboutConfigPathText.Text = AboutInfo.ConfigPath();
-        AboutConfigPathText.ToolTip = AboutInfo.ConfigPath();
+        AboutConfigFileText.Text = AboutInfo.ConfigFile();
+        AboutConfigFileText.ToolTip = AboutInfo.ConfigFile();
         AboutTechStackText.Text = AboutInfo.TechStack();
         AboutPrivacyText.Text = AboutInfo.PrivacyNotice();
     }
