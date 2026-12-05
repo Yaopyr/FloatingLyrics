@@ -1,7 +1,5 @@
-using System.IO;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Playback;
@@ -382,25 +380,7 @@ public sealed class TaskbarWidgetController : IDisposable
         return image;
     }
 
-    private static ImageSource? TryDecodeCover(byte[] bytes)
-    {
-        try
-        {
-            using var stream = new MemoryStream(bytes, writable: false);
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.StreamSource = stream;
-            bitmap.EndInit();
-            bitmap.Freeze();
-            return bitmap;
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"Taskbar widget cover decode failed: {ex.GetType().Name}: {ex.Message}");
-            return null;
-        }
-    }
+    private static ImageSource? TryDecodeCover(byte[] bytes) => CoverDecode.Decode(bytes);
 
     private void StoreCover(string key, ImageSource? image)
     {
