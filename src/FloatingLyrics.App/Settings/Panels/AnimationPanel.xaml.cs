@@ -125,6 +125,9 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
     /// <summary>Returns the chip for an exit effect; used by the UI and tests.</summary>
     internal ToggleButton ExitEffectChip(ExitEffect effect) => _exitChips[effect];
 
+    /// <summary>Current exit-effect selection, in the order written to config.</summary>
+    internal IReadOnlyList<ExitEffect> SelectedExitEffects => _exitSelection.Selected;
+
     /// <summary>Binds the control to the session and shows the current values.</summary>
     internal void Initialize(SettingsSession session)
     {

@@ -41,9 +41,12 @@
             <Setter Property="HorizontalAlignment" Value="Right" />
             <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextSecondary}" />
         </Style>
-        <Style x:Key="ExpanderStyle" TargetType="Expander">
+        <Style x:Key="ExpanderStyle"
+               TargetType="Expander"
+               BasedOn="{StaticResource {x:Type Expander}}">
             <Setter Property="Margin" Value="0,14,0,0" />
             <Setter Property="Foreground" Value="{DynamicResource ThemeTokens.TextPrimary}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
 
         <!-- A self-contained chip so the multi-select does not depend on a
@@ -77,6 +80,12 @@
                                 <Setter TargetName="ChipBorder"
                                         Property="Background"
                                         Value="{DynamicResource ThemeTokens.PanelBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ChipBorder"
+                                        Property="BorderBrush"
+                                        Value="{DynamicResource ThemeTokens.Accent}" />
+                                <Setter TargetName="ChipBorder" Property="BorderThickness" Value="2" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -340,7 +349,7 @@
                           IsExpanded="False"
                           AutomationProperties.Name="3D 透视">
                     <Expander.Header>
-                        <Grid MinWidth="290" HorizontalAlignment="Stretch">
+                        <Grid HorizontalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -520,7 +529,7 @@
                           IsExpanded="False"
                           AutomationProperties.Name="漂浮与抖动">
                     <Expander.Header>
-                        <Grid MinWidth="290" HorizontalAlignment="Stretch">
+                        <Grid HorizontalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -642,7 +651,7 @@
                           IsExpanded="False"
                           AutomationProperties.Name="故障特效">
                     <Expander.Header>
-                        <Grid MinWidth="290" HorizontalAlignment="Stretch">
+                        <Grid HorizontalAlignment="Stretch">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />

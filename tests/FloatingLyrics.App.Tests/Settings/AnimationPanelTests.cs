@@ -121,6 +121,36 @@ public class AnimationPanelTests
         Assert.Equal(new[] { ExitEffect.Fade }, fixture.Config.Current.Animation.ExitEffects);
     });
 
+    [StaFact]
+    public void ExitEffectChips_WriteThePositiveSelectionToConfig() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        // Default selection is Scatter + ReversePerCharacter + Dust.
+        var fadeChip = fixture.Panel.ExitEffectChip(ExitEffect.Fade);
+        Assert.False(fadeChip.IsChecked);
+
+        fadeChip.IsChecked = true;
+        fadeChip.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, fadeChip));
+
+        Assert.Contains(ExitEffect.Fade, fixture.Config.Current.Animation.ExitEffects);
+        Assert.Equal(
+            fixture.Panel.SelectedExitEffects,
+            fixture.Config.Current.Animation.ExitEffects);
+
+        // Unchecking one of the remaining selected effects removes it again.
+        var scatterChip = fixture.Panel.ExitEffectChip(ExitEffect.Scatter);
+        Assert.True(scatterChip.IsChecked);
+
+        scatterChip.IsChecked = false;
+        scatterChip.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, scatterChip));
+
+        Assert.DoesNotContain(ExitEffect.Scatter, fixture.Config.Current.Animation.ExitEffects);
+        Assert.Equal(
+            fixture.Panel.SelectedExitEffects,
+            fixture.Config.Current.Animation.ExitEffects);
+    });
+
     /// <summary>
     /// A real <see cref="ConfigService"/> in a temp directory, a
     /// <see cref="SettingsSession"/> on the test host's dispatcher, and an

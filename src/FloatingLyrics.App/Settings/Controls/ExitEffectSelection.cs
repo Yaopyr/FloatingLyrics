@@ -57,8 +57,11 @@ internal sealed class ExitEffectSelection
     {
         ArgumentNullException.ThrowIfNull(effects);
 
+        // Snapshot first: the caller may pass Selected itself, which clearing
+        // the backing list would otherwise empty before it is read.
+        var source = new List<ExitEffect>(effects);
         _selected.Clear();
-        foreach (var effect in effects)
+        foreach (var effect in source)
         {
             if (!_selected.Contains(effect))
             {

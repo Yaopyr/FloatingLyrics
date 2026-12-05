@@ -54,6 +54,18 @@ public class ExitEffectSelectionTests
     }
 
     [Fact]
+    public void Load_AcceptsTheCurrentSelectionAsInput()
+    {
+        var selection = new ExitEffectSelection();
+        selection.Load([ExitEffect.Fade, ExitEffect.Dust]);
+
+        // Passing Selected back in must not clear the backing list first.
+        selection.Load(selection.Selected);
+
+        Assert.Equal(new[] { ExitEffect.Fade, ExitEffect.Dust }, selection.Selected);
+    }
+
+    [Fact]
     public void Toggle_AddsAndRemovesInSelectionOrder()
     {
         var selection = new ExitEffectSelection();
