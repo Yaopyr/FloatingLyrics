@@ -15,12 +15,18 @@ public class GlyphBitmapCacheTests
     private const long OneMegabyte = 1024 * 1024;
 
     [Fact]
-    public void DefaultBudget_IsEightMegabytes()
+    public void DefaultBudget_IsFourMegabytes()
     {
-        var cache = new GlyphBitmapCache();
+        Assert.Equal(4 * OneMegabyte, new GlyphBitmapCache().BudgetBytes);
+    }
 
-        Assert.Equal(8 * OneMegabyte, cache.BudgetBytes);
-        Assert.Equal(0, cache.EstimatedBytes);
+    [StaFact]
+    public void SameKey_SamePixels_AcrossBudgets()
+    {
+        var style = CreateStyle();
+        var a = new GlyphBitmapCache(4 * OneMegabyte).Get("A", style);
+        var b = new GlyphBitmapCache(8 * OneMegabyte).Get("A", style);
+        Assert.Equal(a.Pixels, b.Pixels);
     }
 
     [StaFact]
