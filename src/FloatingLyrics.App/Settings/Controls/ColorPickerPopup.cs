@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Threading;
 using FloatingLyrics.App.Settings.Theme;
 using HandyControl.Controls;
 using HandyControl.Data;
@@ -98,6 +99,11 @@ internal sealed class ColorPickerPopup : IDisposable
         }
 
         _picker = new SettingsColorPicker();
+
+        // Implicit styles key on the exact control type, so the derived picker
+        // must reference HandyControl's ColorPicker style explicitly or it has
+        // no template at all.
+        _picker.SetResourceReference(FrameworkElement.StyleProperty, typeof(ColorPicker));
         _picker.SelectedColorChanged += OnSelectedColorChanged;
         _picker.Confirmed += OnPickerConfirmed;
         _picker.Canceled += OnPickerCanceled;
@@ -149,17 +155,29 @@ internal sealed class ColorPickerPopup : IDisposable
             return;
         }
 
-        // Reassigning under _syncing stops the reentrant SelectedColorChanged;
-        // the picker's preview and the committed value stay opaque.
-        _syncing = true;
-        try
+        var color = e.Info;
+
+        // Re-assigning SelectedBrush synchronously from its own change callback
+        // re-enters HandyControl's DP callback and throws (Freezable context),
+        // so coerce on the next dispatcher turn instead. Skip when a newer edit
+        // already replaced the color.
+        _picker.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
-            _picker.SelectedBrush = new SolidColorBrush(ToOpaque(e.Info));
-        }
-        finally
-        {
-            _syncing = false;
-        }
+            if (_picker is null || _picker.SelectedBrush.Color != color)
+            {
+                return;
+            }
+
+            _syncing = true;
+            try
+            {
+                _picker.SelectedBrush = new SolidColorBrush(ToOpaque(color));
+            }
+            finally
+            {
+                _syncing = false;
+            }
+        }));
     }
 
     private void OnPickerConfirmed(object? sender, FunctionEventArgs<Color> e)
