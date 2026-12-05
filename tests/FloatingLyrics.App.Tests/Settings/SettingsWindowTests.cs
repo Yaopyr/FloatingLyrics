@@ -144,6 +144,34 @@ public class SettingsWindowTests
             config.Current.Appearance.FontSize);
     });
 
+    /// <summary>
+    /// Design doc section 14/D7 has five scopes; the 歌词源 scope lives in the
+    /// diagnostics flyout and must run the same confirmation path.
+    /// </summary>
+    [StaFact]
+    public void FlyoutResetButton_ResetsTheLyricsScopeAfterConfirmation() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        var config = fixture.Config;
+
+        config.Update(current => current.Lyrics.SyncOffsetSeconds = 2.5);
+
+        var confirmedScopes = new List<SettingsScope>();
+        window.ConfirmReset = scope =>
+        {
+            confirmedScopes.Add(scope);
+            return true;
+        };
+
+        window.Diagnostics.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Assert.Equal(new[] { SettingsScope.Lyrics }, confirmedScopes);
+        Assert.Equal(
+            AppConfig.CreateDefault().Lyrics.SyncOffsetSeconds,
+            config.Current.Lyrics.SyncOffsetSeconds);
+    });
+
     [StaFact]
     public void CancellingScopeReset_LeavesConfigurationUntouched() => WpfTestHost.Run(() =>
     {

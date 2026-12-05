@@ -41,6 +41,9 @@ public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
     /// <summary>Raised when the user closes the SMTC guidance banner.</summary>
     internal event EventHandler? GuideDismissed;
 
+    /// <summary>Raised when the user asks to restore the 歌词源 scope defaults.</summary>
+    internal event EventHandler? ResetRequested;
+
     /// <summary>Binds the flyout to the settings session and the lyric engine.</summary>
     internal void Initialize(SettingsSession session, LyricEngine engine)
     {
@@ -171,4 +174,7 @@ public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
         SetGuideVisible(false);
         GuideDismissed?.Invoke(this, EventArgs.Empty);
     }
+
+    private void OnResetClick(object sender, RoutedEventArgs e) =>
+        ResetRequested?.Invoke(this, EventArgs.Empty);
 }

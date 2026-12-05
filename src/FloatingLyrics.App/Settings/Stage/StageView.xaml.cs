@@ -26,7 +26,13 @@ public partial class StageView : UserControl, IDisposable
 {
     private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(32);
 
+    // A slider drag raises Changed on every tick. Collapsing the burst into one
+    // rebuild ~100 ms after the last change keeps the desktop overlay's 16 ms
+    // frame clock from competing with a full glyph rebake on every tick.
+    private static readonly TimeSpan RefreshCoalesceInterval = TimeSpan.FromMilliseconds(100);
+
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _refreshTimer;
     private readonly Stopwatch _clock = new();
 
     private AppConfig _config = AppConfig.CreateDefault();
@@ -35,8 +41,11 @@ public partial class StageView : UserControl, IDisposable
     private Window? _hostWindow;
     private int _pixelWidth;
     private int _pixelHeight;
+    private int _rebuildCount;
+    private int _rendererGeneration;
     private double _dpiScale = 1.0;
     private TimeSpan _lastNow;
+    private bool _refreshPending;
     private bool _running;
     private bool _disposed;
 
@@ -50,11 +59,32 @@ public partial class StageView : UserControl, IDisposable
         };
         _timer.Tick += OnTimerTick;
 
+        _refreshTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+        {
+            Interval = RefreshCoalesceInterval,
+        };
+        _refreshTimer.Tick += OnRefreshTimerTick;
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnIsVisibleChanged;
         SizeChanged += OnSizeChanged;
     }
+
+    /// <summary>Number of configuration-driven rebuilds, exposed for the test.</summary>
+    internal int RebuildCount => _rebuildCount;
+
+    /// <summary>How many times the bitmap/renderer pair was recreated.</summary>
+    internal int RendererGeneration => _rendererGeneration;
+
+    /// <summary>True while a renderer and its bitmap are alive.</summary>
+    internal bool HasRenderer => _renderer is not null;
+
+    /// <summary>Device-pixel width the stage currently renders into.</summary>
+    internal int StagePixelWidth => _pixelWidth;
+
+    /// <summary>Device-pixel height the stage currently renders into.</summary>
+    internal int StagePixelHeight => _pixelHeight;
 
     /// <summary>
     /// Configuration the stage renders. The host sets it from
@@ -108,29 +138,22 @@ public partial class StageView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Rebuilds the lines from <see cref="Config"/>. The host calls this on every
-    /// <c>SettingsSession.Changed</c> so a settings change is visible immediately.
+    /// Schedules a rebuild from <see cref="Config"/>. The host calls this on
+    /// every <c>SettingsSession.Changed</c>; a burst of changes is coalesced so
+    /// one rebuild lands about 100 ms after the last change. The rebuild keeps
+    /// the current sample, popped units and line start time, so dragging a style
+    /// slider does not restart the animation.
     /// </summary>
     public void Refresh()
     {
-        if (_disposed || !IsLoaded)
+        if (_disposed)
         {
             return;
         }
 
-        EnsureRenderer();
-        if (_renderer is null)
-        {
-            return;
-        }
-
-        _renderer.Rebuild(_config);
-        DrawGuides();
-
-        if (_running)
-        {
-            RenderOnce();
-        }
+        _refreshPending = true;
+        _refreshTimer.Stop();
+        _refreshTimer.Start();
     }
 
     public void Dispose()
@@ -144,6 +167,8 @@ public partial class StageView : UserControl, IDisposable
         Stop();
 
         _timer.Tick -= OnTimerTick;
+        _refreshTimer.Stop();
+        _refreshTimer.Tick -= OnRefreshTimerTick;
         Loaded -= OnLoaded;
         Unloaded -= OnUnloaded;
         IsVisibleChanged -= OnIsVisibleChanged;
@@ -174,6 +199,8 @@ public partial class StageView : UserControl, IDisposable
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         Stop();
+        _refreshTimer.Stop();
+        _refreshPending = false;
 
         if (_hostWindow is not null)
         {
@@ -204,6 +231,31 @@ public partial class StageView : UserControl, IDisposable
         }
 
         RenderOnce();
+    }
+
+    private void OnRefreshTimerTick(object? sender, EventArgs e)
+    {
+        _refreshTimer.Stop();
+        if (!_refreshPending || _disposed)
+        {
+            return;
+        }
+
+        _refreshPending = false;
+        EnsureRenderer();
+        if (_renderer is null)
+        {
+            return;
+        }
+
+        _renderer.Rebuild(_config, preservePlayback: true);
+        _rebuildCount++;
+        DrawGuides();
+
+        if (_running)
+        {
+            RenderOnce();
+        }
     }
 
     private void UpdateRunning()
@@ -285,6 +337,7 @@ public partial class StageView : UserControl, IDisposable
             null);
         StageImage.Source = _bitmap;
         _renderer = new StageRenderer(_pixelWidth, _pixelHeight);
+        _rendererGeneration++;
     }
 
     private void ReleaseRenderer()

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Windows;
@@ -46,10 +47,14 @@ internal sealed class StageRenderer : IDisposable
     private readonly Action<string> _logInfo;
     private readonly List<Slot> _slots = [];
 
+    private readonly Stopwatch _frameWatch = new();
+
     private AppConfig _config = AppConfig.CreateDefault();
     private Random _random = CreateRandom();
     private byte[]? _stage = new byte[VirtualWidth * VirtualHeight * 4];
     private byte[] _scratch = [];
+    private double _lastFrameMs;
+    private double _smoothedFrameMs;
     private bool _disposed;
 
     internal StageRenderer(int pixelWidth, int pixelHeight, Action<string>? logInfo = null)
@@ -74,6 +79,9 @@ internal sealed class StageRenderer : IDisposable
     /// </summary>
     internal int FirstLinePoppedUnits => _slots.Count == 0 ? 0 : _slots[0].NextUnitIndex;
 
+    /// <summary>Sample currently shown by the first slot, exposed for the test.</summary>
+    internal int FirstLineSampleIndex => _slots.Count == 0 ? -1 : _slots[0].SampleIndex;
+
     /// <summary>
     /// True while at least one line still animates or has not been presented
     /// since its last mutation. Does not account for due scheduled transitions,
@@ -89,11 +97,38 @@ internal sealed class StageRenderer : IDisposable
     /// samples. The random stream restarts from the fixed seed, so the same
     /// configuration always lays the stage out identically.
     /// </summary>
-    internal void Rebuild(AppConfig config)
+    /// <param name="config">Configuration to render.</param>
+    /// <param name="preservePlayback">
+    /// When true, keeps each slot's sample, popped-unit count and line start time
+    /// so a style edit does not restart the animation. The exception is a change
+    /// to <see cref="LayoutConfig.MaxVisibleLines"/>: the slot count changes, so
+    /// the stage restarts from the first sample instead.
+    /// </param>
+    internal void Rebuild(AppConfig config, bool preservePlayback = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(config);
 
+        // A rebuild changes every line, so the first frame afterwards must be a
+        // full composite even if the previous frame had blown the budget.
+        _lastFrameMs = 0;
+        _smoothedFrameMs = 0;
+
+        if (preservePlayback && CanPreservePlayback(config))
+        {
+            RebuildPreservingPlayback(config);
+            return;
+        }
+
+        RebuildFromScratch(config);
+    }
+
+    private bool CanPreservePlayback(AppConfig config) =>
+        _slots.Count > 0
+        && _slots.Count == Math.Clamp(config.Layout.MaxVisibleLines, 1, 5);
+
+    private void RebuildFromScratch(AppConfig config)
+    {
         _config = config.Clone();
         _random = CreateRandom();
         _slots.Clear();
@@ -106,6 +141,30 @@ internal sealed class StageRenderer : IDisposable
         {
             var slot = new Slot { SampleIndex = i % StagePreviewLines.Samples.Count };
             Prepare(slot, _config);
+            _slots.Add(slot);
+        }
+
+        LogDustSkipIfNeeded(_config);
+    }
+
+    private void RebuildPreservingPlayback(AppConfig config)
+    {
+        var states = new SlotPlaybackState[_slots.Count];
+        for (var i = 0; i < _slots.Count; i++)
+        {
+            states[i] = Capture(_slots[i]);
+        }
+
+        _config = config.Clone();
+        _random = CreateRandom();
+        _slots.Clear();
+        _scratch = [];
+
+        for (var i = 0; i < states.Length; i++)
+        {
+            var slot = new Slot { SampleIndex = states[i].SampleIndex };
+            Prepare(slot, _config);
+            Restore(slot, states[i]);
             _slots.Add(slot);
         }
 
@@ -140,6 +199,15 @@ internal sealed class StageRenderer : IDisposable
             return false;
         }
 
+        _frameWatch.Restart();
+
+        // Design doc section 8.4: when the previous frame blew the 8 ms budget,
+        // this frame composites only the line that changed the most so the
+        // desktop overlay's 16 ms clock keeps its slot on the UI thread.
+        var degradeTarget = StageFrameBudget.ShouldDegrade(_lastFrameMs, _smoothedFrameMs)
+            ? SelectMostChangedSlot()
+            : null;
+
         var stage = _stage ?? throw new ObjectDisposedException(nameof(StageRenderer));
 
         foreach (var slot in _slots)
@@ -152,7 +220,7 @@ internal sealed class StageRenderer : IDisposable
             slot.LastSample = slot.Timeline.Sample(now, deltaSeconds);
         }
 
-        ComposeStage(stage);
+        ComposeStage(stage, degradeTarget);
         ScaleBilinear(
             stage,
             VirtualWidth,
@@ -162,10 +230,24 @@ internal sealed class StageRenderer : IDisposable
             _pixelHeight,
             stride);
 
-        foreach (var slot in _slots)
+        if (degradeTarget is null)
         {
-            slot.LastRenderedVersion = slot.Timeline.FrameVersion;
+            foreach (var slot in _slots)
+            {
+                slot.LastRenderedVersion = slot.Timeline.FrameVersion;
+            }
         }
+        else
+        {
+            // The skipped lines keep their old version, so the next frame picks
+            // them up once the budget recovers.
+            degradeTarget.LastRenderedVersion = degradeTarget.Timeline.FrameVersion;
+        }
+
+        _frameWatch.Stop();
+        var frameMs = _frameWatch.Elapsed.TotalMilliseconds;
+        _lastFrameMs = frameMs;
+        _smoothedFrameMs = StageFrameBudget.Smooth(_smoothedFrameMs, frameMs);
 
         return true;
     }
@@ -385,8 +467,83 @@ internal sealed class StageRenderer : IDisposable
         slot.NextUnitIndex = 0;
         slot.NextUnitAt = TimeSpan.MinValue;
         slot.HoldUntil = TimeSpan.MaxValue;
+        slot.StartedAt = null;
+        slot.ExitStartedAt = null;
+        slot.ExitEffect = null;
+        slot.LastCompositeBounds = null;
 
         EnsureScratch(slot.Width, slot.Height);
+    }
+
+    private static SlotPlaybackState Capture(Slot slot) => new(
+        slot.SampleIndex,
+        slot.NextUnitIndex,
+        slot.StartedAt,
+        slot.State,
+        slot.ExitStartedAt,
+        slot.ExitEffect);
+
+    /// <summary>
+    /// Replays the pops of a rebuilt slot at their original due times so the
+    /// glyphs that were already visible stay visible and in-progress pops resume
+    /// instead of starting over.
+    /// </summary>
+    private void Restore(Slot slot, SlotPlaybackState state)
+    {
+        slot.SampleIndex = state.SampleIndex;
+        if (state.StartedAt is not { } started || state.State == SlotState.PendingStart)
+        {
+            slot.State = SlotState.PendingStart;
+            return;
+        }
+
+        var firstPop = started - UnitInterval;
+        var popped = Math.Min(state.NextUnitIndex, slot.Line.Units.Count);
+        for (var unit = 0; unit < popped; unit++)
+        {
+            slot.Timeline.Pop(unit, animate: true, firstPop + UnitInterval * unit);
+        }
+
+        slot.Timeline.ShowTranslation(firstPop);
+        slot.StartedAt = started;
+        slot.NextUnitIndex = popped;
+
+        // A split-mode change can shrink the unit count below the preserved pop
+        // index; treat that as a completed line instead of a stuck Popping slot.
+        var targetState = state.State == SlotState.Popping && popped >= slot.Line.Units.Count
+            ? SlotState.Holding
+            : state.State;
+
+        switch (targetState)
+        {
+            case SlotState.Popping:
+                slot.State = SlotState.Popping;
+                slot.NextUnitAt = firstPop + UnitInterval * popped;
+                break;
+
+            case SlotState.Holding:
+                slot.State = SlotState.Holding;
+                slot.NextUnitAt = firstPop + UnitInterval * popped;
+                slot.HoldUntil = slot.Line.Units.Count == 0
+                    ? started + TimeSpan.FromMilliseconds(HoldMs)
+                    : firstPop
+                        + UnitInterval * (slot.Line.Units.Count - 1)
+                        + TimeSpan.FromMilliseconds(HoldMs);
+                break;
+
+            case SlotState.Exiting:
+                slot.State = SlotState.Exiting;
+                slot.ExitStartedAt = state.ExitStartedAt ?? started;
+                var effect = state.ExitEffect ?? PickExitEffect();
+                slot.Timeline.BeginExit(
+                    effect,
+                    Math.Max(0, _config.Animation.FadeOutMs),
+                    slot.ExitStartedAt.Value);
+                break;
+        }
+
+        slot.LastRenderedVersion = -1;
+        slot.LastSample = null;
     }
 
     private PixelRect Place(Slot slot, AppConfig config)
@@ -474,6 +631,7 @@ internal sealed class StageRenderer : IDisposable
     private void StartLine(Slot slot, TimeSpan now)
     {
         slot.LastSample = null;
+        slot.StartedAt = now;
 
         // The first unit starts one interval early so the very first frame the
         // stage shows already has visible ink; the remaining units pop on the
@@ -516,7 +674,10 @@ internal sealed class StageRenderer : IDisposable
             return;
         }
 
-        slot.Timeline.BeginExit(PickExitEffect(), fadeMs, now);
+        var effect = PickExitEffect();
+        slot.ExitEffect = effect;
+        slot.ExitStartedAt = now;
+        slot.Timeline.BeginExit(effect, fadeMs, now);
         slot.State = SlotState.Exiting;
     }
 
@@ -553,15 +714,31 @@ internal sealed class StageRenderer : IDisposable
         StartLine(slot, now);
     }
 
-    private void ComposeStage(byte[] stage)
+    private void ComposeStage(byte[] stage, Slot? only)
     {
-        Array.Clear(stage);
+        if (only is null)
+        {
+            Array.Clear(stage);
+        }
 
         foreach (var slot in _slots)
         {
+            if (only is not null && !ReferenceEquals(slot, only))
+            {
+                continue;
+            }
+
             if (slot.LastSample is null)
             {
                 continue;
+            }
+
+            // A degraded frame keeps the other lines from the previous frame;
+            // clear only this slot's old rectangle so its translucent glyphs do
+            // not accumulate alpha where they overlap.
+            if (only is not null && slot.LastCompositeBounds is { } previous)
+            {
+                ClearBounds(stage, previous);
             }
 
             var length = slot.Width * slot.Height * 4;
@@ -575,7 +752,7 @@ internal sealed class StageRenderer : IDisposable
                 surfaceOpacity: slot.StyleOpacity,
                 offsetX: slot.OffsetX,
                 offsetY: slot.OffsetY);
-            Composite(
+            slot.LastCompositeBounds = Composite(
                 stage,
                 line,
                 slot.Width,
@@ -585,7 +762,46 @@ internal sealed class StageRenderer : IDisposable
         }
     }
 
-    private void Composite(
+    private Slot? SelectMostChangedSlot()
+    {
+        Slot? best = null;
+        var bestDelta = int.MinValue;
+        foreach (var slot in _slots)
+        {
+            var delta = slot.Timeline.FrameVersion - slot.LastRenderedVersion;
+            if (delta <= 0 && slot.Timeline.HasActiveFrame)
+            {
+                delta = 1;
+            }
+
+            if (delta > bestDelta)
+            {
+                bestDelta = delta;
+                best = slot;
+            }
+        }
+
+        return best;
+    }
+
+    private static void ClearBounds(byte[] stage, PixelRect bounds)
+    {
+        var x0 = Math.Clamp((int)bounds.X, 0, VirtualWidth);
+        var y0 = Math.Clamp((int)bounds.Y, 0, VirtualHeight);
+        var x1 = Math.Clamp((int)(bounds.X + bounds.Width), 0, VirtualWidth);
+        var y1 = Math.Clamp((int)(bounds.Y + bounds.Height), 0, VirtualHeight);
+        if (x1 <= x0 || y1 <= y0)
+        {
+            return;
+        }
+
+        for (var y = y0; y < y1; y++)
+        {
+            Array.Clear(stage, y * VirtualWidth * 4 + x0 * 4, (x1 - x0) * 4);
+        }
+    }
+
+    private static PixelRect? Composite(
         byte[] stage,
         ReadOnlySpan<byte> source,
         int width,
@@ -599,7 +815,7 @@ internal sealed class StageRenderer : IDisposable
         var y1 = Math.Min(VirtualHeight, top + height);
         if (x1 <= x0 || y1 <= y0)
         {
-            return;
+            return null;
         }
 
         for (var y = y0; y < y1; y++)
@@ -650,6 +866,8 @@ internal sealed class StageRenderer : IDisposable
                 stage[destinationIndex + 3] = (byte)destinationAlpha;
             }
         }
+
+        return new PixelRect(x0, y0, x1 - x0, y1 - y0);
     }
 
     private static byte CompositeChannel(byte source, byte destination, int inverseAlpha, int alpha)
@@ -698,8 +916,24 @@ internal sealed class StageRenderer : IDisposable
 
         public SlotState State { get; set; }
 
+        public TimeSpan? StartedAt { get; set; }
+
+        public TimeSpan? ExitStartedAt { get; set; }
+
+        public ExitEffect? ExitEffect { get; set; }
+
         public int LastRenderedVersion { get; set; }
 
         public LineSample? LastSample { get; set; }
+
+        public PixelRect? LastCompositeBounds { get; set; }
     }
+
+    private readonly record struct SlotPlaybackState(
+        int SampleIndex,
+        int NextUnitIndex,
+        TimeSpan? StartedAt,
+        SlotState State,
+        TimeSpan? ExitStartedAt,
+        ExitEffect? ExitEffect);
 }

@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Reflection;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Stage;
 using FloatingLyrics.Core.Config;
+using Xunit.Abstractions;
 
 namespace FloatingLyrics.App.Tests.Settings;
 
@@ -16,6 +18,10 @@ public class StageRendererTests
     private const int Width = 640;
     private const int Height = 360;
     private const int Stride = Width * 4;
+
+    private readonly ITestOutputHelper _output;
+
+    public StageRendererTests(ITestOutputHelper output) => _output = output;
 
     /// <summary>
     /// Every test passes a no-op log hook so the stage never writes into the
@@ -53,6 +59,108 @@ public class StageRendererTests
         // first frame two units are already popped. A 240 ms first gap would
         // leave only unit 0 popped here.
         Assert.Equal(2, renderer.FirstLinePoppedUnits);
+    }
+
+    /// <summary>
+    /// Design doc section 8.4 worst case: five lines composited and scaled in one
+    /// frame. The test only proves the frame is produced; the measured cost is
+    /// written to the test output instead of asserted on (wall-clock assertions
+    /// are flaky on a shared runner).
+    /// </summary>
+    [StaFact]
+    public void FiveLines_RenderACompleteFrame()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 5;
+
+        using var renderer = CreateRenderer();
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+
+        var watch = Stopwatch.StartNew();
+        var rendered = renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride);
+        watch.Stop();
+        var firstFrameMs = watch.Elapsed.TotalMilliseconds;
+
+        Assert.True(rendered);
+        Assert.Contains(EnumerateAlphas(buffer), alpha => alpha > 0);
+
+        // The first frame also bakes every glyph and may exceed the budget, so
+        // the guard degrades the next frame. The third frame is a warm full
+        // five-line composite and is the representative steady-state cost.
+        var degraded = new byte[Stride * Height];
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(16), 0.016, degraded, Stride));
+
+        var warm = new byte[Stride * Height];
+        watch.Restart();
+        var renderedWarm = renderer.RenderFrame(TimeSpan.FromMilliseconds(32), 0.016, warm, Stride);
+        watch.Stop();
+
+        Assert.True(renderedWarm);
+        Assert.Contains(EnumerateAlphas(warm), alpha => alpha > 0);
+        _output.WriteLine(
+            $"Five-line stage frame at {Width}x{Height}: first {firstFrameMs:F2} ms, warm full {watch.Elapsed.TotalMilliseconds:F2} ms");
+    }
+
+    /// <summary>
+    /// A style change (font size) must keep the current sample, the already
+    /// popped units and the line start time so the animation does not restart.
+    /// </summary>
+    [StaFact]
+    public void RebuildPreservingPlayback_KeepsTheSampleAndPoppedUnits()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
+        config.Animation.FloatAmplitude = 0;
+        config.Animation.ShakeAmplitude = 0;
+
+        using var renderer = CreateRenderer();
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+
+        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(400), 0, buffer, Stride));
+
+        var popped = renderer.FirstLinePoppedUnits;
+        var sample = renderer.FirstLineSampleIndex;
+        Assert.True(popped > 2, "The test needs more than the first two units popped.");
+
+        config.Appearance.FontSize = 32;
+        renderer.Rebuild(config, preservePlayback: true);
+
+        Assert.Equal(popped, renderer.FirstLinePoppedUnits);
+        Assert.Equal(sample, renderer.FirstLineSampleIndex);
+
+        var after = new byte[Stride * Height];
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(420), 0, after, Stride));
+        Assert.Contains(EnumerateAlphas(after), alpha => alpha > 0);
+    }
+
+    /// <summary>
+    /// Changing the visible-line count changes the slot structure, so the
+    /// documented rule falls back to a full restart from the first sample.
+    /// </summary>
+    [StaFact]
+    public void RebuildPreservingPlayback_RestartsWhenTheSlotCountChanges()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
+        config.Animation.FloatAmplitude = 0;
+        config.Animation.ShakeAmplitude = 0;
+
+        using var renderer = CreateRenderer();
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+
+        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(400), 0, buffer, Stride));
+        Assert.True(renderer.FirstLinePoppedUnits > 0);
+
+        config.Layout.MaxVisibleLines = 2;
+        renderer.Rebuild(config, preservePlayback: true);
+
+        Assert.Equal(0, renderer.FirstLinePoppedUnits);
+        Assert.Equal(0, renderer.FirstLineSampleIndex);
     }
 
     [StaFact]

@@ -10,10 +10,24 @@
             BorderBrush="{DynamicResource ThemeTokens.Stroke}"
             BorderThickness="1">
         <StackPanel>
-            <TextBlock Text="播放诊断"
-                       FontSize="13"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+            <Grid>
+                <TextBlock Text="播放诊断"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+                <Button x:Name="ResetButton"
+                        Content="恢复本范围默认"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Padding="8,3"
+                        FontSize="11"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Foreground="{DynamicResource ThemeTokens.Accent}"
+                        Click="OnResetClick" />
+            </Grid>
 
             <TextBlock x:Name="TitleText"
                        Margin="0,10,0,0"

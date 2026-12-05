@@ -93,6 +93,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         // old playback page used.
         Diagnostics.Initialize(_session, _engine);
         Diagnostics.GuideDismissed += OnDiagnosticsGuideDismissed;
+        Diagnostics.ResetRequested += OnLyricsResetRequested;
         _engine.StatusChanged += OnEngineStatusChanged;
         SmtcGuideBannerText.Text = DiagnosticsText.SmtcGuideMessage;
 
@@ -187,7 +188,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         catch (InvalidOperationException ex)
         {
             // The window may already be tearing down on another path.
-            AppLog.Warn($"Stage settings window could not be closed: {ex.Message}");
+            AppLog.Warn($"Settings window could not be closed: {ex.Message}");
         }
     }
 
@@ -253,6 +254,30 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         _ => scope.ToString(),
     };
 
+    /// <summary>
+    /// Applies the Windows light/dark theme before the first frame is painted.
+    /// Doing it in Loaded would let the statically merged dark dictionary show
+    /// for one frame on a light-theme system. <see cref="SystemThemeController.Attach"/>
+    /// detaches first, so an extra call cannot subscribe twice.
+    /// </summary>
+    private void OnWindowSourceInitialized(object? sender, EventArgs e)
+    {
+        if (_disposed || System.Windows.Application.Current is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _theme.Attach(this);
+        }
+        catch (Exception ex)
+        {
+            // A theme failure must not stop the settings window from opening.
+            AppLog.Warn($"System theme could not be attached: {ex.Message}");
+        }
+    }
+
     private void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
         if (_disposed)
@@ -265,19 +290,6 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         if (!ReferenceEquals(Stage.Config, _session.Current))
         {
             Stage.Config = _session.Current;
-        }
-
-        if (System.Windows.Application.Current is not null)
-        {
-            try
-            {
-                _theme.Attach(this);
-            }
-            catch (Exception ex)
-            {
-                // A theme failure must not stop the settings window from opening.
-                AppLog.Warn($"System theme could not be attached: {ex.Message}");
-            }
         }
 
         UpdatePreviewButton();
@@ -333,6 +345,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         _songTimer.Stop();
         _songTimer.Tick -= OnSongTimerTick;
         Diagnostics.GuideDismissed -= OnDiagnosticsGuideDismissed;
+        Diagnostics.ResetRequested -= OnLyricsResetRequested;
         Diagnostics.Dispose();
         if (IsInitialized)
         {
@@ -619,6 +632,9 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
 
     private void OnLayoutResetRequested(object? sender, EventArgs e) =>
         RequestResetScope(SettingsScope.Layout);
+
+    private void OnLyricsResetRequested(object? sender, EventArgs e) =>
+        RequestResetScope(SettingsScope.Lyrics);
 
     private bool ShowResetConfirmation(SettingsScope scope) =>
         ShowConfirmation($"将只恢复「{ScopeName(scope)}」设置为默认值，确定继续吗？");

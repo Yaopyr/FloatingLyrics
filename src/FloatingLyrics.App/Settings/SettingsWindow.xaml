@@ -22,6 +22,7 @@
            Background="{DynamicResource ThemeTokens.WindowBackground}"
            SnapsToDevicePixels="True"
            UseLayoutRounding="True"
+           SourceInitialized="OnWindowSourceInitialized"
            Loaded="OnWindowLoaded"
            SizeChanged="OnWindowSizeChanged"
            Closing="OnWindowClosing"
