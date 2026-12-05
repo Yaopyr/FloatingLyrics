@@ -7,8 +7,9 @@ using FloatingLyrics.App.Taskbar;
 namespace FloatingLyrics.App.Tests.Taskbar;
 
 /// <summary>
-/// The widget displays covers in a 22 DIP box; decoding must cap the long
-/// side at <see cref="CoverDecode.MaxDecodePixels"/> without upscaling.
+/// The widget crops covers to a 22 DIP square with UniformToFill, so the short
+/// side is what stays visible; decoding must cap it at
+/// <see cref="CoverDecode.MaxDecodePixels"/> without upscaling.
 /// </summary>
 public class CoverDecodeTests
 {
@@ -30,11 +31,27 @@ public class CoverDecodeTests
     }
 
     [StaFact]
-    public void Decode_LargePortrait_CapsLongSide()
+    public void Decode_LargePortrait_CapsShortSide()
     {
         var image = (BitmapSource)CoverDecode.Decode(Png(100, 300))!;
+        Assert.Equal(96, image.PixelWidth);
+        Assert.Equal(288, image.PixelHeight);
+    }
+
+    [StaFact]
+    public void Decode_LargeLandscape_CapsShortSide()
+    {
+        var image = (BitmapSource)CoverDecode.Decode(Png(300, 100))!;
+        Assert.Equal(288, image.PixelWidth);
         Assert.Equal(96, image.PixelHeight);
-        Assert.Equal(32, image.PixelWidth);
+    }
+
+    [StaFact]
+    public void Decode_SmallNonSquare_KeepsSourceSize()
+    {
+        var image = (BitmapSource)CoverDecode.Decode(Png(20, 60))!;
+        Assert.Equal(20, image.PixelWidth);
+        Assert.Equal(60, image.PixelHeight);
     }
 
     [Fact]

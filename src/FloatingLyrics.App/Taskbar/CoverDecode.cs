@@ -6,12 +6,17 @@ using FloatingLyrics.App.Infrastructure;
 namespace FloatingLyrics.App.Taskbar;
 
 /// <summary>
-/// Decodes SMTC cover bytes at the widget's display size. The widget shows the
-/// cover in a 22 DIP box, so capping the long side keeps it sharp up to 400%
-/// DPI while avoiding a full-resolution bitmap in memory.
+/// Decodes SMTC cover bytes at the widget's display size. The widget crops the
+/// cover to a 22 DIP square with UniformToFill, so the short side is what stays
+/// visible; capping it keeps the crop sharp up to 400% DPI for any aspect
+/// ratio while avoiding a full-resolution bitmap in memory.
 /// </summary>
 internal static class CoverDecode
 {
+    /// <summary>
+    /// Cap for the short side; the square crop shown by the widget stays sharp
+    /// up to 400% DPI for any aspect ratio.
+    /// </summary>
     internal const int MaxDecodePixels = 96;
 
     internal static ImageSource? Decode(byte[] bytes)
@@ -31,9 +36,11 @@ internal static class CoverDecode
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.StreamSource = stream;
-            if (frame.PixelWidth > MaxDecodePixels || frame.PixelHeight > MaxDecodePixels)
+            // UniformToFill crops to a square, so the short side is what the
+            // user sees; cap it and let WPF scale the long side proportionally.
+            if (Math.Min(frame.PixelWidth, frame.PixelHeight) > MaxDecodePixels)
             {
-                if (frame.PixelWidth >= frame.PixelHeight)
+                if (frame.PixelWidth <= frame.PixelHeight)
                 {
                     bitmap.DecodePixelWidth = MaxDecodePixels;
                 }
