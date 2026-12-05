@@ -1,5 +1,8 @@
 using System.Windows;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Overlay.Rendering;
+using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Placement;
 
 namespace FloatingLyrics.App.Settings.Stage;
 
@@ -14,6 +17,13 @@ internal sealed record MonitorBox(string Id, Rect Bounds, bool IsPrimary);
 /// </summary>
 internal static class MonitorTopology
 {
+    // Fixed seed so a refresh does not move the hint rectangles; the hint is a
+    // static illustration, not an animation.
+    private const int HintSeed = 0x5EED;
+
+    // One row of the configured font size is a representative line height.
+    private const double RepresentativeLineHeightScale = 1.4;
+
     /// <summary>
     /// Scales and centres every monitor inside the canvas. Returns one box per
     /// input monitor, in input order.
@@ -71,6 +81,75 @@ internal static class MonitorTopology
         }
 
         return boxes;
+    }
+
+    /// <summary>
+    /// Maps a physical placement anchor into monitor-local canvas coordinates.
+    /// The view positions every monitor box itself, so the hint must be relative
+    /// to the box; adding the box origin again would shift it twice.
+    /// </summary>
+    public static Rect HintInMonitor(
+        PixelRect anchor,
+        PixelRect monitorBounds,
+        double scale,
+        double padding,
+        double contentWidth,
+        double contentHeight) =>
+        new(
+            (anchor.X + padding - monitorBounds.X) * scale,
+            (anchor.Y + padding - monitorBounds.Y) * scale,
+            contentWidth * scale,
+            contentHeight * scale);
+
+    /// <summary>
+    /// Placement hint for one enabled monitor, in monitor-local canvas
+    /// coordinates. The representative line uses the configured maximum width
+    /// and one row at the configured font size; the padded surface goes through
+    /// <see cref="PlacementEngine"/> exactly like the overlay, and the drawn
+    /// rectangle is the visible content inside that surface.
+    /// </summary>
+    public static Rect HintFor(MonitorInfo monitor, Rect box, AppConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(monitor);
+        ArgumentNullException.ThrowIfNull(config);
+
+        var bounds = monitor.Bounds;
+        if (!(bounds.Width > 0) || !(bounds.Height > 0))
+        {
+            return default;
+        }
+
+        var scale = box.Width / bounds.Width;
+        if (!(scale > 0))
+        {
+            return default;
+        }
+
+        var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
+        var workArea = monitor.WorkArea;
+
+        // Same limit as LinePreparation.Plan: the configured ratio caps the
+        // visible content, and the padded surface still has to fit the monitor.
+        var maxWidth = workArea.Width * Math.Clamp(config.Layout.MaxWidthRatio, 0, 1);
+        var contentWidth = Math.Max(
+            1,
+            LineFit.ContentLimit(maxWidth, workArea.Width, LinePreparation.PaddingPixels(dpiScale)));
+        var contentHeight = Math.Max(
+            1,
+            config.Appearance.FontSize * RepresentativeLineHeightScale * dpiScale);
+        var padding = LinePreparation.WindowPadding * dpiScale;
+        var margin = Math.Max(0, config.Layout.Margin) * dpiScale;
+        var gap = Math.Max(0, config.Layout.Gap) * dpiScale;
+
+        var anchor = PlacementEngine.Place(
+            contentWidth + padding * 2,
+            contentHeight + padding * 2,
+            new[] { workArea },
+            Array.Empty<PixelRect>(),
+            new PlacementOptions(margin, gap),
+            new Random(HintSeed));
+
+        return HintInMonitor(anchor, bounds, scale, padding, contentWidth, contentHeight);
     }
 
     /// <summary>

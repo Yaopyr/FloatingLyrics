@@ -1,9 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using FloatingLyrics.App.Overlay;
-using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
-using FloatingLyrics.Core.Placement;
 using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Stage;
@@ -25,21 +23,15 @@ internal sealed record MonitorTopologyItem(
 /// <summary>
 /// Draws the real monitor arrangement as clickable boxes. Clicking a monitor
 /// toggles it in <c>Layout.Monitors</c> (an empty list means every monitor), and
-/// every enabled monitor shows a placement hint rectangle computed with the
-/// same <see cref="PlacementEngine"/> the overlay uses. The view only recomputes
-/// on load, on a canvas resize, on a configuration change and on a monitor
-/// topology change; it never renders per frame.
+/// every enabled monitor shows a placement hint rectangle computed by
+/// <see cref="MonitorTopology.HintFor"/> with the same placement math the
+/// overlay uses. The view only recomputes on load, on a canvas resize, on a
+/// configuration change and on a monitor topology change; it never renders per
+/// frame.
 /// </summary>
 public partial class MonitorTopologyView : UserControl, IDisposable
 {
     private const double CanvasPadding = 8;
-
-    // Fixed seed so a refresh does not move the hint rectangles; the hint is a
-    // static illustration, not an animation.
-    private const int HintSeed = 0x5EED;
-
-    // One row of the configured font size is a representative line height.
-    private const double RepresentativeLineHeightScale = 1.4;
 
     private MonitorService? _monitors;
     private SettingsSession? _session;
@@ -114,7 +106,7 @@ public partial class MonitorTopologyView : UserControl, IDisposable
                 isEnabled,
                 LabelFor(monitor),
                 TooltipFor(monitor),
-                isEnabled ? HintFor(monitor, box.Bounds, config) : default));
+                isEnabled ? MonitorTopology.HintFor(monitor, box.Bounds, config) : default));
         }
 
         MonitorBoxes.ItemsSource = items;
@@ -179,49 +171,4 @@ public partial class MonitorTopologyView : UserControl, IDisposable
 
     private static string TooltipFor(MonitorInfo monitor) =>
         $"{monitor.Id}\n{monitor.Bounds.Width:0}×{monitor.Bounds.Height:0} · 点击启用/停用";
-
-    /// <summary>
-    /// Placement hint for one enabled monitor, in canvas coordinates. The
-    /// representative line uses the configured maximum width and one row at the
-    /// configured font size; the padded surface goes through
-    /// <see cref="PlacementEngine"/> exactly like the overlay, and the drawn
-    /// rectangle is the visible content inside that surface.
-    /// </summary>
-    private static Rect HintFor(MonitorInfo monitor, Rect box, AppConfig config)
-    {
-        var bounds = monitor.Bounds;
-        if (!(bounds.Width > 0) || !(bounds.Height > 0))
-        {
-            return default;
-        }
-
-        var scale = box.Width / bounds.Width;
-        if (!(scale > 0))
-        {
-            return default;
-        }
-
-        var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
-        var workArea = monitor.WorkArea;
-
-        var contentWidth = Math.Max(1, workArea.Width * Math.Clamp(config.Layout.MaxWidthRatio, 0, 1));
-        var contentHeight = Math.Max(
-            1,
-            config.Appearance.FontSize * RepresentativeLineHeightScale * dpiScale);
-        var padding = LinePreparation.WindowPadding * dpiScale;
-        var margin = Math.Max(0, config.Layout.Margin) * dpiScale;
-        var gap = Math.Max(0, config.Layout.Gap) * dpiScale;
-
-        var anchor = PlacementEngine.Place(
-            contentWidth + padding * 2,
-            contentHeight + padding * 2,
-            new[] { workArea },
-            Array.Empty<PixelRect>(),
-            new PlacementOptions(margin, gap),
-            new Random(HintSeed));
-
-        var x = box.X + (anchor.X + padding - bounds.X) * scale;
-        var y = box.Y + (anchor.Y + padding - bounds.Y) * scale;
-        return new Rect(x, y, contentWidth * scale, contentHeight * scale);
-    }
 }
