@@ -34,28 +34,38 @@
             <Setter Property="BorderBrush" Value="{DynamicResource ThemeTokens.Stroke}" />
             <Setter Property="BorderThickness" Value="1,0,1,1" />
             <Setter Property="Padding" Value="10,0,0,0" />
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type hc:TabItem}">
-                        <Grid SnapsToDevicePixels="True" Background="Transparent">
-                            <Border x:Name="MainBorder"
-                                    Background="{TemplateBinding Background}"
+                        <Grid x:Name="templateRoot" SnapsToDevicePixels="True">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.ColumnSpan="3"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    x:Name="mainBorder"
                                     BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}" />
-                            <Border x:Name="SelectedBackground"
-                                    Margin="0,0,0,-1"
-                                    Background="{DynamicResource SecondaryRegionBrush}"
-                                    Visibility="Collapsed" />
-                            <ContentPresenter x:Name="ContentPresenter"
+                                    Background="{TemplateBinding Background}"
+                                    Margin="0">
+                                <Border Margin="0,0,0,-1"
+                                        x:Name="innerBorder"
+                                        Background="{DynamicResource SecondaryRegionBrush}"
+                                        Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter Grid.Column="1"
+                                              x:Name="contentPresenter"
                                               ContentSource="Header"
+                                              Focusable="False"
+                                              HorizontalAlignment="Stretch"
                                               Margin="{TemplateBinding Padding}"
-                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                               RecognizesAccessKey="True"
-                                              TextElement.Foreground="{DynamicResource ThemeTokens.TextPrimary}" />
+                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"
+                                              VerticalAlignment="Center" />
                             <Border x:Name="SelectedUnderline"
+                                    Grid.ColumnSpan="3"
                                     Height="2"
                                     VerticalAlignment="Bottom"
                                     Background="{DynamicResource ThemeTokens.Accent}"
@@ -64,11 +74,11 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter Property="Panel.ZIndex" Value="1" />
-                                <Setter TargetName="SelectedBackground" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="innerBorder" Property="Visibility" Value="Visible" />
                                 <Setter TargetName="SelectedUnderline" Property="Visibility" Value="Visible" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ContentPresenter" Property="Opacity" Value="0.4" />
+                                <Setter TargetName="contentPresenter" Property="Opacity" Value="0.4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
