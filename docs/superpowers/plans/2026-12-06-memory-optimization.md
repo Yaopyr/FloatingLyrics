@@ -55,15 +55,24 @@ Expected: 无残留进程；Probe 输出 `IsPlaying=True` 且 source 为 `cloudm
 把 `artifacts/publish/FloatingLyrics.exe` 复制到 `%TEMP%\fl-mem-opt-baseline\`，以 `--preview` 启动并设置 `FL_DETERMINISTIC_SEED=20261206`，等待 6 秒后截取主屏：
 
 ```powershell
+$repo = (Get-Location).Path
 $dir = Join-Path $env:TEMP 'fl-mem-opt-baseline'; New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item artifacts/publish/FloatingLyrics.exe (Join-Path $dir 'FloatingLyrics.exe') -Force
 $env:FL_DETERMINISTIC_SEED = '20261206'
 $p = Start-Process (Join-Path $dir 'FloatingLyrics.exe') -ArgumentList '--preview' -PassThru
 Start-Sleep -Seconds 6
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+$out = Join-Path $repo 'artifacts/memory-opt'
+New-Item -ItemType Directory -Force $out | Out-Null
+$bmp.Save((Join-Path $out 'before-preview.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose(); $bmp.Dispose()
+Stop-Process -Id $p.Id
 ```
-（截图代码用 `Graphics.CopyFromScreen` 写入 `artifacts/memory-opt/before-preview.png`；随后 `Stop-Process -Id $p.Id`。）
 
 Expected: 生成预览截图；记录预览使用的临时默认配置不影响用户 `config.json`。
 
@@ -188,9 +197,10 @@ public void Render_MatchesExistingPlacementForOffsetInk()
 
     dust.Render(0, target, dust.PixelWidth, dust.PixelHeight);
 
-    // 4x4 red block at frame (6,2); crop padding 2 -> buffer 8x8, content at (2,0).
-    Assert.Equal(255, target[(0 * 8 + 2) * 4 + 3]);
-    Assert.Equal(255, target[(3 * 8 + 5) * 4 + 3]);
+    // 4x4 red block at frame (6,2); crop padding 2 -> buffer 8x8, content at (2,2).
+    Assert.Equal(255, target[(2 * 8 + 2) * 4 + 3]);
+    Assert.Equal(255, target[(5 * 8 + 5) * 4 + 3]);
+    Assert.Equal(0, target[(0 * 8 + 0) * 4 + 3]);
 }
 ```
 
@@ -324,7 +334,7 @@ git commit -m "perf: lower glyph cache budget to 4 MB"
 - `Reclaim`：记录前值 → `GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: false)` → `Thread.Sleep(2000)` → `NativeMethods.TrimWorkingSet()` → 记录后值与句柄，`AppLog.Info($"Memory reclaim after {reason}: private WS ... MB -> ... MB, handles ... -> ...")`。用 `Interlocked` 防止并发重入。
 - 删除 `_idleTrimTimer` / `OnIdleTrimTick`；`ClearIdleGlyphCache` 在清缓存后调用 `RequestMemoryReclaim("overlay-idle")`。
 - `ClearAll(animate:false)` 结束后若 `_lines.Count == 0 && _previewLine is null && _fading.Count == 0`，调用 `RequestMemoryReclaim("lyrics-reset")`。
-- `CloseFading` 结束时若三者皆空，调用 `RequestMemoryReclaim("overlay-idle")`。
+- 淡出完成路径：`OverlayManager.Frames.cs` 中每次 `_fading.Remove(...)` + `CloseFading(...)` 之后，若 `_lines.Count == 0 && _previewLine is null && _fading.Count == 0`，调用 `RequestMemoryReclaim("overlay-idle")`；`HideFading()` 的 `_fading.Clear()` 之后同样检查。
 
 - [ ] **Step 3: 设置关闭触发回收**
 
@@ -384,7 +394,7 @@ git commit -m "perf: reclaim memory on overlay and settings lifecycle events"
 **Interfaces:**
 - Consumes: `IPlaybackWatcher`、`IPlaybackController`、`NeteaseSessionFilter`、`PlaybackSample`。
 - Produces:
-  - Core: `public readonly record struct SmtcSessionInfo(bool IsNetease, bool IsPlaying, DateTimeOffset LastUpdated);`、`public static class SmtcSessionSelection { public static int Select(IReadOnlyList<SmtcSessionInfo> sessions, bool followAnyPlayer); }`（返回索引或 -1）。
+  - Core: `public readonly record struct SmtcSessionInfo(bool IsNetease, bool IsReadable, bool IsPlaying, DateTimeOffset LastUpdated);`、`public static class SmtcSessionSelection { public static int Select(IReadOnlyList<SmtcSessionInfo> sessions, bool followAnyPlayer); }`（返回索引或 -1；`IsReadable=false` 的会话跳过但不影响「是否存在网易云会话」的判定）。
   - App: `internal sealed class SmtcSessionHub : IAsyncDisposable { internal SmtcPlaybackView CreateView(bool followAnyPlayer); internal Task StartAsync(CancellationToken ct = default); internal Task<bool> TryControlAsync(SmtcPlaybackView view, Func<GlobalSystemMediaTransportControlsSession, IAsyncOperation<bool>> operation, string name, CancellationToken ct); }`
   - App: `internal sealed class SmtcPlaybackView : IPlaybackWatcher, IPlaybackController { public bool FollowAnyPlayer { get; set; } }`
 
@@ -396,9 +406,9 @@ public void Select_PrefersPlayingNetease()
 {
     var sessions = new[]
     {
-        new SmtcSessionInfo(true, false, DateTimeOffset.UnixEpoch),
-        new SmtcSessionInfo(true, true, DateTimeOffset.UnixEpoch),
-        new SmtcSessionInfo(false, true, DateTimeOffset.UnixEpoch.AddHours(1)),
+        new SmtcSessionInfo(true, true, false, DateTimeOffset.UnixEpoch),
+        new SmtcSessionInfo(true, true, true, DateTimeOffset.UnixEpoch),
+        new SmtcSessionInfo(false, true, true, DateTimeOffset.UnixEpoch.AddHours(1)),
     };
     Assert.Equal(1, SmtcSessionSelection.Select(sessions, followAnyPlayer: false));
 }
@@ -406,7 +416,7 @@ public void Select_PrefersPlayingNetease()
 [Fact]
 public void Select_FollowAnyPlayer_AllowsOtherPlayers()
 {
-    var sessions = new[] { new SmtcSessionInfo(false, true, DateTimeOffset.UnixEpoch) };
+    var sessions = new[] { new SmtcSessionInfo(false, true, true, DateTimeOffset.UnixEpoch) };
     Assert.Equal(0, SmtcSessionSelection.Select(sessions, followAnyPlayer: true));
     Assert.Equal(-1, SmtcSessionSelection.Select(sessions, followAnyPlayer: false));
 }
@@ -416,8 +426,19 @@ public void Select_FallsBackToMostRecentlyUpdatedPaused()
 {
     var sessions = new[]
     {
-        new SmtcSessionInfo(true, false, DateTimeOffset.UnixEpoch.AddMinutes(1)),
-        new SmtcSessionInfo(true, false, DateTimeOffset.UnixEpoch.AddMinutes(5)),
+        new SmtcSessionInfo(true, true, false, DateTimeOffset.UnixEpoch.AddMinutes(1)),
+        new SmtcSessionInfo(true, true, false, DateTimeOffset.UnixEpoch.AddMinutes(5)),
+    };
+    Assert.Equal(1, SmtcSessionSelection.Select(sessions, followAnyPlayer: false));
+}
+
+[Fact]
+public void Select_SkipsUnreadableSessions()
+{
+    var sessions = new[]
+    {
+        new SmtcSessionInfo(true, false, true, DateTimeOffset.UnixEpoch.AddHours(1)),
+        new SmtcSessionInfo(true, true, false, DateTimeOffset.UnixEpoch),
     };
     Assert.Equal(1, SmtcSessionSelection.Select(sessions, followAnyPlayer: false));
 }
@@ -533,10 +554,10 @@ Expected: 首末 5 分钟私有工作集均值差 ≤5MB；`HandleCount` 无单�
 
 - [ ] **Step 5: 视觉对照**
 
-- 用与 Task 0 相同的方式截取预览、小组件、设置窗口；与 `before-*.png` 做像素差统计（容差阈值：预览/设置逐像素一致；小组件允许个体像素差 ≤2/255 且差异像素比例 <0.5%）。
+- 用与 Task 0 相同的方式截取预览、小组件、设置窗口；与 `before-*.png` 做像素差统计。容差阈值：设置窗口静态截图逐像素一致；预览与小组件允许单通道差 ≤2/255 且差异像素比例 <1%（动画相位抖动）。若当前会话处于锁屏/黑屏，截图不可用：跳过像素比对，记录原因，以单元测试与代码等价性作为证据，并在报告中标注「需在解锁桌面手动复核」。
 - 手工观察 3 分钟：逐字弹出、3D、尘埃、故障退场与优化前无差别。
 
-Expected: 无可见差异；差异统计写入报告。
+Expected: 无可见差异；差异统计写入报告，或记录锁屏导致的手动复核遗留项。
 
 - [ ] **Step 6: 决策门**
 
