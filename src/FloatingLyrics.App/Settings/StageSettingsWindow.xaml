@@ -114,16 +114,13 @@
                 </Grid.RowDefinitions>
 
                 <Border Grid.Row="0"
-                        Height="96"
+                        Height="110"
                         CornerRadius="6"
+                        ClipToBounds="True"
                         Background="{DynamicResource ThemeTokens.PanelBackground}"
                         BorderBrush="{DynamicResource ThemeTokens.Stroke}"
                         BorderThickness="1">
-                    <TextBlock Text="显示器拓扑（占位）"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               FontSize="12"
-                               Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                    <stage:MonitorTopologyView x:Name="Topology" />
                 </Border>
 
                 <Border Grid.Row="1"
@@ -136,16 +133,11 @@
                 </Border>
 
                 <Border Grid.Row="2"
-                        Height="44"
                         CornerRadius="6"
                         Background="{DynamicResource ThemeTokens.PanelBackground}"
                         BorderBrush="{DynamicResource ThemeTokens.Stroke}"
                         BorderThickness="1">
-                    <TextBlock Text="布局参数（占位）"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               FontSize="12"
-                               Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                    <panels:LayoutBar x:Name="LayoutBar" />
                 </Border>
             </Grid>
 

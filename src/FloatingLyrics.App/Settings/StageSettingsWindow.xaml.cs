@@ -68,6 +68,9 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         _session.Notified += OnNotified;
 
         Stage.Config = _session.Current;
+        Topology.Initialize(_monitors, _session);
+        LayoutBar.Initialize(_session);
+        LayoutBar.ResetRequested += OnLayoutResetRequested;
 
         AppearanceSection.ResetRequested += OnAppearanceResetRequested;
         AnimationSection.ResetRequested += OnAnimationResetRequested;
@@ -284,6 +287,9 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
         }
 
         Stage.Dispose();
+        LayoutBar.ResetRequested -= OnLayoutResetRequested;
+        LayoutBar.Dispose();
+        Topology.Dispose();
         _overlay.ClearIdleGlyphCache();
         StopPreview();
     }
@@ -441,6 +447,9 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
 
     private void OnSystemResetRequested(object? sender, EventArgs e) =>
         RequestResetScope(SettingsScope.System);
+
+    private void OnLayoutResetRequested(object? sender, EventArgs e) =>
+        RequestResetScope(SettingsScope.Layout);
 
     private bool ShowResetConfirmation(SettingsScope scope)
     {
