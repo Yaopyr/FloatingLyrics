@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
+using DataObject = System.Windows.DataObject;
+using DragDropEffects = System.Windows.DragDropEffects;
+using Point = System.Windows.Point;
 using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.App.Settings.Panels;
@@ -204,19 +207,72 @@ public class PaletteEditorTests
         Assert.Equal(System.Windows.Visibility.Collapsed, fixture.Panel.CustomPaletteHost.Visibility);
     });
 
+    [StaFact]
+    public void View_DragDropReordersAndWritesOnce() => WpfTestHost.Run(() =>
+    {
+        var drag = new PaletteDragController((_, _) => DragDropEffects.Move);
+        using var fixture = new ViewFixture(drag);
+        fixture.Session.Update(config => config.Appearance.CustomPalette = ["#111111", "#222222", "#333333"]);
+        var writes = 0;
+        fixture.Session.Changed += _ => writes++;
+
+        fixture.View.Drag.BeginTracking(fixture.View, 0, new Point(0, 0));
+        Assert.True(fixture.View.Drag.StartDrag(new Point(10, 0), leftButtonPressed: true));
+        Assert.True(fixture.View.Drag.Drop(2, new DataObject(PaletteDragController.DataFormat, 0)));
+
+        Assert.Equal(new[] { "#222222", "#333333", "#111111" }, fixture.Config.Current.Appearance.CustomPalette);
+        Assert.Equal(1, writes);
+    });
+
+    [StaFact]
+    public void View_CancelledDragDoesNotWrite() => WpfTestHost.Run(() =>
+    {
+        var drag = new PaletteDragController((_, _) => DragDropEffects.None);
+        using var fixture = new ViewFixture(drag);
+        fixture.Session.Update(config => config.Appearance.CustomPalette = ["#111111", "#222222"]);
+        var writes = 0;
+        fixture.Session.Changed += _ => writes++;
+
+        fixture.View.Drag.BeginTracking(fixture.View, 0, new Point(0, 0));
+        Assert.True(fixture.View.Drag.StartDrag(new Point(10, 0), leftButtonPressed: true));
+        // Esc or a drop outside a swatch never raises Drop; a drop without the
+        // palette payload is likewise ignored.
+        Assert.False(fixture.View.Drag.Drop(1, new DataObject()));
+
+        Assert.Equal(new[] { "#111111", "#222222" }, fixture.Config.Current.Appearance.CustomPalette);
+        Assert.Equal(0, writes);
+    });
+
+    [StaFact]
+    public void View_PlainClickDoesNotReorder() => WpfTestHost.Run(() =>
+    {
+        var drag = new PaletteDragController((_, _) => DragDropEffects.Move);
+        using var fixture = new ViewFixture(drag);
+        fixture.Session.Update(config => config.Appearance.CustomPalette = ["#111111", "#222222"]);
+        var writes = 0;
+        fixture.Session.Changed += _ => writes++;
+
+        fixture.View.Drag.BeginTracking(fixture.View, 0, new Point(0, 0));
+        fixture.View.Drag.EndClick();
+
+        Assert.False(fixture.View.Drag.CanDrop);
+        Assert.False(fixture.View.Drag.StartDrag(new Point(10, 10), leftButtonPressed: true));
+        Assert.Equal(0, writes);
+    });
+
     /// <summary>A palette view bound to a real config service in a temp directory.</summary>
     private sealed class ViewFixture : IDisposable
     {
         private readonly TempWorkspace _workspace;
 
-        public ViewFixture()
+        public ViewFixture(PaletteDragController? drag = null)
         {
             _workspace = new TempWorkspace();
             Config = new ConfigService(
                 new ConfigStore(_workspace.ConfigPath),
                 Dispatcher.CurrentDispatcher);
             Session = new SettingsSession(Config);
-            View = new PaletteEditorView();
+            View = drag is null ? new PaletteEditorView() : new PaletteEditorView(drag);
             View.Initialize(Session);
         }
 

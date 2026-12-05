@@ -11,17 +11,13 @@ using Brushes = System.Windows.Media.Brushes;
 using Button = System.Windows.Controls.Button;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
-using DataObject = System.Windows.DataObject;
-using DragDrop = System.Windows.DragDrop;
 using DragDropEffects = System.Windows.DragDropEffects;
-using DragEventArgs = System.Windows.DragEventArgs;
 using HcTextBox = HandyControl.Controls.TextBox;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using MediaColors = System.Windows.Media.Colors;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using Orientation = System.Windows.Controls.Orientation;
-using Point = System.Windows.Point;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using TextBlock = System.Windows.Controls.TextBlock;
 using TextBox = System.Windows.Controls.TextBox;
@@ -38,13 +34,12 @@ namespace FloatingLyrics.App.Settings.Controls;
 /// </summary>
 internal sealed partial class PaletteEditorView : UserControl, IDisposable
 {
-    private const double DragThreshold = 4;
-    private const string DragFormat = "FloatingLyrics.PaletteColorIndex";
     private const string InvalidHexMessage = "请输入 #RRGGBB 格式的颜色值。";
     private const string DuplicateMessage = "该颜色已在色板中。";
     private const string PlaceholderHex = "#RRGGBB";
 
     private readonly PaletteEditor _editor = new();
+    private readonly PaletteDragController _drag;
     private SettingsSession? _session;
     private int _expandedIndex = -1;
     private bool _adding;
@@ -57,19 +52,26 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
     private TextBlock? _activeError;
     private int? _activeIndex;
 
-    // Drag-to-reorder state.
-    private Point _dragStart;
-    private int _dragIndex = -1;
-    private bool _dragStarted;
-    private bool _suppressClick;
-
     public PaletteEditorView()
+        : this(new PaletteDragController())
     {
+    }
+
+    internal PaletteEditorView(PaletteDragController drag)
+    {
+        _drag = drag ?? throw new ArgumentNullException(nameof(drag));
         InitializeComponent();
+
+        _drag.MoveRequested += OnDragMoveRequested;
+        MouseMove += OnViewMouseMove;
+        MouseLeftButtonUp += OnViewMouseLeftButtonUp;
         Render();
     }
 
     internal IReadOnlyList<string> Colors => _editor.Colors;
+
+    /// <summary>Drag state machine; exposed for the drag tests.</summary>
+    internal PaletteDragController Drag => _drag;
 
     /// <summary>Binds the view to the session and shows the current palette.</summary>
     internal void Initialize(SettingsSession session)
@@ -321,14 +323,20 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         AutomationProperties.SetName(swatch, $"色板颜色 {hex}");
         swatch.MouseLeftButtonUp += (_, e) =>
         {
-            if (_suppressClick)
+            if (_drag.ConsumeClickSuppression())
             {
-                _suppressClick = false;
                 return;
             }
 
             ToggleExpanded(index);
             e.Handled = true;
+        };
+        swatch.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                _drag.BeginTracking(swatch, index, e.GetPosition(this));
+            }
         };
 
         var delete = new Button
@@ -364,15 +372,19 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         host.MouseEnter += (_, _) => delete.Visibility = Visibility.Visible;
         host.MouseLeave += (_, _) => delete.Visibility = Visibility.Collapsed;
 
-        host.PreviewMouseLeftButtonDown += (_, e) => BeginDragTracking(index, e);
-        host.MouseMove += (_, e) => StartDrag(host, index, e);
         host.AllowDrop = true;
         host.DragOver += (_, e) =>
         {
-            e.Effects = _dragIndex >= 0 ? DragDropEffects.Move : DragDropEffects.None;
+            e.Effects = _drag.CanDrop ? DragDropEffects.Move : DragDropEffects.None;
             e.Handled = true;
         };
-        host.Drop += (_, e) => OnSwatchDrop(index, e);
+        host.Drop += (_, e) =>
+        {
+            if (_drag.Drop(index, e.Data))
+            {
+                e.Handled = true;
+            }
+        };
 
         return host;
     }
@@ -449,7 +461,9 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
         {
             Width = 96,
             MaxLength = 7,
-            Text = hex ?? PlaceholderHex,
+            // The new-colour draft starts empty; only the placeholder shows
+            // #RRGGBB so Enter does not immediately fail on the literal text.
+            Text = hex ?? string.Empty,
             Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -729,61 +743,20 @@ internal sealed partial class PaletteEditorView : UserControl, IDisposable
 
     private void OnAddRequested(object sender, RoutedEventArgs e) => BeginAdd();
 
-    private void BeginDragTracking(int index, MouseButtonEventArgs e)
+    private void OnDragMoveRequested(int fromIndex, int toIndex) => MoveColor(fromIndex, toIndex);
+
+    // Listening on the view (not the swatch) keeps tracking alive when the
+    // pointer leaves the 20x20 swatch quickly; no mouse capture is used because
+    // that would swallow the swatch and delete-button clicks.
+    private void OnViewMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left)
+        if (_drag.StartDrag(e.GetPosition(this), e.LeftButton == MouseButtonState.Pressed))
         {
-            return;
-        }
-
-        _dragStart = e.GetPosition(this);
-        _dragIndex = index;
-        _dragStarted = false;
-    }
-
-    private void StartDrag(FrameworkElement source, int index, MouseEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed || _dragStarted || _dragIndex != index)
-        {
-            return;
-        }
-
-        var position = e.GetPosition(this);
-        if (Math.Abs(position.X - _dragStart.X) < DragThreshold
-            && Math.Abs(position.Y - _dragStart.Y) < DragThreshold)
-        {
-            return;
-        }
-
-        _dragStarted = true;
-        _suppressClick = true;
-        try
-        {
-            DragDrop.DoDragDrop(source, new DataObject(DragFormat, index), DragDropEffects.Move);
-        }
-        finally
-        {
-            // A cancelled drag (Esc or a drop outside a swatch) leaves the
-            // palette untouched: DoDragDrop returns without raising Drop. Clear
-            // the click suppression once input processing resumes so the next
-            // real click on a swatch still expands it.
-            _dragStarted = false;
-            _dragIndex = -1;
-            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => _suppressClick = false));
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(_drag.ClearClickSuppression));
         }
     }
 
-    private void OnSwatchDrop(int targetIndex, DragEventArgs e)
-    {
-        if (_disposed || !e.Data.GetDataPresent(DragFormat)
-            || e.Data.GetData(DragFormat) is not int sourceIndex)
-        {
-            return;
-        }
-
-        MoveColor(sourceIndex, targetIndex);
-        e.Handled = true;
-    }
+    private void OnViewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => _drag.EndClick();
 
     private bool IsDuplicate(int exceptIndex, string hex)
     {
