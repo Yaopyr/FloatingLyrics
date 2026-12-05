@@ -159,6 +159,12 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     /// <summary>Switches the inspector to one of the three sections (0-based).</summary>
     internal void SelectSection(int index) => InspectorTabs.SelectedIndex = index;
 
+    /// <summary>
+    /// Inspector width from design doc section 6: 380 px normally, shrinking to
+    /// 340 px when the window is at its 900 px minimum.
+    /// </summary>
+    internal static double InspectorWidthFor(double windowWidth) => windowWidth <= 900 ? 340 : 380;
+
     /// <summary>Title of the panel that is currently visible in the inspector.</summary>
     internal string? VisibleSectionTitle => InspectorTabs.SelectedIndex switch
     {
@@ -205,6 +211,8 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
             return;
         }
 
+        BodyGrid.ColumnDefinitions[2].Width = new GridLength(InspectorWidthFor(ActualWidth));
+
         if (!ReferenceEquals(Stage.Config, _session.Current))
         {
             Stage.Config = _session.Current;
@@ -227,6 +235,16 @@ internal sealed partial class StageSettingsWindow : HandyControl.Controls.Window
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e) => _theme.Detach();
+
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!IsInitialized)
+        {
+            return;
+        }
+
+        BodyGrid.ColumnDefinitions[2].Width = new GridLength(InspectorWidthFor(e.NewSize.Width));
+    }
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {

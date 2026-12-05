@@ -23,6 +23,7 @@
            SnapsToDevicePixels="True"
            UseLayoutRounding="True"
            Loaded="OnWindowLoaded"
+           SizeChanged="OnWindowSizeChanged"
            Closing="OnWindowClosing"
            Closed="OnWindowClosed">
     <hc:Window.NonClientAreaContent>
@@ -92,7 +93,7 @@
         </Border>
     </hc:Window.NonClientAreaContent>
 
-    <Grid Background="{DynamicResource ThemeTokens.WindowBackground}">
+    <Grid x:Name="BodyGrid" Background="{DynamicResource ThemeTokens.WindowBackground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="28" />
