@@ -40,24 +40,11 @@ public partial class AppearancePage : SettingsPageBase
         new("暖阳", PalettePreset.Warm),
     ];
 
-    private static readonly SettingOption[] ColorModeOptions =
-    [
-        new("单色", ColorMode.SingleColor),
-        new("随机彩色", ColorMode.RandomColor),
-    ];
-
     private static readonly SettingOption[] FontSizeVariationModeOptions =
     [
         new("关闭", FontSizeVariationMode.Off),
         new("整句随机", FontSizeVariationMode.WholeLine),
         new("逐字随机", FontSizeVariationMode.PerCharacter),
-    ];
-
-    private static readonly SettingOption[] SplitModeOptions =
-    [
-        new("自动", LyricSplitMode.Auto),
-        new("按字", LyricSplitMode.Character),
-        new("按词", LyricSplitMode.Word),
     ];
 
     private readonly List<SettingOption> _fonts = [];
@@ -95,8 +82,6 @@ public partial class AppearancePage : SettingsPageBase
 
         OutlineEnabledSwitch.Checked += OnToggleChanged;
         OutlineEnabledSwitch.Unchecked += OnToggleChanged;
-        TranslationSwitch.Checked += OnToggleChanged;
-        TranslationSwitch.Unchecked += OnToggleChanged;
 
         LoadFonts();
         LoadOptions();
@@ -161,16 +146,13 @@ public partial class AppearancePage : SettingsPageBase
     private void LoadOptions()
     {
         WeightBox.ItemsSource = _weights.ToArray();
-        ColorModeBox.ItemsSource = ColorModeOptions;
         PaletteBox.ItemsSource = PaletteOptions;
         FontSizeVariationModeBox.ItemsSource = FontSizeVariationModeOptions;
-        SplitModeBox.ItemsSource = SplitModeOptions;
     }
 
     private void LoadFromConfig()
     {
         var appearance = Config.Current.Appearance;
-        var lyrics = Config.Current.Lyrics;
 
         _loading = true;
         try
@@ -184,13 +166,12 @@ public partial class AppearancePage : SettingsPageBase
             WeightBox.SelectedValue = appearance.FontWeight;
             OpacityBox.Value = appearance.Opacity * 100.0;
             OpacitySlider.Value = appearance.Opacity * 100.0;
-            ColorModeBox.SelectedValue = appearance.ColorMode;
+            SingleColorModeRadio.IsChecked = appearance.ColorMode == ColorMode.SingleColor;
+            RandomColorModeRadio.IsChecked = appearance.ColorMode != ColorMode.SingleColor;
             PaletteBox.SelectedValue = appearance.Palette;
             _singleColorField.SelectedColor = ParseColor(appearance.SingleColor, Colors.White);
-            SingleColorPanel.IsEnabled = appearance.ColorMode == ColorMode.SingleColor;
             OutlineEnabledSwitch.IsChecked = appearance.OutlineEnabled;
             _outlineColorField.SelectedColor = ParseColor(appearance.OutlineColor, Colors.Blue);
-            OutlineColorPanel.IsEnabled = appearance.OutlineEnabled;
             OutlineThicknessBox.Value = appearance.OutlineThickness;
             OutlineThicknessSlider.Value = appearance.OutlineThickness;
             GlowBox.Value = appearance.GlowStrength * 100.0;
@@ -198,11 +179,7 @@ public partial class AppearancePage : SettingsPageBase
             FontSizeVariationModeBox.SelectedValue = appearance.FontSizeVariationMode;
             VariationBox.Value = appearance.FontSizeVariation * 100.0;
             VariationSlider.Value = appearance.FontSizeVariation * 100.0;
-            var variationEnabled = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
-            VariationSlider.IsEnabled = variationEnabled;
-            VariationBox.IsEnabled = variationEnabled;
-            SplitModeBox.SelectedValue = lyrics.SplitMode;
-            TranslationSwitch.IsChecked = lyrics.ShowTranslation;
+            UpdateDependentPanels();
         }
         finally
         {
@@ -219,9 +196,10 @@ public partial class AppearancePage : SettingsPageBase
 
         var fontFamily = FontBox.SelectedValue as string;
         var weight = WeightBox.SelectedValue as string;
-        var colorMode = ColorModeBox.SelectedValue;
+        var colorMode = RandomColorModeRadio.IsChecked == true
+            ? ColorMode.RandomColor
+            : ColorMode.SingleColor;
         var palette = PaletteBox.SelectedValue;
-        var splitMode = SplitModeBox.SelectedValue;
         var variationMode = FontSizeVariationModeBox.SelectedValue as FontSizeVariationMode?;
 
         _applying = true;
@@ -243,10 +221,7 @@ public partial class AppearancePage : SettingsPageBase
 
                 appearance.Opacity =
                     (OpacityBox.Value ?? config.Appearance.Opacity * 100.0) / 100.0;
-                if (colorMode is ColorMode mode)
-                {
-                    appearance.ColorMode = mode;
-                }
+                appearance.ColorMode = colorMode;
 
                 if (palette is PalettePreset preset)
                 {
@@ -267,12 +242,6 @@ public partial class AppearancePage : SettingsPageBase
                     appearance.FontSizeVariationMode = sizeVariationMode;
                 }
 
-                if (splitMode is LyricSplitMode split)
-                {
-                    config.Lyrics.SplitMode = split;
-                }
-
-                config.Lyrics.ShowTranslation = TranslationSwitch.IsChecked == true;
             });
         }
         finally
@@ -280,15 +249,20 @@ public partial class AppearancePage : SettingsPageBase
             _applying = false;
         }
 
-        if (variationMode is { } mode)
-        {
-            var variationEnabled = mode != FontSizeVariationMode.Off;
-            VariationSlider.IsEnabled = variationEnabled;
-            VariationBox.IsEnabled = variationEnabled;
-        }
+        UpdateDependentPanels();
+    }
 
-        SingleColorPanel.IsEnabled = colorMode is ColorMode.SingleColor;
-        OutlineColorPanel.IsEnabled = OutlineEnabledSwitch.IsChecked == true;
+    private void UpdateDependentPanels()
+    {
+        var singleColor = RandomColorModeRadio.IsChecked != true;
+        SingleColorPanel.Visibility = singleColor ? Visibility.Visible : Visibility.Collapsed;
+        PalettePanel.Visibility = singleColor ? Visibility.Collapsed : Visibility.Visible;
+        OutlineSettingsPanel.Visibility = OutlineEnabledSwitch.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        VariationPanel.Visibility = FontSizeVariationModeBox.SelectedValue is FontSizeVariationMode.Off
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private void OnNumericChanged(NumberBox box, double currentValue)
@@ -312,6 +286,16 @@ public partial class AppearancePage : SettingsPageBase
                 _loading = false;
             }
 
+            return;
+        }
+
+        ApplyFromControls();
+    }
+
+    private void OnColorModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
             return;
         }
 

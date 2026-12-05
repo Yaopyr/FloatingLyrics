@@ -16,6 +16,7 @@ namespace FloatingLyrics.App.Settings;
 internal sealed class SettingsPageProvider : INavigationViewPageProvider, IDisposable
 {
     private readonly ConfigService _config;
+    private readonly OverlayManager _overlay;
     private readonly MonitorService _monitors;
     private readonly LyricEngine _engine;
     private readonly HotkeyManager _hotkeys;
@@ -25,12 +26,14 @@ internal sealed class SettingsPageProvider : INavigationViewPageProvider, IDispo
 
     public SettingsPageProvider(
         ConfigService config,
+        OverlayManager overlay,
         MonitorService monitors,
         LyricEngine engine,
         HotkeyManager hotkeys,
         Action<string, bool> notify)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
@@ -51,7 +54,11 @@ internal sealed class SettingsPageProvider : INavigationViewPageProvider, IDispo
         }
 
         Page? page = null;
-        if (pageType == typeof(PlaybackPage))
+        if (pageType == typeof(OverviewPage))
+        {
+            page = new OverviewPage(_config, _overlay, _engine, _notify);
+        }
+        else if (pageType == typeof(PlaybackPage))
         {
             page = new PlaybackPage(_config, _engine, _notify);
         }

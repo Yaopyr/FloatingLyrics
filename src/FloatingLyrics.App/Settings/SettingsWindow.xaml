@@ -5,10 +5,10 @@
                  xmlns:pages="clr-namespace:FloatingLyrics.App.Settings.Pages"
                  Title="浮动歌词设置"
                  Icon="pack://application:,,,/app.ico"
-                 Width="1000"
-                 Height="700"
-                 MinWidth="900"
-                 MinHeight="600"
+                 Width="1280"
+                 Height="780"
+                 MinWidth="1120"
+                 MinHeight="680"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica"
                  WindowCornerPreference="Round"
@@ -16,12 +16,22 @@
                  Closing="OnWindowClosing"
                  Closed="OnWindowClosed">
     <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="300" />
+        </Grid.ColumnDefinitions>
+
         <ui:NavigationView x:Name="RootNavigation"
+                           Grid.Column="0"
                            TitleBar="{Binding ElementName=RootTitleBar}"
-                           PaneDisplayMode="LeftMinimal"
-                           IsPaneOpen="False">
+                           PaneDisplayMode="Left"
+                           IsPaneOpen="True">
             <ui:NavigationView.MenuItems>
-                <ui:NavigationViewItem Content="播放"
+                <ui:NavigationViewItem Content="概览"
+                                       Icon="{ui:SymbolIcon Home24}"
+                                       TargetPageType="{x:Type pages:OverviewPage}"
+                                       NavigationCacheMode="Required" />
+                <ui:NavigationViewItem Content="播放与歌词"
                                        Icon="{ui:SymbolIcon Play24}"
                                        TargetPageType="{x:Type pages:PlaybackPage}"
                                        NavigationCacheMode="Required" />
@@ -29,13 +39,13 @@
                                        Icon="{ui:SymbolIcon TextFont24}"
                                        TargetPageType="{x:Type pages:AppearancePage}"
                                        NavigationCacheMode="Required" />
-                <ui:NavigationViewItem Content="动效"
-                                       Icon="{ui:SymbolIcon SlideMultiple24}"
-                                       TargetPageType="{x:Type pages:AnimationPage}"
-                                       NavigationCacheMode="Required" />
                 <ui:NavigationViewItem Content="布局"
                                        Icon="{ui:SymbolIcon DesktopMac24}"
                                        TargetPageType="{x:Type pages:LayoutPage}"
+                                       NavigationCacheMode="Required" />
+                <ui:NavigationViewItem Content="动画与特效"
+                                       Icon="{ui:SymbolIcon SlideMultiple24}"
+                                       TargetPageType="{x:Type pages:AnimationPage}"
                                        NavigationCacheMode="Required" />
                 <ui:NavigationViewItem Content="系统"
                                        Icon="{ui:SymbolIcon Settings24}"
@@ -49,19 +59,79 @@
             </ui:NavigationView.ContentOverlay>
         </ui:NavigationView>
 
+        <Border Grid.Column="1" Padding="20,0,20,20" Margin="0,52,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Text="预览" FontSize="20" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                <TextBlock Grid.Row="1" Text="示例歌词会跟随当前外观设置"
+                           Margin="0,4,0,14" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                <Border Grid.Row="2" Height="300" CornerRadius="10"
+                        Background="#FF17191F" BorderThickness="1"
+                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+                    <Grid Margin="16">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="PreviewPrimaryText"
+                                       Text="让歌词漂浮在屏幕之上"
+                                       FontSize="28" FontWeight="SemiBold"
+                                       TextAlignment="Center" TextWrapping="Wrap"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock x:Name="PreviewSecondaryText"
+                                       Text="实时预览 · FloatingLyrics"
+                                       Margin="0,18,0,0" FontSize="13"
+                                       TextAlignment="Center" TextWrapping="Wrap"
+                                       HorizontalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="示例歌词" VerticalAlignment="Bottom"
+                                   HorizontalAlignment="Left" FontSize="11"
+                                   Foreground="#88FFFFFF" />
+                    </Grid>
+                </Border>
+
+                <UniformGrid Grid.Row="3" Columns="2" Margin="0,12,0,0">
+                    <ui:Button Content="重播示例" Margin="0,0,5,0"
+                               Click="OnReplayPreviewClick" />
+                    <ui:Button x:Name="PreviewButton" Content="在桌面上预览"
+                               Appearance="Primary" Margin="5,0,0,0"
+                               Click="OnPreviewClick" />
+                </UniformGrid>
+
+                <TextBlock Grid.Row="4" Margin="2,10,2,0" FontSize="12"
+                           TextWrapping="Wrap"
+                           Text="右侧为简化预览；桌面预览可检查真实动画、透视与随机落点。预览不会控制音乐播放。"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                <Border Grid.Row="5" Padding="12,10" CornerRadius="6"
+                        Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                    <StackPanel>
+                        <TextBlock Text="所有更改自动保存" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="包括外观、布局、动画与全局热键"
+                                   Margin="0,3,0,0" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
         <ui:TitleBar x:Name="RootTitleBar"
+                     Grid.ColumnSpan="2"
                      Title="浮动歌词设置"
                      Header="修改后自动保存"
                      ShowMaximize="False">
             <ui:TitleBar.Icon>
                 <ui:ImageIcon Source="pack://application:,,,/app.ico" />
             </ui:TitleBar.Icon>
-            <ui:TitleBar.TrailingContent>
-                <ui:Button x:Name="PreviewButton"
-                           Content="实时预览"
-                           Appearance="Transparent"
-                           Click="OnPreviewClick" />
-            </ui:TitleBar.TrailingContent>
         </ui:TitleBar>
     </Grid>
 </ui:FluentWindow>

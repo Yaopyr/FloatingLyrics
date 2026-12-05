@@ -4,632 +4,328 @@
              xmlns:settings="clr-namespace:FloatingLyrics.App.Settings"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              Background="Transparent">
-    <ScrollViewer VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled"
-                  Padding="32,24">
-        <StackPanel MaxWidth="900">
-
-            <Grid Margin="0,0,0,16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="28,24">
+        <StackPanel MaxWidth="760">
+            <Grid Margin="0,0,0,20">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <StackPanel>
-                    <TextBlock Text="动效" FontSize="20" FontWeight="SemiBold"
+                    <TextBlock Text="动画与特效" FontSize="26" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <TextBlock Text="配置歌词的入场、退场与漂浮节奏。"
-                               Margin="0,4,0,0" FontSize="12"
+                    <TextBlock Text="先选择整体风格，再按需调整出现、消失、持续运动和高级效果。"
+                               Margin="0,5,0,0" FontSize="13" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <ui:Button Grid.Column="1" Content="恢复默认" Appearance="Secondary"
-                           VerticalAlignment="Center" Click="OnResetPageClick" />
+                <ui:Button Grid.Column="1" Content="重置本页" VerticalAlignment="Top"
+                           Click="OnResetPageClick" />
             </Grid>
 
-            <TextBlock Text="入场效果" Margin="0,0,0,8" FontSize="16" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="弹性缩放" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="逐字出现时回弹"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ElasticSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="弹性缩放" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="旋转" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="逐字出现时轻微摆动"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="RotateSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="旋转" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="飞入" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="逐字从下方进入"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="FlyInSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="飞入" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="彩色光晕" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="随机彩色模式下发光"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ColorGlowSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="彩色光晕" />
-            </ui:CardControl>
-
-            <TextBlock Text="退场效果" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="淡出" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="整句逐渐消失"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitFadeSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="淡出" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="散开" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="字符向外散开"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitScatterSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="散开" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="上浮" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="字符向上漂浮"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitFloatUpSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="上浮" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="缩小" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="字符缩小消失"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitShrinkSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="缩小" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="逐字反向" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="按出场顺序反向退场"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitReverseSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="逐字反向" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="尘埃" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="碎成尘埃消散"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitDustSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="尘埃" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="故障色差" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="红蓝通道水平错位，边缘出现彩边"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitGlitchRgbSplitSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="故障色差" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="故障切片" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="整行切成横条，随机水平错位"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitGlitchSliceSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="故障切片" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="故障雪花" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="噪点抹除，歌词像信号丢失般消失"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="ExitGlitchStaticSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="故障雪花" />
-            </ui:CardControl>
-
-            <TextBlock Text="可同时勾选多种效果，每次歌词结束时随机选择一种（至少保留一个）；“淡出”的时长由“旧句淡出时长”控制。"
-                       FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-
-            <TextBlock Text="节奏" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="动画速度倍率" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Slider x:Name="SpeedSlider" Width="220" Minimum="0.3" Maximum="2"
-                            SmallChange="0.01" VerticalAlignment="Center"
-                            AutomationProperties.Name="动画速度倍率" />
-                    <ui:NumberBox x:Name="SpeedBox" Width="90" Minimum="0.3" Maximum="2"
-                                  MaxDecimalPlaces="2" SmallChange="0.01" Margin="12,0,0,0"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="动画速度倍率（数值输入）" />
-                    <TextBlock Text="×" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="位置抖动" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Slider x:Name="JitterPixelsSlider" Width="220" Minimum="0" Maximum="8"
-                            SmallChange="0.1" VerticalAlignment="Center"
-                            AutomationProperties.Name="位置抖动" />
-                    <ui:NumberBox x:Name="JitterPixelsBox" Width="90" Minimum="0" Maximum="8"
-                                  MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="位置抖动（数值输入）" />
-                    <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="旋转抖动" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Slider x:Name="JitterDegreesSlider" Width="220" Minimum="0" Maximum="10"
-                            SmallChange="0.1" VerticalAlignment="Center"
-                            AutomationProperties.Name="旋转抖动" />
-                    <ui:NumberBox x:Name="JitterDegreesBox" Width="90" Minimum="0" Maximum="10"
-                                  MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="旋转抖动（数值输入）" />
-                    <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="旧句淡出时长" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Slider x:Name="FadeOutSlider" Width="220" Minimum="0" Maximum="1000"
-                            TickFrequency="1" IsSnapToTickEnabled="True"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="旧句淡出时长" />
-                    <ui:NumberBox x:Name="FadeOutBox" Width="90" Minimum="0" Maximum="1000"
-                                  MaxDecimalPlaces="0" Margin="12,0,0,0"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="旧句淡出时长（数值输入）" />
-                    <TextBlock Text="ms" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </ui:CardControl>
-
-            <TextBlock Text="音乐律动" Margin="0,16,0,8" FontSize="16" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="音乐律动" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="歌词随系统正在播放的声音起伏；仅在歌词显示且音乐播放时采集系统声音，不保存内容。"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch x:Name="MusicReactiveSwitch" VerticalAlignment="Center"
-                                 AutomationProperties.Name="音乐律动" />
-            </ui:CardControl>
-
-            <ui:CardControl Focusable="False" Margin="0,0,0,8"
-                            IsEnabled="{Binding IsChecked, ElementName=MusicReactiveSwitch}">
-                <ui:CardControl.Header>
-                    <StackPanel>
-                        <TextBlock Text="律动强度" FontSize="14" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        <TextBlock Text="数值越大，鼓点与逐字大小的起伏越明显；独占模式或受保护音频下会自动改用歌词节奏。"
-                                   Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </ui:CardControl.Header>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Slider x:Name="MusicReactiveIntensitySlider" Width="220" Minimum="0" Maximum="30"
-                            TickFrequency="1" IsSnapToTickEnabled="True"
-                            VerticalAlignment="Center"
-                            AutomationProperties.Name="律动强度" />
-                    <ui:NumberBox x:Name="MusicReactiveIntensityBox" Width="90" Minimum="0" Maximum="30"
-                                  MaxDecimalPlaces="0" Margin="12,0,0,0"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="律动强度（数值输入）" />
-                    <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </ui:CardControl>
-
-            <ui:CardExpander Header="3D 透视" Margin="0,16,0,12">
+            <ui:Card Padding="20" Margin="0,0,0,16">
                 <StackPanel>
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="3D 透视" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock Text="每句随机角度"
-                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <ui:ToggleSwitch x:Name="Perspective3DSwitch" VerticalAlignment="Center"
-                                         AutomationProperties.Name="3D 透视" />
-                    </ui:CardControl>
-
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8"
-                                    IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="偏航角上限" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="PerspectiveYawSlider" Width="220" Minimum="0" Maximum="60"
-                                    TickFrequency="1" IsSnapToTickEnabled="True"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="偏航角上限" />
-                            <ui:NumberBox x:Name="PerspectiveYawBox" Width="90" Minimum="0" Maximum="60"
-                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="偏航角上限（数值输入）" />
-                            <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </ui:CardControl>
-
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8"
-                                    IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="俯仰角上限" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="PerspectivePitchSlider" Width="220" Minimum="0" Maximum="40"
-                                    TickFrequency="1" IsSnapToTickEnabled="True"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="俯仰角上限" />
-                            <ui:NumberBox x:Name="PerspectivePitchBox" Width="90" Minimum="0" Maximum="40"
-                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="俯仰角上限（数值输入）" />
-                            <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </ui:CardControl>
-
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8"
-                                    IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="滚转角上限" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="PerspectiveRollSlider" Width="220" Minimum="0" Maximum="20"
-                                    SmallChange="0.1" VerticalAlignment="Center"
-                                    AutomationProperties.Name="滚转角上限" />
-                            <ui:NumberBox x:Name="PerspectiveRollBox" Width="90" Minimum="0" Maximum="20"
-                                          MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="滚转角上限（数值输入）" />
-                            <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </ui:CardControl>
-
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8"
-                                    IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="透视强度" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="PerspectiveStrengthSlider" Width="220" Minimum="0" Maximum="100"
-                                    TickFrequency="1" IsSnapToTickEnabled="True"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="透视强度" />
-                            <ui:NumberBox x:Name="PerspectiveStrengthBox" Width="90" Minimum="0" Maximum="100"
-                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="透视强度（数值输入）" />
-                            <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </ui:CardControl>
-
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8"
-                                    IsEnabled="{Binding IsChecked, ElementName=Perspective3DSwitch}">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="透视方向" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <ComboBox x:Name="PerspectiveDirectionBox" DisplayMemberPath="Label"
-                                  SelectedValuePath="Value" MinWidth="260" VerticalAlignment="Center"
-                                  AutomationProperties.Name="透视方向"
-                                  SelectionChanged="OnSelectionChanged" />
-                    </ui:CardControl>
-
-                    <TextBlock Text="每句在设定上限的 35%–100% 之间随机倾斜；默认值以可读性优先。拉高上限会增强透视，过高时远侧文字可能拥挤；关闭后完全平铺。"
-                               FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Text="风格预设" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="会同时覆盖外观与动画，不影响歌词、布局、播放来源和热键。"
+                               Margin="0,4,0,12" FontSize="12" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <UniformGrid Columns="3">
+                        <ui:Button Tag="Clean" Content="简洁清晰" Margin="0,0,6,0" Click="OnPresetClick" />
+                        <ui:Button Tag="Floating" Content="轻盈漂浮" Margin="6,0" Click="OnPresetClick" />
+                        <ui:Button Tag="Glitch" Content="故障艺术" Margin="6,0,0,0" Click="OnPresetClick" />
+                    </UniformGrid>
                 </StackPanel>
-            </ui:CardExpander>
+            </ui:Card>
 
-            <ui:CardExpander Header="漂浮与抖动">
+            <TextBlock Text="出现效果" Margin="0,0,0,8" FontSize="17" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ui:Card Padding="20" Margin="0,0,0,16">
                 <StackPanel>
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="漂浮晃动" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock Text="整句：整行一起漂浮晃动；单字：每个字独立漂浮、独立抖动。"
-                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <ComboBox x:Name="MotionModeBox" DisplayMemberPath="Label"
-                                  SelectedValuePath="Value" MinWidth="260" VerticalAlignment="Center"
-                                  AutomationProperties.Name="漂浮晃动"
-                                  SelectionChanged="OnSelectionChanged" />
-                    </ui:CardControl>
+                    <TextBlock Text="可同时勾选多种效果，它们会叠加在逐字出现过程中。"
+                               Margin="0,0,0,12" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <UniformGrid Columns="2">
+                        <CheckBox x:Name="ElasticSwitch" Content="弹性缩放：出现时轻微回弹" Margin="0,6" />
+                        <CheckBox x:Name="RotateSwitch" Content="轻微旋转：出现时摆动" Margin="0,6" />
+                        <CheckBox x:Name="FlyInSwitch" Content="随机飞入：从不同方向进入" Margin="0,6" />
+                        <CheckBox x:Name="ColorGlowSwitch" Content="彩色光晕：使用当前颜色发光" Margin="0,6" />
+                    </UniformGrid>
+                    <Grid Margin="0,16,0,4">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="动画速度" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="SpeedSlider" Width="200" Minimum="0.3" Maximum="2"
+                                    SmallChange="0.01" VerticalAlignment="Center" AutomationProperties.Name="动画速度倍率" />
+                            <ui:NumberBox x:Name="SpeedBox" Width="82" Minimum="0.3" Maximum="2"
+                                          MaxDecimalPlaces="2" SmallChange="0.01" Margin="12,0,0,0"
+                                          AutomationProperties.Name="动画速度倍率（数值输入）" />
+                            <TextBlock Text="×" Margin="6,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </ui:Card>
 
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="漂浮幅度" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="FloatAmplitudeSlider" Width="220" Minimum="0" Maximum="16"
-                                    SmallChange="0.1" VerticalAlignment="Center"
-                                    AutomationProperties.Name="漂浮幅度" />
-                            <ui:NumberBox x:Name="FloatAmplitudeBox" Width="90" Minimum="0" Maximum="16"
+            <TextBlock Text="消失效果" Margin="0,0,0,8" FontSize="17" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ui:Card Padding="20" Margin="0,0,0,16">
+                <StackPanel>
+                    <RadioButton x:Name="FixedExitModeRadio" Content="固定一种效果"
+                                 GroupName="ExitMode" Checked="OnExitModeChanged" />
+                    <RadioButton x:Name="RandomExitModeRadio" Content="每句随机一种效果"
+                                 GroupName="ExitMode" Margin="0,12,0,0" Checked="OnExitModeChanged" />
+                    <StackPanel x:Name="FixedExitPanel" Margin="0,16,0,0">
+                        <TextBlock Text="退场效果" Margin="0,0,0,6" FontSize="13"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <ComboBox x:Name="FixedExitEffectBox" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                  MinWidth="260" HorizontalAlignment="Left"
+                                  SelectionChanged="OnFixedExitEffectChanged" AutomationProperties.Name="固定退场效果" />
+                    </StackPanel>
+                    <StackPanel x:Name="RandomExitPanel" Margin="0,16,0,0">
+                        <TextBlock Text="随机范围（至少选择两种）" Margin="0,0,0,6" FontSize="13"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <UniformGrid Columns="3">
+                            <CheckBox x:Name="ExitFadeSwitch" Content="淡出" Margin="0,6" />
+                            <CheckBox x:Name="ExitScatterSwitch" Content="散开" Margin="0,6" />
+                            <CheckBox x:Name="ExitFloatUpSwitch" Content="上浮" Margin="0,6" />
+                            <CheckBox x:Name="ExitShrinkSwitch" Content="缩小" Margin="0,6" />
+                            <CheckBox x:Name="ExitReverseSwitch" Content="逐字反向" Margin="0,6" />
+                            <CheckBox x:Name="ExitDustSwitch" Content="尘埃" Margin="0,6" />
+                            <CheckBox x:Name="ExitGlitchRgbSplitSwitch" Content="故障色差" Margin="0,6" />
+                            <CheckBox x:Name="ExitGlitchSliceSwitch" Content="故障切片" Margin="0,6" />
+                            <CheckBox x:Name="ExitGlitchStaticSwitch" Content="故障雪花" Margin="0,6" />
+                        </UniformGrid>
+                    </StackPanel>
+                    <Grid Margin="0,16,0,4">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="淡出时长" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="FadeOutSlider" Width="200" Minimum="0" Maximum="1000"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    AutomationProperties.Name="淡出时长" />
+                            <ui:NumberBox x:Name="FadeOutBox" Width="82" Minimum="0" Maximum="1000"
+                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
+                                          AutomationProperties.Name="淡出时长（数值输入）" />
+                            <TextBlock Text="ms" Margin="6,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </ui:Card>
+
+            <TextBlock Text="持续运动" Margin="0,0,0,8" FontSize="17" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <ui:Card Padding="20,8" Margin="0,0,0,12">
+                <StackPanel>
+                    <Grid Margin="0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="漂浮方式" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ComboBox x:Name="MotionModeBox" Grid.Column="1" DisplayMemberPath="Label"
+                                  SelectedValuePath="Value" MinWidth="260" HorizontalAlignment="Right"
+                                  SelectionChanged="OnSelectionChanged" AutomationProperties.Name="漂浮方式" />
+                    </Grid>
+                    <Grid Margin="0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="漂浮幅度" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="FloatAmplitudeSlider" Width="200" Minimum="0" Maximum="16"
+                                    SmallChange="0.1" VerticalAlignment="Center" AutomationProperties.Name="漂浮幅度" />
+                            <ui:NumberBox x:Name="FloatAmplitudeBox" Width="82" Minimum="0" Maximum="16"
                                           MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
                                           AutomationProperties.Name="漂浮幅度（数值输入）" />
                             <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
-                    </ui:CardControl>
-
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="漂浮速度" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock Text="歌词在纵向缓慢起伏，幅度控制距离，速度控制节奏。"
-                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="FloatSpeedSlider" Width="220" Minimum="0.2" Maximum="2.5"
-                                    SmallChange="0.01" VerticalAlignment="Center"
-                                    AutomationProperties.Name="漂浮速度" />
-                            <ui:NumberBox x:Name="FloatSpeedBox" Width="90" Minimum="0.2" Maximum="2.5"
+                    </Grid>
+                    <Grid Margin="0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="漂浮速度" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="FloatSpeedSlider" Width="200" Minimum="0.2" Maximum="2.5"
+                                    SmallChange="0.01" VerticalAlignment="Center" AutomationProperties.Name="漂浮速度" />
+                            <ui:NumberBox x:Name="FloatSpeedBox" Width="82" Minimum="0.2" Maximum="2.5"
                                           MaxDecimalPlaces="2" SmallChange="0.01" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
                                           AutomationProperties.Name="漂浮速度（数值输入）" />
                             <TextBlock Text="×" Margin="6,0,0,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
-                    </ui:CardControl>
+                    </Grid>
+                </StackPanel>
+            </ui:Card>
 
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="抖动幅度" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock Text="叠加随机的微小位移，营造 2.5D 空间中的浮动感。"
-                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="ShakeAmplitudeSlider" Width="220" Minimum="0" Maximum="8"
-                                    SmallChange="0.1" VerticalAlignment="Center"
-                                    AutomationProperties.Name="抖动幅度" />
-                            <ui:NumberBox x:Name="ShakeAmplitudeBox" Width="90" Minimum="0" Maximum="8"
-                                          MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="抖动幅度（数值输入）" />
+            <ui:CardExpander Header="抖动细节" Margin="0,0,0,12" IsExpanded="False">
+                <StackPanel>
+                    <Grid Margin="0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="逐字位置抖动" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="JitterPixelsSlider" Width="190" Minimum="0" Maximum="8" SmallChange="0.1" />
+                            <ui:NumberBox x:Name="JitterPixelsBox" Width="82" Minimum="0" Maximum="8"
+                                          MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0" />
                             <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
-                    </ui:CardControl>
+                    </Grid>
+                    <Grid Margin="0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="逐字旋转抖动" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="JitterDegreesSlider" Width="190" Minimum="0" Maximum="10" SmallChange="0.1" />
+                            <ui:NumberBox x:Name="JitterDegreesBox" Width="82" Minimum="0" Maximum="10"
+                                          MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0" />
+                            <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="整句随机晃动" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="ShakeAmplitudeSlider" Width="190" Minimum="0" Maximum="8" SmallChange="0.1" />
+                            <ui:NumberBox x:Name="ShakeAmplitudeBox" Width="82" Minimum="0" Maximum="8"
+                                          MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0" />
+                            <TextBlock Text="px" Margin="6,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </ui:CardExpander>
 
-            <ui:CardExpander Header="故障特效" Margin="0,16,0,12">
+            <ui:CardExpander Header="3D 透视" Margin="0,0,0,12" IsExpanded="False">
                 <StackPanel>
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="显示期故障抽动" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock Text="歌词显示时偶尔抽一下，随即恢复清晰"
-                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="每句使用随机 3D 倾斜" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <ui:ToggleSwitch x:Name="Perspective3DSwitch" Grid.Column="1" />
+                    </Grid>
+                    <StackPanel x:Name="PerspectiveSettingsPanel" Margin="0,12,0,0">
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="透视方向" VerticalAlignment="Center" FontSize="14"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <ComboBox x:Name="PerspectiveDirectionBox" Grid.Column="1" DisplayMemberPath="Label"
+                                      SelectedValuePath="Value" MinWidth="240" HorizontalAlignment="Right"
+                                      SelectionChanged="OnSelectionChanged" />
+                        </Grid>
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="左右倾斜（偏航）" VerticalAlignment="Center" FontSize="13"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Slider x:Name="PerspectiveYawSlider" Width="180" Minimum="0" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" />
+                                <ui:NumberBox x:Name="PerspectiveYawBox" Width="78" Minimum="0" Maximum="60" MaxDecimalPlaces="0" Margin="12,0,0,0" />
+                                <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
-                        </ui:CardControl.Header>
-                        <ui:ToggleSwitch x:Name="GlitchBurstSwitch" VerticalAlignment="Center"
-                                         AutomationProperties.Name="显示期故障抽动" />
-                    </ui:CardControl>
-
-                    <ui:CardControl Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="常驻故障质感" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                <TextBlock Text="持续轻微色差与扫描线，可能影响可读性"
-                                           Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="前后倾斜（俯仰）" VerticalAlignment="Center" FontSize="13"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Slider x:Name="PerspectivePitchSlider" Width="180" Minimum="0" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" />
+                                <ui:NumberBox x:Name="PerspectivePitchBox" Width="78" Minimum="0" Maximum="40" MaxDecimalPlaces="0" Margin="12,0,0,0" />
+                                <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
-                        </ui:CardControl.Header>
-                        <ui:ToggleSwitch x:Name="GlitchPersistentSwitch" VerticalAlignment="Center"
-                                         AutomationProperties.Name="常驻故障质感" />
-                    </ui:CardControl>
-
-                    <ui:CardControl x:Name="GlitchIntensityRow" Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="故障强度" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Grid>
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="平面旋转（滚转）" VerticalAlignment="Center" FontSize="13"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Slider x:Name="PerspectiveRollSlider" Width="180" Minimum="0" Maximum="20" SmallChange="0.1" />
+                                <ui:NumberBox x:Name="PerspectiveRollBox" Width="78" Minimum="0" Maximum="20" MaxDecimalPlaces="1" SmallChange="0.1" Margin="12,0,0,0" />
+                                <TextBlock Text="°" Margin="6,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="GlitchIntensitySlider" Width="220" Minimum="0" Maximum="100"
-                                    TickFrequency="1" IsSnapToTickEnabled="True"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="故障强度" />
-                            <ui:NumberBox x:Name="GlitchIntensityBox" Width="90" Minimum="0" Maximum="100"
-                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="故障强度（数值输入）" />
-                            <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </ui:CardControl>
-
-                    <ui:CardControl x:Name="GlitchIntervalRow" Focusable="False" Margin="0,0,0,8">
-                        <ui:CardControl.Header>
-                            <StackPanel>
-                                <TextBlock Text="故障间隔" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Grid>
+                        <Grid Margin="0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <TextBlock Text="空间感强度" VerticalAlignment="Center" FontSize="13"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Slider x:Name="PerspectiveStrengthSlider" Width="180" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
+                                <ui:NumberBox x:Name="PerspectiveStrengthBox" Width="78" Minimum="0" Maximum="100" MaxDecimalPlaces="0" Margin="12,0,0,0" />
+                                <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
-                        </ui:CardControl.Header>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Slider x:Name="GlitchIntervalSlider" Width="220" Minimum="3" Maximum="15"
-                                    TickFrequency="1" IsSnapToTickEnabled="True"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="故障间隔" />
-                            <ui:NumberBox x:Name="GlitchIntervalBox" Width="90" Minimum="3" Maximum="15"
-                                          MaxDecimalPlaces="0" Margin="12,0,0,0"
-                                          VerticalAlignment="Center"
-                                          AutomationProperties.Name="故障间隔（数值输入）" />
-                            <TextBlock Text="s" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                        </StackPanel>
-                    </ui:CardControl>
-
-                    <TextBlock Text="抽动只在瞬间出现，不遮挡整句阅读；关闭时完全不生效。常驻质感会持续占用少量渲染开销。"
-                               FontSize="12" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                        <TextBlock Text="角度上限越高，纵深越明显；过高的角度可能降低远侧文字的可读性。"
+                                   Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
                 </StackPanel>
             </ui:CardExpander>
 
+            <ui:CardExpander Header="音乐律动" Margin="0,0,0,12" IsExpanded="False">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="歌词随系统声音起伏" FontSize="14"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="只在歌词显示且音乐播放时采集系统声音，不保存音频内容。"
+                                       FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="MusicReactiveSwitch" Grid.Column="1" />
+                    </Grid>
+                    <Grid x:Name="MusicReactiveSettingsPanel" Margin="0,16,0,4">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="律动强度" VerticalAlignment="Center" FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="MusicReactiveIntensitySlider" Width="200" Minimum="0" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" />
+                            <ui:NumberBox x:Name="MusicReactiveIntensityBox" Width="82" Minimum="0" Maximum="30" MaxDecimalPlaces="0" Margin="12,0,0,0" />
+                            <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </ui:CardExpander>
+
+            <ui:CardExpander Header="故障特效" Margin="0,0,0,16" IsExpanded="False">
+                <StackPanel>
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="显示期间随机抽动" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="短暂出现色差、切片或雪花，随后恢复清晰。" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="GlitchBurstSwitch" Grid.Column="1" />
+                    </Grid>
+                    <Grid Margin="0,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="常驻故障质感" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="持续轻微色差与扫描线，可能降低可读性。" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch x:Name="GlitchPersistentSwitch" Grid.Column="1" />
+                    </Grid>
+                    <Grid x:Name="GlitchIntensityRow" Margin="0,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="故障强度" VerticalAlignment="Center" FontSize="14" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="GlitchIntensitySlider" Width="200" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" />
+                            <ui:NumberBox x:Name="GlitchIntensityBox" Width="82" Minimum="0" Maximum="100" MaxDecimalPlaces="0" Margin="12,0,0,0" />
+                            <TextBlock Text="%" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid x:Name="GlitchIntervalRow" Margin="0,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="抽动间隔" VerticalAlignment="Center" FontSize="14" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Slider x:Name="GlitchIntervalSlider" Width="200" Minimum="3" Maximum="15" TickFrequency="1" IsSnapToTickEnabled="True" />
+                            <ui:NumberBox x:Name="GlitchIntervalBox" Width="82" Minimum="3" Maximum="15" MaxDecimalPlaces="0" Margin="12,0,0,0" />
+                            <TextBlock Text="s" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </ui:CardExpander>
         </StackPanel>
     </ScrollViewer>
 </settings:SettingsPageBase>

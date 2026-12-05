@@ -5,19 +5,20 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
+using CheckBox = System.Windows.Controls.CheckBox;
 using NumberBox = Wpf.Ui.Controls.NumberBox;
-using ToggleSwitch = Wpf.Ui.Controls.ToggleSwitch;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
 /// <summary>
-/// Layout settings. The monitor list is rebuilt from
-/// <see cref="MonitorService"/>; an empty selection means "all monitors".
+/// Layout settings with an explicit all-monitors/selected-monitors choice.
+/// The stored empty monitor list still means all monitors, but that implicit
+/// configuration detail is no longer exposed as an unexplained empty checklist.
 /// </summary>
 public partial class LayoutPage : SettingsPageBase
 {
     private readonly MonitorService _monitors;
-    private readonly List<ToggleSwitch> _monitorSwitches = [];
+    private readonly List<CheckBox> _monitorSwitches = [];
     private bool _loading = true;
     private bool _applying;
     private LayoutSnapshot _snapshot;
@@ -44,8 +45,6 @@ public partial class LayoutPage : SettingsPageBase
 
         AvoidOverlapSwitch.Checked += OnToggleChanged;
         AvoidOverlapSwitch.Unchecked += OnToggleChanged;
-        ShowTaskbarWidgetSwitch.Checked += OnToggleChanged;
-        ShowTaskbarWidgetSwitch.Unchecked += OnToggleChanged;
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -54,8 +53,7 @@ public partial class LayoutPage : SettingsPageBase
 
     protected override string SectionTitle => "布局";
 
-    protected override void ResetScope(AppConfig config) =>
-        SettingsResetScopes.ResetLayout(config);
+    protected override void ResetScope(AppConfig config) => SettingsResetScopes.ResetLayout(config);
 
     protected override void ReloadFromConfig() => LoadFromConfig();
 
@@ -76,15 +74,7 @@ public partial class LayoutPage : SettingsPageBase
 
     private void OnConfigChanged(AppConfig config)
     {
-        if (_loading || _applying)
-        {
-            return;
-        }
-
-        // Other pages raise the same event for their own sliders. Rebuilding
-        // here would recreate the monitor toggles and steal focus, so only
-        // react when a setting this page owns actually changed.
-        if (CaptureSnapshot().Equals(_snapshot))
+        if (_loading || _applying || CaptureSnapshot().Equals(_snapshot))
         {
             return;
         }
@@ -103,6 +93,7 @@ public partial class LayoutPage : SettingsPageBase
         try
         {
             RebuildMonitors();
+            UpdateMonitorPanelState();
         }
         finally
         {
@@ -126,8 +117,10 @@ public partial class LayoutPage : SettingsPageBase
             WidthRatioBox.Value = layout.MaxWidthRatio * 100.0;
             WidthRatioSlider.Value = layout.MaxWidthRatio * 100.0;
             AvoidOverlapSwitch.IsChecked = layout.AvoidOverlap;
-            ShowTaskbarWidgetSwitch.IsChecked = Config.Current.System.ShowTaskbarWidget;
+            AllMonitorsRadio.IsChecked = layout.Monitors.Count == 0;
+            SelectedMonitorsRadio.IsChecked = layout.Monitors.Count > 0;
             RebuildMonitors();
+            UpdateMonitorPanelState();
             _snapshot = CaptureSnapshot();
         }
         finally
@@ -145,8 +138,7 @@ public partial class LayoutPage : SettingsPageBase
             layout.Gap,
             layout.MaxWidthRatio,
             layout.AvoidOverlap,
-            string.Join('\u001F', layout.Monitors),
-            Config.Current.System.ShowTaskbarWidget);
+            string.Join('\u001F', layout.Monitors));
     }
 
     private void RebuildMonitors()
@@ -157,13 +149,8 @@ public partial class LayoutPage : SettingsPageBase
         var monitors = _monitors.GetMonitors();
         if (monitors.Count == 0)
         {
-            var emptyHint = new TextBlock
-            {
-                Text = "未检测到显示器",
-                FontSize = 12,
-            };
-            emptyHint.SetResourceReference(
-                TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            var emptyHint = new TextBlock { Text = "未检测到显示器", FontSize = 12 };
+            emptyHint.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
             MonitorPanel.Children.Add(emptyHint);
             return;
         }
@@ -177,44 +164,54 @@ public partial class LayoutPage : SettingsPageBase
                 label += "（主显示器）";
             }
 
-            var toggle = new ToggleSwitch
+            var toggle = new CheckBox
             {
                 Tag = monitor.Id,
                 IsChecked = selected.Contains(monitor.Id, StringComparer.OrdinalIgnoreCase),
-                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 10),
+                Content = new TextBlock
+                {
+                    Text = label,
+                    FontSize = 13,
+                    TextWrapping = TextWrapping.Wrap,
+                },
             };
             AutomationProperties.SetName(toggle, label);
             toggle.Checked += OnToggleChanged;
             toggle.Unchecked += OnToggleChanged;
             _monitorSwitches.Add(toggle);
-
-            // The monitor label can be long ("\\\\.\\DISPLAY1 · 2560×1440");
-            // a CardControl would clip it inside its fixed label column.
-            var row = new Grid
-            {
-                Margin = new Thickness(0, 0, 0, 8),
-            };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(1, GridUnitType.Star),
-            });
-            row.Children.Add(toggle);
-
-            var labelText = new TextBlock
-            {
-                Text = label,
-                Margin = new Thickness(10, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 13,
-                TextWrapping = TextWrapping.Wrap,
-            };
-            labelText.SetResourceReference(
-                TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-            Grid.SetColumn(labelText, 1);
-            row.Children.Add(labelText);
-            MonitorPanel.Children.Add(row);
+            MonitorPanel.Children.Add(toggle);
         }
+    }
+
+    private void OnMonitorModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        if (SelectedMonitorsRadio.IsChecked == true
+            && _monitorSwitches.Count > 0
+            && _monitorSwitches.All(toggle => toggle.IsChecked != true))
+        {
+            var fallback = _monitorSwitches.FirstOrDefault(toggle =>
+                toggle.Tag is string id
+                && _monitors.GetMonitors().Any(monitor =>
+                    monitor.IsPrimary && string.Equals(monitor.Id, id, StringComparison.OrdinalIgnoreCase)))
+                ?? _monitorSwitches[0];
+            _loading = true;
+            try
+            {
+                fallback.IsChecked = true;
+            }
+            finally
+            {
+                _loading = false;
+            }
+        }
+
+        ApplyFromControls();
     }
 
     private void ApplyFromControls()
@@ -224,10 +221,13 @@ public partial class LayoutPage : SettingsPageBase
             return;
         }
 
-        var selectedMonitors = _monitorSwitches
-            .Where(toggle => toggle.IsChecked == true && toggle.Tag is string)
-            .Select(toggle => (string)toggle.Tag)
-            .ToList();
+        var restrictMonitors = SelectedMonitorsRadio.IsChecked == true;
+        var selectedMonitors = restrictMonitors
+            ? _monitorSwitches
+                .Where(toggle => toggle.IsChecked == true && toggle.Tag is string)
+                .Select(toggle => (string)toggle.Tag)
+                .ToList()
+            : [];
 
         _applying = true;
         try
@@ -243,7 +243,6 @@ public partial class LayoutPage : SettingsPageBase
                     (WidthRatioBox.Value ?? config.Layout.MaxWidthRatio * 100.0) / 100.0;
                 layout.AvoidOverlap = AvoidOverlapSwitch.IsChecked == true;
                 layout.Monitors = selectedMonitors;
-                config.System.ShowTaskbarWidget = ShowTaskbarWidgetSwitch.IsChecked == true;
             });
         }
         finally
@@ -251,8 +250,17 @@ public partial class LayoutPage : SettingsPageBase
             _applying = false;
         }
 
-        // This page's own write must not look like an external layout change.
+        UpdateMonitorPanelState();
         _snapshot = CaptureSnapshot();
+    }
+
+    private void UpdateMonitorPanelState()
+    {
+        var restricted = SelectedMonitorsRadio.IsChecked == true;
+        MonitorPanel.Visibility = restricted ? Visibility.Visible : Visibility.Collapsed;
+        MonitorSelectionHint.Text = restricted
+            ? "歌词只会出现在勾选的显示器上；至少保留一台显示器。"
+            : "歌词可出现在所有已连接的显示器上。";
     }
 
     private void OnNumericChanged(NumberBox box, double currentValue)
@@ -264,8 +272,6 @@ public partial class LayoutPage : SettingsPageBase
 
         if (box.Value is null)
         {
-            // An empty box must restore the stored value instead of writing the
-            // range minimum.
             _loading = true;
             try
             {
@@ -289,16 +295,32 @@ public partial class LayoutPage : SettingsPageBase
             return;
         }
 
+        if (sender is CheckBox { IsChecked: false } changed
+            && SelectedMonitorsRadio.IsChecked == true
+            && _monitorSwitches.All(toggle => toggle.IsChecked != true))
+        {
+            _loading = true;
+            try
+            {
+                changed.IsChecked = true;
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            Notify("指定显示器模式下至少需要保留一台显示器");
+            return;
+        }
+
         ApplyFromControls();
     }
 
-    /// <summary>Value snapshot of the fields this page owns, for change scoping.</summary>
     private readonly record struct LayoutSnapshot(
         int MaxVisibleLines,
         double Margin,
         double Gap,
         double MaxWidthRatio,
         bool AvoidOverlap,
-        string Monitors,
-        bool TaskbarWidget);
+        string Monitors);
 }

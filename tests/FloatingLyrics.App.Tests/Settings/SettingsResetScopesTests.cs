@@ -4,14 +4,14 @@ using FloatingLyrics.Core.Config;
 namespace FloatingLyrics.App.Tests.Settings;
 
 /// <summary>
-/// Locks down which fields each page's "恢复默认" owns. Sections shared by two
-/// pages (Lyrics: 播放/外观, System: 播放/布局/系统) must keep the fields owned by
-/// the other page.
+/// Locks down which fields each page's "重置本页" owns. Playback owns all
+/// lyric fields plus playback source/taskbar visibility; the other pages must
+/// leave those shared configuration sections untouched.
 /// </summary>
 public class SettingsResetScopesTests
 {
     [Fact]
-    public void ResetPlayback_RestoresOnlySyncOffsetAndFollowAnyPlayer()
+    public void ResetPlayback_RestoresPlaybackLyricsAndTaskbarFields()
     {
         var config = new AppConfig
         {
@@ -33,14 +33,14 @@ public class SettingsResetScopesTests
 
         Assert.Equal(0, config.Lyrics.SyncOffsetSeconds);
         Assert.False(config.System.FollowAnyPlayer);
-        Assert.Equal(LyricSplitMode.Word, config.Lyrics.SplitMode);
-        Assert.True(config.Lyrics.ShowTranslation);
-        Assert.False(config.System.ShowTaskbarWidget);
+        Assert.Equal(LyricSplitMode.Auto, config.Lyrics.SplitMode);
+        Assert.False(config.Lyrics.ShowTranslation);
+        Assert.True(config.System.ShowTaskbarWidget);
         Assert.Equal(40, config.Appearance.FontSize);
     }
 
     [Fact]
-    public void ResetAppearance_RestoresAppearanceAndItsLyricsFields()
+    public void ResetAppearance_RestoresOnlyAppearance()
     {
         var config = new AppConfig
         {
@@ -84,8 +84,8 @@ public class SettingsResetScopesTests
         Assert.Equal(expected.GlowStrength, config.Appearance.GlowStrength);
         Assert.Equal(expected.FontSizeVariation, config.Appearance.FontSizeVariation);
 
-        Assert.Equal(LyricSplitMode.Character, config.Lyrics.SplitMode);
-        Assert.False(config.Lyrics.ShowTranslation);
+        Assert.Equal(LyricSplitMode.Word, config.Lyrics.SplitMode);
+        Assert.True(config.Lyrics.ShowTranslation);
         Assert.Equal(2.5, config.Lyrics.SyncOffsetSeconds);
         Assert.Equal(1.5, config.Animation.SpeedMultiplier);
     }
@@ -124,7 +124,7 @@ public class SettingsResetScopesTests
     }
 
     [Fact]
-    public void ResetLayout_RestoresLayoutAndOnlyTheTaskbarFlag()
+    public void ResetLayout_RestoresOnlyLayout()
     {
         var config = new AppConfig
         {
@@ -155,7 +155,7 @@ public class SettingsResetScopesTests
         Assert.Equal(expected.AvoidOverlap, config.Layout.AvoidOverlap);
         Assert.Empty(config.Layout.Monitors);
 
-        Assert.True(config.System.ShowTaskbarWidget);
+        Assert.False(config.System.ShowTaskbarWidget);
         Assert.True(config.System.FollowAnyPlayer);
         Assert.Equal("Ctrl+Alt+L", config.System.ToggleHotkey);
     }
@@ -186,7 +186,7 @@ public class SettingsResetScopesTests
         Assert.Equal(expected.PauseHotkey, config.System.PauseHotkey);
         Assert.Equal(expected.SettingsHotkey, config.System.SettingsHotkey);
 
-        // FollowAnyPlayer is reset from 播放; ShowTaskbarWidget from 布局.
+        // FollowAnyPlayer and ShowTaskbarWidget are reset from 播放与歌词.
         Assert.True(config.System.FollowAnyPlayer);
         Assert.False(config.System.ShowTaskbarWidget);
         Assert.Equal(4, config.Layout.MaxVisibleLines);

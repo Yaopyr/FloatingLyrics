@@ -51,26 +51,28 @@ public class HotkeyFieldTests
     }
 
     [StaFact]
-    public void Escape_ClearsCombination()
+    public void Escape_CancelsPendingEditAndRestoresCommittedValue()
     {
         var (field, _, _) = Create();
         field.Combination = "Ctrl+Alt+L";
+        field.HandleKey(Key.K, ModifierKeys.Control | ModifierKeys.Shift);
 
         Assert.True(field.HandleKey(Key.Escape, ModifierKeys.None));
 
-        Assert.Equal(string.Empty, field.Combination);
+        Assert.Equal("Ctrl+Alt+L", field.Combination);
+        Assert.False(field.IsDirty);
         Assert.False(field.HasError);
     }
 
     [StaFact]
-    public void Backspace_RemovesTheLastToken()
+    public void Backspace_ClearsCombination()
     {
         var (field, _, _) = Create();
         field.Combination = "Ctrl+Alt+L";
 
         Assert.True(field.HandleKey(Key.Back, ModifierKeys.None));
 
-        Assert.Equal("Ctrl+Alt", field.Combination);
+        Assert.Equal(string.Empty, field.Combination);
     }
 
     [StaFact]
@@ -88,5 +90,7 @@ public class HotkeyFieldTests
         Assert.True(field.IsDirty);
         field.ClearDirty();
         Assert.False(field.IsDirty);
+        Assert.True(field.HandleKey(Key.Escape, ModifierKeys.None));
+        Assert.Equal("Ctrl+L", field.Combination);
     }
 }

@@ -4,30 +4,43 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 using Wpf.Ui.Controls;
+using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
 using ToggleSwitch = Wpf.Ui.Controls.ToggleSwitch;
 
 namespace FloatingLyrics.App.Settings.Pages;
 
-/// <summary>
-/// Animation settings. Controls are populated under <see cref="_loading"/> so
-/// loading the config never schedules a save, and any user change writes the
-/// complete animation block through <see cref="ConfigService.Update"/>.
-/// </summary>
 public partial class AnimationPage : SettingsPageBase
 {
     private static readonly SettingOption[] PerspectiveDirectionOptions =
     [
-        new("随机", PerspectiveDirection.Random),
+        new("每句随机", PerspectiveDirection.Random),
         new("左远右近", PerspectiveDirection.LeftFarRightNear),
         new("右远左近", PerspectiveDirection.RightFarLeftNear),
     ];
 
     private static readonly SettingOption[] MotionModeOptions =
     [
-        new("整句", MotionMode.WholeLine),
-        new("单字", MotionMode.PerCharacter),
+        new("整句一起漂浮", MotionMode.WholeLine),
+        new("逐字独立漂浮", MotionMode.PerCharacter),
     ];
 
+    private static readonly SettingOption[] ExitEffectOptions =
+    [
+        new("淡出", ExitEffect.Fade),
+        new("散开", ExitEffect.Scatter),
+        new("上浮", ExitEffect.FloatUp),
+        new("缩小", ExitEffect.Shrink),
+        new("逐字反向", ExitEffect.ReversePerCharacter),
+        new("尘埃", ExitEffect.Dust),
+        new("故障色差", ExitEffect.GlitchRgbSplit),
+        new("故障切片", ExitEffect.GlitchSlice),
+        new("故障雪花", ExitEffect.GlitchStatic),
+    ];
+
+    private List<ExitEffect> _lastRandomExitEffects =
+        [ExitEffect.Scatter, ExitEffect.ReversePerCharacter, ExitEffect.Dust];
+    private bool _randomExitMode;
     private bool _loading = true;
     private bool _applying;
 
@@ -36,61 +49,42 @@ public partial class AnimationPage : SettingsPageBase
     {
         InitializeComponent();
 
-        NumericField.Wire(SpeedSlider, SpeedBox);
-        SpeedBox.ValueChanged += (_, _) =>
-            OnNumericChanged(SpeedBox, Config.Current.Animation.SpeedMultiplier);
-        NumericField.Wire(JitterPixelsSlider, JitterPixelsBox);
-        JitterPixelsBox.ValueChanged += (_, _) =>
-            OnNumericChanged(JitterPixelsBox, Config.Current.Animation.JitterPixels);
-        NumericField.Wire(JitterDegreesSlider, JitterDegreesBox);
-        JitterDegreesBox.ValueChanged += (_, _) =>
-            OnNumericChanged(JitterDegreesBox, Config.Current.Animation.JitterDegrees);
-        NumericField.Wire(FadeOutSlider, FadeOutBox);
-        FadeOutBox.ValueChanged += (_, _) =>
-            OnNumericChanged(FadeOutBox, Config.Current.Animation.FadeOutMs);
-        NumericField.Wire(MusicReactiveIntensitySlider, MusicReactiveIntensityBox);
-        MusicReactiveIntensityBox.ValueChanged += (_, _) =>
-            OnNumericChanged(
-                MusicReactiveIntensityBox,
-                Config.Current.Animation.MusicReactiveIntensity * 100.0);
-        NumericField.Wire(GlitchIntensitySlider, GlitchIntensityBox);
-        GlitchIntensityBox.ValueChanged += (_, _) =>
-            OnNumericChanged(
-                GlitchIntensityBox,
-                Config.Current.Animation.GlitchIntensity * 100.0);
-        NumericField.Wire(GlitchIntervalSlider, GlitchIntervalBox);
-        GlitchIntervalBox.ValueChanged += (_, _) =>
-            OnNumericChanged(GlitchIntervalBox, Config.Current.Animation.GlitchIntervalSeconds);
-        NumericField.Wire(PerspectiveYawSlider, PerspectiveYawBox);
-        PerspectiveYawBox.ValueChanged += (_, _) =>
-            OnNumericChanged(PerspectiveYawBox, Config.Current.Animation.PerspectiveYawMax);
-        NumericField.Wire(PerspectivePitchSlider, PerspectivePitchBox);
-        PerspectivePitchBox.ValueChanged += (_, _) =>
-            OnNumericChanged(PerspectivePitchBox, Config.Current.Animation.PerspectivePitchMax);
-        NumericField.Wire(PerspectiveRollSlider, PerspectiveRollBox);
-        PerspectiveRollBox.ValueChanged += (_, _) =>
-            OnNumericChanged(PerspectiveRollBox, Config.Current.Animation.PerspectiveRollMax);
-        NumericField.Wire(PerspectiveStrengthSlider, PerspectiveStrengthBox);
-        PerspectiveStrengthBox.ValueChanged += (_, _) =>
-            OnNumericChanged(
-                PerspectiveStrengthBox,
-                Config.Current.Animation.PerspectiveStrength * 100.0);
-        NumericField.Wire(FloatAmplitudeSlider, FloatAmplitudeBox);
-        FloatAmplitudeBox.ValueChanged += (_, _) =>
-            OnNumericChanged(FloatAmplitudeBox, Config.Current.Animation.FloatAmplitude);
-        NumericField.Wire(FloatSpeedSlider, FloatSpeedBox);
-        FloatSpeedBox.ValueChanged += (_, _) =>
-            OnNumericChanged(FloatSpeedBox, Config.Current.Animation.FloatSpeed);
-        NumericField.Wire(ShakeAmplitudeSlider, ShakeAmplitudeBox);
-        ShakeAmplitudeBox.ValueChanged += (_, _) =>
-            OnNumericChanged(ShakeAmplitudeBox, Config.Current.Animation.ShakeAmplitude);
+        WireNumeric(SpeedSlider, SpeedBox, () => Config.Current.Animation.SpeedMultiplier);
+        WireNumeric(JitterPixelsSlider, JitterPixelsBox, () => Config.Current.Animation.JitterPixels);
+        WireNumeric(JitterDegreesSlider, JitterDegreesBox, () => Config.Current.Animation.JitterDegrees);
+        WireNumeric(FadeOutSlider, FadeOutBox, () => Config.Current.Animation.FadeOutMs);
+        WireNumeric(MusicReactiveIntensitySlider, MusicReactiveIntensityBox,
+            () => Config.Current.Animation.MusicReactiveIntensity * 100.0);
+        WireNumeric(GlitchIntensitySlider, GlitchIntensityBox,
+            () => Config.Current.Animation.GlitchIntensity * 100.0);
+        WireNumeric(GlitchIntervalSlider, GlitchIntervalBox,
+            () => Config.Current.Animation.GlitchIntervalSeconds);
+        WireNumeric(PerspectiveYawSlider, PerspectiveYawBox,
+            () => Config.Current.Animation.PerspectiveYawMax);
+        WireNumeric(PerspectivePitchSlider, PerspectivePitchBox,
+            () => Config.Current.Animation.PerspectivePitchMax);
+        WireNumeric(PerspectiveRollSlider, PerspectiveRollBox,
+            () => Config.Current.Animation.PerspectiveRollMax);
+        WireNumeric(PerspectiveStrengthSlider, PerspectiveStrengthBox,
+            () => Config.Current.Animation.PerspectiveStrength * 100.0);
+        WireNumeric(FloatAmplitudeSlider, FloatAmplitudeBox,
+            () => Config.Current.Animation.FloatAmplitude);
+        WireNumeric(FloatSpeedSlider, FloatSpeedBox,
+            () => Config.Current.Animation.FloatSpeed);
+        WireNumeric(ShakeAmplitudeSlider, ShakeAmplitudeBox,
+            () => Config.Current.Animation.ShakeAmplitude);
+
+        foreach (var toggle in new CheckBox[]
+                 {
+                     ElasticSwitch, RotateSwitch, FlyInSwitch, ColorGlowSwitch,
+                 })
+        {
+            toggle.Checked += OnToggleChanged;
+            toggle.Unchecked += OnToggleChanged;
+        }
 
         foreach (var toggle in new ToggleSwitch[]
                  {
-                     ElasticSwitch, RotateSwitch, FlyInSwitch, ColorGlowSwitch,
-                     ExitFadeSwitch, ExitScatterSwitch, ExitFloatUpSwitch,
-                     ExitShrinkSwitch, ExitReverseSwitch, ExitDustSwitch,
-                     ExitGlitchRgbSplitSwitch, ExitGlitchSliceSwitch, ExitGlitchStaticSwitch,
                      MusicReactiveSwitch, GlitchBurstSwitch, GlitchPersistentSwitch,
                      Perspective3DSwitch,
                  })
@@ -99,22 +93,34 @@ public partial class AnimationPage : SettingsPageBase
             toggle.Unchecked += OnToggleChanged;
         }
 
+        foreach (var (toggle, _) in ExitOptionSwitches())
+        {
+            toggle.Checked += OnExitEffectsChanged;
+            toggle.Unchecked += OnExitEffectsChanged;
+        }
+
         PerspectiveDirectionBox.ItemsSource = PerspectiveDirectionOptions;
         MotionModeBox.ItemsSource = MotionModeOptions;
+        FixedExitEffectBox.ItemsSource = ExitEffectOptions;
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         _loading = false;
     }
 
-    protected override string SectionTitle => "动效";
+    protected override string SectionTitle => "动画与特效";
 
-    protected override void ResetScope(AppConfig config) =>
-        SettingsResetScopes.ResetAnimation(config);
+    protected override void ResetScope(AppConfig config) => SettingsResetScopes.ResetAnimation(config);
 
     protected override void ReloadFromConfig() => LoadFromConfig();
 
     private async void OnResetPageClick(object sender, RoutedEventArgs e) => await ResetPageAsync();
+
+    private void WireNumeric(Slider slider, NumberBox box, Func<double> currentValue)
+    {
+        NumericField.Wire(slider, box);
+        box.ValueChanged += (_, _) => OnNumericChanged(box, currentValue());
+    }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -129,12 +135,32 @@ public partial class AnimationPage : SettingsPageBase
 
     private void OnConfigChanged(AppConfig config)
     {
-        if (_loading || _applying)
+        if (!_loading && !_applying)
+        {
+            LoadFromConfig();
+        }
+    }
+
+    private void OnPresetClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag }
+            || !Enum.TryParse<SettingsStylePreset>(tag, out var preset))
         {
             return;
         }
 
+        _applying = true;
+        try
+        {
+            Config.Update(config => SettingsStylePresets.Apply(config, preset));
+        }
+        finally
+        {
+            _applying = false;
+        }
+
         LoadFromConfig();
+        Notify("已应用风格预设；外观与动画设置已更新");
     }
 
     private void LoadFromConfig()
@@ -183,7 +209,7 @@ public partial class AnimationPage : SettingsPageBase
             ShakeAmplitudeSlider.Value = animation.ShakeAmplitude;
             MotionModeBox.SelectedValue = animation.MotionMode;
             LoadExitEffects(animation);
-            UpdateGlitchControlState();
+            UpdateDependentPanels();
         }
         finally
         {
@@ -195,17 +221,6 @@ public partial class AnimationPage : SettingsPageBase
     {
         if (_loading || _applying)
         {
-            return;
-        }
-
-        var exitEffects = ExitOptionSwitches()
-            .Where(option => option.Switch.IsChecked == true)
-            .Select(option => option.Effect)
-            .ToList();
-        if (exitEffects.Count == 0)
-        {
-            // Keep at least one exit effect selected.
-            LoadExitEffects(Config.Current.Animation);
             return;
         }
 
@@ -226,44 +241,55 @@ public partial class AnimationPage : SettingsPageBase
                 animation.Rotate = RotateSwitch.IsChecked == true;
                 animation.FlyIn = FlyInSwitch.IsChecked == true;
                 animation.ColorGlow = ColorGlowSwitch.IsChecked == true;
-                animation.SpeedMultiplier =
-                    SpeedBox.Value ?? config.Animation.SpeedMultiplier;
-                animation.JitterPixels =
-                    JitterPixelsBox.Value ?? config.Animation.JitterPixels;
-                animation.JitterDegrees =
-                    JitterDegreesBox.Value ?? config.Animation.JitterDegrees;
-                animation.FadeOutMs =
-                    (int)Math.Round(FadeOutBox.Value ?? config.Animation.FadeOutMs);
+                animation.SpeedMultiplier = SpeedBox.Value ?? config.Animation.SpeedMultiplier;
+                animation.JitterPixels = JitterPixelsBox.Value ?? config.Animation.JitterPixels;
+                animation.JitterDegrees = JitterDegreesBox.Value ?? config.Animation.JitterDegrees;
+                animation.FadeOutMs = (int)Math.Round(FadeOutBox.Value ?? config.Animation.FadeOutMs);
                 animation.MusicReactiveEnabled = MusicReactiveSwitch.IsChecked == true;
                 animation.MusicReactiveIntensity =
                     (MusicReactiveIntensityBox.Value
                         ?? config.Animation.MusicReactiveIntensity * 100.0) / 100.0;
                 animation.Perspective3D = Perspective3DSwitch.IsChecked == true;
-                animation.PerspectiveYawMax =
-                    PerspectiveYawBox.Value ?? config.Animation.PerspectiveYawMax;
-                animation.PerspectivePitchMax =
-                    PerspectivePitchBox.Value ?? config.Animation.PerspectivePitchMax;
-                animation.PerspectiveRollMax =
-                    PerspectiveRollBox.Value ?? config.Animation.PerspectiveRollMax;
+                animation.PerspectiveYawMax = PerspectiveYawBox.Value ?? config.Animation.PerspectiveYawMax;
+                animation.PerspectivePitchMax = PerspectivePitchBox.Value ?? config.Animation.PerspectivePitchMax;
+                animation.PerspectiveRollMax = PerspectiveRollBox.Value ?? config.Animation.PerspectiveRollMax;
                 animation.PerspectiveStrength =
                     (PerspectiveStrengthBox.Value ?? config.Animation.PerspectiveStrength * 100.0) / 100.0;
                 animation.PerspectiveDirection = direction;
-                animation.FloatAmplitude =
-                    FloatAmplitudeBox.Value ?? config.Animation.FloatAmplitude;
-                animation.FloatSpeed =
-                    FloatSpeedBox.Value ?? config.Animation.FloatSpeed;
-                animation.ShakeAmplitude =
-                    ShakeAmplitudeBox.Value ?? config.Animation.ShakeAmplitude;
+                animation.FloatAmplitude = FloatAmplitudeBox.Value ?? config.Animation.FloatAmplitude;
+                animation.FloatSpeed = FloatSpeedBox.Value ?? config.Animation.FloatSpeed;
+                animation.ShakeAmplitude = ShakeAmplitudeBox.Value ?? config.Animation.ShakeAmplitude;
                 animation.MotionMode = motionMode;
                 animation.GlitchBurst = GlitchBurstSwitch.IsChecked == true;
                 animation.GlitchPersistent = GlitchPersistentSwitch.IsChecked == true;
                 animation.GlitchIntensity =
-                    (GlitchIntensityBox.Value
-                        ?? config.Animation.GlitchIntensity * 100.0) / 100.0;
+                    (GlitchIntensityBox.Value ?? config.Animation.GlitchIntensity * 100.0) / 100.0;
                 animation.GlitchIntervalSeconds =
                     GlitchIntervalBox.Value ?? config.Animation.GlitchIntervalSeconds;
-                animation.ExitEffects = [.. exitEffects];
-                animation.ExitEffect = exitEffects[0];
+            });
+        }
+        finally
+        {
+            _applying = false;
+        }
+
+        UpdateDependentPanels();
+    }
+
+    private void ApplyExitEffects(IReadOnlyCollection<ExitEffect> effects)
+    {
+        if (effects.Count == 0)
+        {
+            return;
+        }
+
+        _applying = true;
+        try
+        {
+            Config.Update(config =>
+            {
+                config.Animation.ExitEffects = [.. effects];
+                config.Animation.ExitEffect = effects.First();
             });
         }
         finally
@@ -281,8 +307,6 @@ public partial class AnimationPage : SettingsPageBase
 
         if (box.Value is null)
         {
-            // An empty box must restore the stored value instead of writing the
-            // range minimum.
             _loading = true;
             try
             {
@@ -301,26 +325,115 @@ public partial class AnimationPage : SettingsPageBase
 
     private void OnToggleChanged(object sender, RoutedEventArgs e)
     {
-        if (_loading)
+        if (!_loading)
         {
-            return;
+            ApplyFromControls();
         }
-
-        ApplyFromControls();
-        UpdateGlitchControlState();
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading)
+        {
+            ApplyFromControls();
+        }
+    }
+
+    private void OnExitModeChanged(object sender, RoutedEventArgs e)
     {
         if (_loading)
         {
             return;
         }
 
-        ApplyFromControls();
+        _randomExitMode = RandomExitModeRadio.IsChecked == true;
+        if (!_randomExitMode)
+        {
+            var selected = SelectedExitEffects();
+            if (selected.Count > 0)
+            {
+                _lastRandomExitEffects = selected;
+            }
+
+            var effect = FixedExitEffectBox.SelectedValue is ExitEffect fixedEffect
+                ? fixedEffect
+                : Config.Current.Animation.ExitEffects.FirstOrDefault();
+            ApplyExitEffects([effect]);
+        }
+        else
+        {
+            var effects = SelectedExitEffects();
+            if (effects.Count < 2)
+            {
+                effects = _lastRandomExitEffects.Count >= 2
+                    ? [.. _lastRandomExitEffects]
+                    : [Config.Current.Animation.ExitEffect,
+                        Config.Current.Animation.ExitEffect == ExitEffect.Fade
+                            ? ExitEffect.Scatter
+                            : ExitEffect.Fade];
+            }
+
+            _lastRandomExitEffects = [.. effects];
+            ApplyExitEffects(effects);
+        }
+
+        LoadExitEffects(Config.Current.Animation);
+        UpdateExitPanels();
     }
 
-    private IEnumerable<(ToggleSwitch Switch, ExitEffect Effect)> ExitOptionSwitches()
+    private void OnFixedExitEffectChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || _randomExitMode)
+        {
+            return;
+        }
+
+        if (FixedExitEffectBox.SelectedValue is ExitEffect effect)
+        {
+            ApplyExitEffects([effect]);
+        }
+    }
+
+    private void OnExitEffectsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading || !_randomExitMode)
+        {
+            return;
+        }
+
+        var effects = SelectedExitEffects();
+        if (effects.Count < 2)
+        {
+            var previousEffects = Config.Current.Animation.ExitEffects.Count >= 2
+                ? Config.Current.Animation.ExitEffects
+                : _lastRandomExitEffects;
+            _loading = true;
+            try
+            {
+                foreach (var (toggle, effect) in ExitOptionSwitches())
+                {
+                    toggle.IsChecked = previousEffects.Contains(effect);
+                }
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            Notify("随机退场至少需要两种效果；只需一种时请使用固定效果");
+            return;
+        }
+
+        _lastRandomExitEffects = [.. effects];
+        ApplyExitEffects(effects);
+    }
+
+    private List<ExitEffect> SelectedExitEffects() => ExitOptionSwitches()
+        .Where(option => option.Switch.IsChecked == true)
+        .Select(option => option.Effect)
+        .ToList();
+
+    private IEnumerable<(CheckBox Switch, ExitEffect Effect)> ExitOptionSwitches()
     {
         yield return (ExitFadeSwitch, ExitEffect.Fade);
         yield return (ExitScatterSwitch, ExitEffect.Scatter);
@@ -333,30 +446,54 @@ public partial class AnimationPage : SettingsPageBase
         yield return (ExitGlitchStaticSwitch, ExitEffect.GlitchStatic);
     }
 
-    private void UpdateGlitchControlState()
-    {
-        var anyGlitch = GlitchBurstSwitch.IsChecked == true || GlitchPersistentSwitch.IsChecked == true;
-        GlitchIntensityRow.IsEnabled = anyGlitch;
-        GlitchIntervalRow.IsEnabled = GlitchBurstSwitch.IsChecked == true;
-    }
-
     private void LoadExitEffects(AnimationConfig animation)
     {
         var effects = animation.ExitEffects is { Count: > 0 }
             ? animation.ExitEffects
             : [animation.ExitEffect];
+        _randomExitMode = effects.Count > 1;
+        if (_randomExitMode)
+        {
+            _lastRandomExitEffects = [.. effects];
+        }
+
+        var checklist = _randomExitMode ? effects : _lastRandomExitEffects;
         var wasLoading = _loading;
         _loading = true;
         try
         {
+            FixedExitModeRadio.IsChecked = !_randomExitMode;
+            RandomExitModeRadio.IsChecked = _randomExitMode;
+            FixedExitEffectBox.SelectedValue = effects[0];
             foreach (var (toggle, effect) in ExitOptionSwitches())
             {
-                toggle.IsChecked = effects.Contains(effect);
+                toggle.IsChecked = checklist.Contains(effect);
             }
         }
         finally
         {
             _loading = wasLoading;
         }
+
+        UpdateExitPanels();
+    }
+
+    private void UpdateExitPanels()
+    {
+        FixedExitPanel.Visibility = _randomExitMode ? Visibility.Collapsed : Visibility.Visible;
+        RandomExitPanel.Visibility = _randomExitMode ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateDependentPanels()
+    {
+        PerspectiveSettingsPanel.Visibility = Perspective3DSwitch.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        MusicReactiveSettingsPanel.Visibility = MusicReactiveSwitch.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        var anyGlitch = GlitchBurstSwitch.IsChecked == true || GlitchPersistentSwitch.IsChecked == true;
+        GlitchIntensityRow.IsEnabled = anyGlitch;
+        GlitchIntervalRow.IsEnabled = GlitchBurstSwitch.IsChecked == true;
     }
 }

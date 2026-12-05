@@ -3,12 +3,20 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Pages;
+using FloatingLyrics.Core.Config;
 using Wpf.Ui;
+using Brush = System.Windows.Media.Brush;
+using Color = System.Windows.Media.Color;
+using ColorConverter = System.Windows.Media.ColorConverter;
+using FontFamily = System.Windows.Media.FontFamily;
+using Point = System.Windows.Point;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 
@@ -27,6 +35,7 @@ namespace FloatingLyrics.App.Settings;
 /// </summary>
 public sealed partial class SettingsWindow : FluentWindow, IDisposable
 {
+    private readonly ConfigService _config;
     private readonly OverlayManager _overlay;
     private readonly SettingsPageProvider _pageProvider;
     private readonly SnackbarService _snackbar;
@@ -41,12 +50,15 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
         LyricEngine engine,
         HotkeyManager hotkeys)
     {
+        _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
 
         InitializeComponent();
 
-        _pageProvider = new SettingsPageProvider(config, monitors, engine, hotkeys, Notify);
+        _pageProvider = new SettingsPageProvider(config, overlay, monitors, engine, hotkeys, Notify);
         RootNavigation.SetPageProviderService(_pageProvider);
+        _config.Changed += OnConfigChanged;
+        UpdatePreviewAppearance();
 
         _snackbar = new SnackbarService();
         _snackbar.SetSnackbarPresenter(SnackbarPresenter);
@@ -68,7 +80,7 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
                 frame.HorizontalContentAlignment = System.Windows.HorizontalAlignment.Stretch;
             }
 
-            RootNavigation.Navigate(typeof(PlaybackPage));
+            RootNavigation.Navigate(typeof(OverviewPage));
         };
     }
 
@@ -90,7 +102,7 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
             WindowState = WindowState.Normal;
         }
 
-        PreviewButton.Content = _overlay.IsPreviewVisible ? "停止预览" : "实时预览";
+        PreviewButton.Content = _overlay.IsPreviewVisible ? "停止桌面预览" : "在桌面上预览";
         Activate();
         BringToFront();
     }
@@ -185,6 +197,7 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
         }
 
         _cleanedUp = true;
+        _config.Changed -= OnConfigChanged;
         _pageProvider.Dispose();
         _overlay.ClearIdleGlyphCache();
         StopPreview();
@@ -229,7 +242,7 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
         }
 
         _overlay.ShowPreview("让歌词漂浮在屏幕之上", "实时预览");
-        PreviewButton.Content = "停止预览";
+        PreviewButton.Content = "停止桌面预览";
     }
 
     private void StopPreview()
@@ -241,8 +254,104 @@ public sealed partial class SettingsWindow : FluentWindow, IDisposable
             return;
         }
 
-        PreviewButton.Content = "实时预览";
+        PreviewButton.Content = "在桌面上预览";
         _overlay.StopPreview();
+    }
+
+    private void OnReplayPreviewClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _overlay.StopPreview();
+        _overlay.ShowPreview("让歌词漂浮在屏幕之上", "实时预览");
+        PreviewButton.Content = "停止桌面预览";
+    }
+
+    private void OnConfigChanged(AppConfig config) => UpdatePreviewAppearance();
+
+    private void UpdatePreviewAppearance()
+    {
+        if (!IsInitialized)
+        {
+            return;
+        }
+
+        var appearance = _config.Current.Appearance;
+        var brush = CreatePreviewBrush(appearance);
+        PreviewPrimaryText.FontFamily = new FontFamily(appearance.FontFamily);
+        PreviewPrimaryText.FontSize = Math.Clamp(appearance.FontSize * 0.65, 20, 52);
+        PreviewPrimaryText.FontWeight = ParsePreviewWeight(appearance.FontWeight);
+        PreviewPrimaryText.Foreground = brush;
+        PreviewPrimaryText.Opacity = appearance.Opacity;
+        PreviewSecondaryText.Foreground = brush;
+        PreviewSecondaryText.Opacity = appearance.Opacity * 0.75;
+        PreviewSecondaryText.Visibility = _config.Current.Lyrics.ShowTranslation
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        PreviewPrimaryText.Effect = appearance.GlowStrength > 0 && _config.Current.Animation.ColorGlow
+            ? new DropShadowEffect
+            {
+                Color = appearance.ColorMode == ColorMode.SingleColor
+                    ? ParsePreviewColor(appearance.SingleColor, Colors.White)
+                    : Colors.Cyan,
+                BlurRadius = 8 + appearance.GlowStrength * 24,
+                ShadowDepth = 0,
+                Opacity = Math.Clamp(appearance.GlowStrength, 0, 1),
+            }
+            : null;
+    }
+
+    private static Brush CreatePreviewBrush(AppearanceConfig appearance)
+    {
+        if (appearance.ColorMode == ColorMode.SingleColor)
+        {
+            return new SolidColorBrush(ParsePreviewColor(appearance.SingleColor, Colors.White));
+        }
+
+        var palette = appearance.Palette switch
+        {
+            PalettePreset.Candy => ["#FF8FC7", "#FFC470", "#6BD5FF"],
+            PalettePreset.Cool => ["#6EC6FF", "#7FE7C4", "#9C9BFF"],
+            PalettePreset.Warm => ["#FFB067", "#FF7A7A", "#FFD166"],
+            PalettePreset.Custom when appearance.CustomPalette.Count >= 2 => appearance.CustomPalette.ToArray(),
+            _ => ["#4FE3FF", "#FF5CD6", "#FFE45C"],
+        };
+        var gradient = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        for (var i = 0; i < palette.Length; i++)
+        {
+            gradient.GradientStops.Add(new GradientStop(
+                ParsePreviewColor(palette[i], Colors.White),
+                palette.Length == 1 ? 0 : (double)i / (palette.Length - 1)));
+        }
+
+        return gradient;
+    }
+
+    private static FontWeight ParsePreviewWeight(string value)
+    {
+        try
+        {
+            return (FontWeight)new FontWeightConverter().ConvertFromInvariantString(value)!;
+        }
+        catch (Exception ex) when (ex is FormatException or NotSupportedException)
+        {
+            return FontWeights.SemiBold;
+        }
+    }
+
+    private static Color ParsePreviewColor(string? value, Color fallback)
+    {
+        try
+        {
+            return (Color)ColorConverter.ConvertFromString(value ?? string.Empty)!;
+        }
+        catch (FormatException)
+        {
+            return fallback;
+        }
     }
 
     private static class NativeMethods
