@@ -761,6 +761,124 @@ EOF
 )"
 ```
 
+### Task 8: Per-character lyric motion and software-style scroll in/out (Revision 3)
+
+**Files:**
+- Modify: `site/index.html`
+- Modify: `site/assets/site.css`
+
+**Interfaces:**
+- Consumes `.lyric-field`, `.lyric-fragment`, `.hero-char`, `#manifesto`, `.manifesto-line`, `.lyric-fx`, `--i` convention.
+- Produces `.seq`, `.seq-char`, `.char`, `.seq-pop`, `.seq-tilt`, `.seq-glitch`, keyframes `seq-pop`, `seq-tilt`, `seq-glitch`, `char-wobble`, `char-glitch`.
+- Produces per-character idle wobble on hero, manifesto, and fragment text.
+- Produces occasional glitch on roughly one in eight characters via deterministic selectors.
+
+- [ ] **Step 1: Split display text into character units**
+
+Manifesto: each `<p class="manifesto-line seq seq-pop|seq-tilt|seq-glitch">` contains one `<span class="seq-char" style="--i:N"><span class="char">X</span></span>` per unit, in reading order, `--i` starting at 0 per line. Chinese characters are single units; a Latin run such as `3D` is one unit; a literal space in the copy stays a plain text node between spans (do not add indentation or newlines inside a line, and do not put whitespace between consecutive Chinese units). Remove the `.fx` classes from the three manifesto lines; keep the lines' text identical to `每一句都随机落在桌面上`, `逐字弹出，3D 倾斜，永不越界`, `全屏之上，也清晰可见`.
+Hero: inside each existing `.hero-char`, wrap the text in `<span class="char">X</span>`; keep its `--i`.
+Fragments: inside each `.lyric-fragment`, wrap each unit in `<span class="char" style="--i:N">X</span>` with `--i` from 0; keep the fragment's phrase and options unchanged.
+
+- [ ] **Step 2: Idle per-character wobble**
+
+```css
+.char {
+  display: inline-block;
+  animation: char-wobble 6.5s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i, 0) * -0.37s);
+}
+
+.seq-char:nth-child(3n) .char { animation-duration: 8.2s; }
+.seq-char:nth-child(4n + 2) .char { animation-duration: 7.4s; }
+
+@keyframes char-wobble {
+  0%   { translate: 0 0;                rotate: -0.8deg; }
+  50%  { translate: 0.04em -0.06em;     rotate: 0.7deg; }
+  100% { translate: -0.03em 0.02em;     rotate: 0.2deg; }
+}
+```
+Use the individual `translate`/`rotate` properties so the parent `.hero-char` transform and `.lyric-fragment` drift keep composing.
+
+- [ ] **Step 3: Occasional glitch**
+
+```css
+.seq-char:nth-child(9n + 4) .char,
+.lyric-fragment:nth-child(4n + 1) .char:nth-child(3n + 2),
+.hero-char:nth-child(7n + 2) .char {
+  animation-name: char-wobble, char-glitch;
+  animation-duration: 7.6s, 11.3s;
+  animation-delay: calc(var(--i, 0) * -0.37s), calc(var(--i, 0) * -1.9s);
+  animation-iteration-count: infinite, infinite;
+  animation-direction: alternate, normal;
+  animation-timing-function: ease-in-out, steps(1, end);
+}
+
+@keyframes char-glitch {
+  0%, 90.4%, 93.6%, 100% { translate: 0 0; rotate: 0deg; text-shadow: none; clip-path: none; }
+  91%  { translate: -0.08em 0.02em; rotate: -1.6deg; clip-path: inset(12% 0 38% 0);
+         text-shadow: -0.05em 0 var(--accent-pink), 0.05em 0 var(--accent-green); }
+  92%  { translate: 0.07em -0.03em; rotate: 1.4deg; clip-path: inset(46% 0 8% 0);
+         text-shadow: 0.06em 0 var(--accent-green), -0.06em 0 var(--accent-pink); }
+  93%  { translate: 0 0; rotate: 0deg; clip-path: inset(22% 0 22% 0); text-shadow: none; }
+}
+```
+Glitch is brief and staggered by `--i`; at any moment at most one or two characters flicker.
+
+- [ ] **Step 4: Scroll-driven per-character entrance and exit**
+
+```css
+@supports (animation-timeline: view()) {
+  .seq-char {
+    animation: seq-pop linear both;
+    animation-timeline: view();
+    animation-range: entry calc(var(--i, 0) * 2.4%) exit calc(var(--i, 0) * 1.2%);
+  }
+  .seq-tilt .seq-char { animation-name: seq-tilt; }
+  .seq-glitch .seq-char { animation-name: seq-glitch; }
+}
+```
+Give `seq-pop` (opacity/blur/scale/translate), `seq-tilt` (`perspective` + `rotateY`), and `seq-glitch` (slice `clip-path` + RGB split) their own keyframes; each holds 1/0-visible between roughly 14% and 84% of its range. The per-character `--i` offsets are the stagger: earlier characters enter and leave first, later ones trail. Verify in Chromium DevTools that `getComputedStyle(el).animationRange` resolves to the expected entry/exit values, not `auto`.
+Without `@supports`, the base markup stays statically visible. The existing `prefers-reduced-motion` block already disables every animation and leaves the final state.
+
+- [ ] **Step 5: Run checks**
+
+```bash
+! grep -R '<script' site
+! grep -R 'fonts.googleapis\|fonts.gstatic' site
+grep -c 'seq-char' site/index.html          # >= 30
+grep -c 'class="char"' site/index.html      # >= 90
+grep -q 'char-wobble' site/assets/site.css
+grep -q 'char-glitch' site/assets/site.css
+grep -q 'seq-tilt' site/assets/site.css
+grep -q 'animation-range: entry' site/assets/site.css
+python - <<'PY'
+import re, pathlib
+html = pathlib.Path('site/index.html').read_text(encoding='utf-8')
+for s in ('每一句都随机落在桌面上', '逐字弹出，3D 倾斜，永不越界', '全屏之上，也清晰可见'):
+    flat = re.sub(r'<[^>]+>', '', html)
+    assert s in flat, s
+print('copy ok')
+PY
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:4173/
+```
+Expected: all pass.
+
+- [ ] **Step 6: Controller visual and scroll check (main session)**
+
+At 1440/1024/390: no horizontal overflow; manifesto text still reads as three sentences; scrolling slowly through `#manifesto` shows per-character staggered entrance and exit (not a whole-line fade); characters idle-wobble while visible; a glitch flicker appears occasionally but never on many characters at once. Confirm `prefers-reduced-motion` keeps everything static and visible. Show the user a short screen recording or two scroll-position screenshots.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add site
+git commit -m "$(cat <<'EOF'
+feat(site): animate lyrics character by character
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
 ## Execution Handoff
 
 The user's global instructions prefer Subagent-Driven Development. Dispatch one implementer per task with only that task's brief and the spec path; gate each task with a fresh reviewer before moving on. Task 6 is user-assisted and must be run by the controller after Task 5 is accepted.
