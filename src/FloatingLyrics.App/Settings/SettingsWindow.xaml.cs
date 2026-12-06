@@ -62,13 +62,15 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         OverlayManager overlay,
         MonitorService monitors,
         LyricEngine engine,
-        HotkeyManager hotkeys)
+        HotkeyManager hotkeys,
+        Func<Task<UpdateCheckResult>> checkUpdates)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
+        ArgumentNullException.ThrowIfNull(checkUpdates);
 
         InitializeComponent();
 
@@ -91,7 +93,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
 
         ConfirmReset = ShowResetConfirmation;
         ConfirmResetAll = ShowResetAllConfirmation;
-        SystemSection.Initialize(_session, _hotkeys, () => ConfirmResetAll());
+        SystemSection.Initialize(_session, _hotkeys, () => ConfirmResetAll(), checkUpdates);
         SystemSection.ResetRequested += OnSystemResetRequested;
 
         // Diagnostics: the flyout mirrors the engine's status event, while the

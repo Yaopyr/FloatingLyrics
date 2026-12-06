@@ -17,10 +17,11 @@ namespace FloatingLyrics.App.Settings.Panels;
 /// <summary>
 /// The system inspector: autostart, taskbar widget, the experimental
 /// any-player mode, the fullscreen note, the three global hotkeys with an
-/// explicit save, config-directory access, a confirmed reset to defaults and
-/// the about block. Autostart writes the per-user Run key and reads the actual
-/// value back; hotkeys are registered before they are persisted and rolled back
-/// as a whole when any registration fails.
+/// explicit save, config-directory access, a confirmed reset to defaults, a
+/// manual update check and the about block with the repository link. Autostart
+/// writes the per-user Run key and reads the actual value back; hotkeys are
+/// registered before they are persisted and rolled back as a whole when any
+/// registration fails.
 /// </summary>
 public sealed partial class SystemPanel : UserControl, IDisposable
 {
@@ -31,6 +32,8 @@ public sealed partial class SystemPanel : UserControl, IDisposable
     private SettingsSession? _session;
     private HotkeySettingsController? _hotkeyController;
     private Func<bool>? _confirmResetAll;
+    private Func<Task<UpdateCheckResult>>? _checkUpdates;
+    private string? _releaseUrl;
     private bool _syncing;
     private bool _applying;
     private bool _disposed;
@@ -66,15 +69,22 @@ public sealed partial class SystemPanel : UserControl, IDisposable
     /// <summary>Raised when the user asks to restore this scope's defaults.</summary>
     internal event EventHandler? ResetRequested;
 
-    /// <summary>Binds the control to the session, the hotkey manager and the global reset gate.</summary>
-    internal void Initialize(SettingsSession session, HotkeyManager hotkeys, Func<bool> confirmResetAll)
+    /// <summary>Binds the control to the session, the hotkey manager, the global reset gate
+    /// and the manual update check.</summary>
+    internal void Initialize(
+        SettingsSession session,
+        HotkeyManager hotkeys,
+        Func<bool> confirmResetAll,
+        Func<Task<UpdateCheckResult>> checkUpdates)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(hotkeys);
         ArgumentNullException.ThrowIfNull(confirmResetAll);
+        ArgumentNullException.ThrowIfNull(checkUpdates);
 
         _session = session;
         _confirmResetAll = confirmResetAll;
+        _checkUpdates = checkUpdates;
         _hotkeyController = new HotkeySettingsController(
             hotkeys.TryRegister,
             config => session.Update(live =>
@@ -110,6 +120,9 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         FollowAnyPlayerToggle.Checked -= OnSystemToggleChanged;
         FollowAnyPlayerToggle.Unchecked -= OnSystemToggleChanged;
 
+        _checkUpdates = null;
+        _releaseUrl = null;
+
         if (_session is not null)
         {
             _session.Changed -= OnSessionChanged;
@@ -136,6 +149,58 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         {
             _session?.Notify($"无法打开配置目录：{ex.Message}", isError: true);
         }
+    }
+
+    /// <summary>Runs a manual update check and shows the outcome inline.</summary>
+    internal async Task CheckUpdatesAsync()
+    {
+        if (_disposed || _checkUpdates is null)
+        {
+            return;
+        }
+
+        CheckUpdatesButton.IsEnabled = false;
+        OpenReleaseButton.Visibility = Visibility.Collapsed;
+        SetUpdateStatus("正在检查…", "TextSecondary");
+
+        try
+        {
+            var result = await _checkUpdates();
+            ApplyUpdateResult(result);
+        }
+        finally
+        {
+            // The window may have been closed while the check was in flight.
+            if (!_disposed)
+            {
+                CheckUpdatesButton.IsEnabled = true;
+            }
+        }
+    }
+
+    /// <summary>Maps a check result to the inline status and the release link.</summary>
+    internal void ApplyUpdateResult(UpdateCheckResult result)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _releaseUrl = result.Status == UpdateCheckStatus.UpdateAvailable
+            ? result.Update?.ReleaseUrl
+            : null;
+        OpenReleaseButton.Visibility = _releaseUrl is null
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        var (text, token) = result.Status switch
+        {
+            UpdateCheckStatus.UpToDate => ("已是最新版本", "Success"),
+            UpdateCheckStatus.UpdateAvailable => ($"发现新版本 {result.Update?.Tag}", "Success"),
+            UpdateCheckStatus.Failed => ($"检查失败：{result.ErrorMessage}", "Danger"),
+            _ => ("正在检查，请稍后重试", "TextSecondary"),
+        };
+        SetUpdateStatus(text, token);
     }
 
     /// <summary>
@@ -482,6 +547,7 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         AboutVersionText.Text = $"版本 {AboutInfo.Version()}";
         AboutConfigFileText.Text = AboutInfo.ConfigFile();
         AboutConfigFileText.ToolTip = AboutInfo.ConfigFile();
+        RepositoryButton.Content = AboutInfo.RepositoryUrl;
         AboutTechStackText.Text = AboutInfo.TechStack();
         AboutPrivacyText.Text = AboutInfo.PrivacyNotice();
     }
@@ -489,6 +555,51 @@ public sealed partial class SystemPanel : UserControl, IDisposable
     private void OnOpenConfigClick(object sender, RoutedEventArgs e) => OpenConfigDirectory();
 
     private void OnResetDefaultsClick(object sender, RoutedEventArgs e) => RequestResetAll();
+
+    private void OnCheckUpdatesClick(object sender, RoutedEventArgs e) => _ = CheckUpdatesAsync();
+
+    private void OnOpenReleaseClick(object sender, RoutedEventArgs e) => OpenLink(_releaseUrl);
+
+    private void OnRepositoryClick(object sender, RoutedEventArgs e) => OpenLink(AboutInfo.RepositoryUrl);
+
+    /// <summary>Opens a link with the shell; a failure is logged and shown inline.</summary>
+    private void OpenLink(string? url)
+    {
+        if (_disposed || url is null)
+        {
+            return;
+        }
+
+        if (!OpenUrl(url))
+        {
+            SetUpdateStatus("无法打开链接", "Danger");
+        }
+    }
+
+    private static bool OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or Win32Exception)
+        {
+            AppLog.Warn($"Link could not be opened: {ex.Message}");
+            return false;
+        }
+    }
+
+    private void SetUpdateStatus(string text, string token)
+    {
+        UpdateStatusText.Text = text;
+        UpdateStatusText.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            ThemeTokens.ResourceKey(token));
+    }
 
     private void OnResetClick(object sender, RoutedEventArgs e) =>
         ResetRequested?.Invoke(this, EventArgs.Empty);

@@ -216,7 +216,30 @@
                                     Margin="8,0,0,0"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Click="OnResetDefaultsClick" />
+                            <Button x:Name="CheckUpdatesButton"
+                                    Content="检查更新"
+                                    Margin="8,0,0,0"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Click="OnCheckUpdatesClick" />
                         </StackPanel>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="UpdateStatusText"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                            <Button x:Name="OpenReleaseButton"
+                                    Grid.Column="1"
+                                    Content="打开发布页"
+                                    Margin="8,0,0,0"
+                                    Visibility="Collapsed"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Click="OnOpenReleaseClick" />
+                        </Grid>
                         <TextBlock Text="恢复默认会重置所有设置，操作前会再次确认。"
                                    Style="{StaticResource NoteStyle}" />
 
@@ -244,6 +267,14 @@
                                    FontSize="11"
                                    TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                        <TextBlock Text="GitHub 仓库"
+                                   Margin="0,8,0,2"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource ThemeTokens.TextSecondary}" />
+                        <Button x:Name="RepositoryButton"
+                                HorizontalAlignment="Left"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Click="OnRepositoryClick" />
                         <TextBlock x:Name="AboutTechStackText"
                                    Margin="0,8,0,0"
                                    FontSize="11"

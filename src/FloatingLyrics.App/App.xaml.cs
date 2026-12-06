@@ -500,7 +500,8 @@ public partial class App : System.Windows.Application
                 _overlay,
                 _monitors,
                 _engine,
-                _hotkeys);
+                _hotkeys,
+                () => CheckForUpdatesAsync(manual: true));
             window.Closed += OnSettingsWindowClosed;
             _settingsWindow = window;
             AppLog.Info("Settings window created.");

@@ -144,6 +144,22 @@ public class SettingsWindowTests
     });
 
     /// <summary>
+    /// The window must hand its check-updates callback to the system panel, so
+    /// a manual check started from the panel resolves through the injected
+    /// delegate (the fixture supplies an up-to-date stub).
+    /// </summary>
+    [StaFact]
+    public void SystemSection_CheckUpdates_UsesTheWindowCallback() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        window.SystemSection.CheckUpdatesAsync().GetAwaiter().GetResult();
+
+        Assert.Equal("已是最新版本", window.SystemSection.UpdateStatusText.Text);
+    });
+
+    /// <summary>
     /// Design doc section 14/D7 has five scopes; the 歌词源 scope lives in the
     /// diagnostics flyout and must run the same confirmation path.
     /// </summary>
@@ -372,7 +388,11 @@ public class SettingsWindowTests
         public LyricEngine Engine { get; }
 
         public SettingsWindow CreateWindow() =>
-            new(Config, Overlay, Monitors, Engine, Hotkeys);
+            new(Config, Overlay, Monitors, Engine, Hotkeys,
+                () => Task.FromResult(new UpdateCheckResult(
+                    UpdateCheckStatus.UpToDate,
+                    null,
+                    null)));
 
         public void Dispose()
         {

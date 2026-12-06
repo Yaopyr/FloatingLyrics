@@ -9,6 +9,9 @@ namespace FloatingLyrics.App.Settings;
 /// </summary>
 internal static class AboutInfo
 {
+    /// <summary>The public repository shown as a clickable link in the about card.</summary>
+    public const string RepositoryUrl = "https://github.com/Yaopyr/FloatingLyrics";
+
     /// <summary>
     /// Informational version with the source revision suffix stripped, falling
     /// back to the assembly version when no attribute is present.
