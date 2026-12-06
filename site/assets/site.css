@@ -920,6 +920,9 @@ svg {
 @media (max-width: 419.98px) {
   .demo-line {
     white-space: normal;
+  }
+
+  .demo-row:nth-child(3) .demo-line {
     word-break: keep-all;
   }
 }
