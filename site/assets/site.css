@@ -533,7 +533,7 @@ svg {
 }
 
 /* The .fx scroll animation owns transform; tilt via the independent property
-   instead. 1 -4 0 4deg is axis-angle for rotateX(1deg) rotateY(-4deg). */
+   instead. 1 -4 0 4deg approximates rotateX(1deg) rotateY(-4deg). */
 .fx.lyric-fx {
   transform: none;
   rotate: 1 -4 0 4deg;
@@ -664,6 +664,8 @@ svg {
   --gp: -6.2s;
 }
 
+/* Never touch translate/rotate/text-shadow here (char-wobble owns those).
+   Re-run the concurrency phase check after changing selectors or --gp values. */
 .seq-char:nth-child(9n + 4) .char,
 .lyric-fragment:nth-child(4n + 1) .char:nth-child(3n + 2),
 .hero-char:nth-child(7n + 2) .char {
@@ -695,28 +697,24 @@ svg {
   90.4%,
   93.6%,
   100% {
-    translate: 0 0;
-    rotate: 0deg;
-    text-shadow: none;
+    transform: none;
     clip-path: none;
+    filter: none;
   }
   91% {
-    translate: -0.08em 0.02em;
-    rotate: -1.6deg;
+    transform: translateX(-0.06em) skewX(3deg);
     clip-path: inset(12% 0 38% 0);
-    text-shadow: -0.05em 0 var(--accent-pink), 0.05em 0 var(--accent-green);
+    filter: drop-shadow(-0.05em 0 var(--accent-pink)) drop-shadow(0.05em 0 var(--accent-green));
   }
   92% {
-    translate: 0.07em -0.03em;
-    rotate: 1.4deg;
+    transform: translateX(0.05em) skewX(-2.5deg);
     clip-path: inset(46% 0 8% 0);
-    text-shadow: 0.06em 0 var(--accent-green), -0.06em 0 var(--accent-pink);
+    filter: drop-shadow(0.06em 0 var(--accent-green)) drop-shadow(-0.06em 0 var(--accent-pink));
   }
   93% {
-    translate: 0 0;
-    rotate: 0deg;
+    transform: none;
     clip-path: inset(22% 0 22% 0);
-    text-shadow: none;
+    filter: none;
   }
 }
 
