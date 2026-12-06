@@ -182,9 +182,111 @@
         </div>
       </div>
     </section>
-    <section id="download" class="section" aria-label="下载"></section>
-    <section id="privacy" class="section" aria-label="隐私"></section>
-    <section id="faq" class="section" aria-label="常见问题"></section>
+    <section id="download" class="section" aria-label="下载">
+      <span class="aura aura-pink" aria-hidden="true"></span>
+      <span class="aura aura-orange" aria-hidden="true"></span>
+      <div class="container">
+        <div class="download-panel fx fx-rise" style="--fx-y: 28px; --fx-y2: -28px; --fx-r: 0deg; --fx-r2: 0deg">
+          <div class="section-head">
+            <h2 class="lyric-fx">一个 exe，双击就能用</h2>
+            <p class="lead">自包含，无需安装 .NET 运行时。不登录、无遥测，配置与日志只保存在本机。</p>
+          </div>
+          <div class="download-list">
+            <a class="btn btn-primary btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe" target="_blank" rel="noopener">下载最新版</a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases" target="_blank" rel="noopener">全部版本</a>
+          </div>
+          <p class="download-meta">Windows 10 19041+ / Windows 11 · x64 · 约 193MB · 单文件 · MIT</p>
+          <p class="download-note">exe 尚未代码签名，首次运行 Windows 可能显示 SmartScreen 提示：点「更多信息 → 仍要运行」。</p>
+          <p class="mobile-hint">仅支持 Windows，建议在电脑上打开本页下载。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="section" aria-label="隐私与免责">
+      <div class="container">
+        <div class="section-head fx fx-rise">
+          <h2 class="lyric-fx">隐私与免责</h2>
+        </div>
+        <ul class="privacy-list fx fx-tilt">
+          <li>不要求登录，不保存账号 Cookie。</li>
+          <li>只访问网易云公开接口用于搜索歌曲和获取歌词。</li>
+          <li>配置与日志只保存在本机 <code>%APPDATA%\FloatingLyrics\</code>。</li>
+          <li>检查更新只访问 GitHub Releases API，不上传本机信息。</li>
+          <li>不上传遥测、不收集使用数据。</li>
+        </ul>
+        <p class="disclaimer">FloatingLyrics 是非官方项目，与网易云音乐没有关联。歌词来自公开接口，仅供个人学习与桌面美化使用。</p>
+      </div>
+    </section>
+
+    <section id="faq" class="section" aria-label="常见问题">
+      <div class="container">
+        <div class="section-head fx fx-rise">
+          <h2 class="lyric-fx">常见问题</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary class="faq-summary">歌词不同步怎么办？</summary>
+            <p>设置窗口的「播放诊断」里微调「同步偏移」；确认网易云音乐客户端正在播放。</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-summary">为什么有的歌没有逐字歌词？</summary>
+            <p>部分逐字歌词需要登录才能获取；匿名拿不到时会按句时长均匀分配。</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-summary">独占全屏的游戏里能看到吗？</summary>
+            <p>不能；只支持无边框/窗口化全屏。</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-summary">任务栏小组件为什么不显示？</summary>
+            <p>只支持主显示器水平任务栏，且只跟随网易云音乐会话。</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-summary">会接管播放控制吗？</summary>
+            <p>不会；歌词层只读，小组件通过 SMTC 转发控制。</p>
+          </details>
+          <details class="faq-item">
+            <summary class="faq-summary">会收集我的数据吗？</summary>
+            <p>不登录、不上传遥测；配置与日志只保存在本机 <code>%APPDATA%\FloatingLyrics\</code>。</p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a class="brand" href="index.html">FloatingLyrics</a>
+          <p>让歌词浮在桌面上。</p>
+        </div>
+        <div class="footer-col">
+          <h3>产品</h3>
+          <ul>
+            <li><a href="index.html#features">功能</a></li>
+            <li><a href="index.html#demo">演示</a></li>
+            <li><a href="index.html#download">下载</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>使用</h3>
+          <ul>
+            <li><a href="guide.html">使用说明</a></li>
+            <li><a href="index.html#faq">常见问题</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>项目</h3>
+          <ul>
+            <li><a href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener">GitHub</a></li>
+            <li><a href="https://github.com/Yaopyr/FloatingLyrics/releases" target="_blank" rel="noopener">Releases</a></li>
+            <li><a href="https://github.com/Yaopyr/FloatingLyrics/issues" target="_blank" rel="noopener">Issues</a></li>
+            <li><a href="https://github.com/Yaopyr/FloatingLyrics/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="footer-legal">© 2026 FloatingLyrics · 非官方项目，与网易云音乐没有关联。</p>
+    </div>
+  </footer>
 </body>
 </html>
