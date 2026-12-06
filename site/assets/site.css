@@ -634,12 +634,42 @@ svg {
   animation-duration: 7.4s;
 }
 
+/* --i restarts per fragment/line, so repeated indexes would glitch in lockstep.
+   --gp gives each container a different phase (consumed only by char-glitch). */
+.lyric-fragment:nth-child(3n + 1) .char {
+  --gp: -2.9s;
+}
+
+.lyric-fragment:nth-child(3n + 2) .char {
+  --gp: -5.3s;
+}
+
+.lyric-fragment:nth-child(3n) .char {
+  --gp: -8.4s;
+}
+
+.manifesto-line:nth-child(2) .char {
+  --gp: -4.1s;
+}
+
+.manifesto-line:nth-child(3) .char {
+  --gp: -7.7s;
+}
+
+.hero-char:nth-child(4n + 1) .char {
+  --gp: -1.4s;
+}
+
+.hero-char:nth-child(4n + 3) .char {
+  --gp: -6.2s;
+}
+
 .seq-char:nth-child(9n + 4) .char,
 .lyric-fragment:nth-child(4n + 1) .char:nth-child(3n + 2),
 .hero-char:nth-child(7n + 2) .char {
   animation-name: char-wobble, char-glitch;
   animation-duration: 7.6s, 11.3s;
-  animation-delay: calc(var(--i, 0) * -0.37s), calc(var(--i, 0) * -1.9s);
+  animation-delay: calc(var(--i, 0) * -0.37s), calc(var(--i, 0) * -1.9s + var(--gp, 0s));
   animation-iteration-count: infinite, infinite;
   animation-direction: alternate, normal;
   animation-timing-function: ease-in-out, steps(1, end);
