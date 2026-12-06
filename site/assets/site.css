@@ -335,15 +335,16 @@ svg {
   animation-duration: 30s;
 }
 
+/* Rotation and scale only: fragments must never drift vertically. */
 @keyframes lyric-drift {
   0% {
-    transform: translate3d(0, 0, 0) rotate(var(--r, 0deg)) scale(var(--s, 1));
+    transform: rotate(var(--r, 0deg)) scale(var(--s, 1));
   }
   50% {
-    transform: translate3d(0, -1.2em, 0) rotate(calc(var(--r, 0deg) + 2deg)) scale(var(--s, 1));
+    transform: rotate(calc(var(--r, 0deg) + 2deg)) scale(var(--s, 1));
   }
   100% {
-    transform: translate3d(0, 0.5em, 0) rotate(calc(var(--r, 0deg) - 1.5deg)) scale(calc(var(--s, 1) * 1.03));
+    transform: rotate(calc(var(--r, 0deg) - 1.5deg)) scale(calc(var(--s, 1) * 1.03));
   }
 }
 
@@ -395,7 +396,6 @@ svg {
 @keyframes hero-char-in {
   from {
     opacity: 0;
-    translate: 0 0.22em;
     filter: blur(5px);
   }
 }
@@ -510,7 +510,9 @@ svg {
   display: grid;
   justify-items: center;
   gap: clamp(20px, 4vw, 56px);
-  padding-top: clamp(48px, 9vw, 128px);
+  /* The first line must clear the 80px sticky header when this is a pinned
+     scene; 48px put line 1 behind the header on phones. */
+  padding-top: clamp(96px, 9vw, 128px);
   text-align: center;
 }
 
@@ -565,7 +567,7 @@ svg {
   @keyframes fx-in-out {
     0% {
       opacity: 0;
-      transform: translate3d(var(--fx-x, 0), var(--fx-y, 24px), 0) rotate(var(--fx-r, 0deg)) scale(var(--fx-s, 0.94));
+      transform: translate3d(var(--fx-x, 0), 0, 0) rotate(var(--fx-r, 0deg)) scale(var(--fx-s, 0.94));
       filter: blur(var(--fx-b, 6px));
     }
     20%,
@@ -576,15 +578,13 @@ svg {
     }
     100% {
       opacity: 0;
-      transform: translate3d(var(--fx-x2, 0), var(--fx-y2, -24px), 0) rotate(var(--fx-r2, 0deg)) scale(var(--fx-s2, 1.04));
+      transform: translate3d(var(--fx-x2, 0), 0, 0) rotate(var(--fx-r2, 0deg)) scale(var(--fx-s2, 1.04));
       filter: blur(var(--fx-b2, 6px));
     }
   }
 }
 
 .fx-rise {
-  --fx-y: 56px;
-  --fx-y2: -56px;
   --fx-r: 1deg;
   --fx-r2: -1deg;
   --fx-s: 0.97;
@@ -595,18 +595,14 @@ svg {
 
 .fx-tilt {
   --fx-x: -6%;
-  --fx-y: 32px;
   --fx-r: -4deg;
   --fx-s: 0.95;
   --fx-x2: 6%;
-  --fx-y2: -32px;
   --fx-r2: 3deg;
   --fx-s2: 1.04;
 }
 
 .fx-zoom {
-  --fx-y: 20px;
-  --fx-y2: -20px;
   --fx-s: 0.88;
   --fx-s2: 1.1;
   --fx-b: 10px;
@@ -620,6 +616,80 @@ svg {
   --fx-r2: -1.5deg;
   --fx-b: 1px;
   --fx-b2: 1px;
+}
+
+/* ---------------------------------------------------------------------------
+   Pinned scenes — scrolling advances a scene track, it does not move content.
+   Only enabled where scroll-driven timelines work and motion is allowed;
+   everywhere else the page falls back to normal document flow.
+--------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .scene-track {
+      position: relative;
+      height: 220svh;
+      view-timeline-name: --track;
+    }
+
+    .scene {
+      position: sticky;
+      top: 0;
+      height: 100svh;
+      overflow: clip;
+    }
+
+    /* The demo pins only when its three rows fit one screen; otherwise it
+       stays in reading flow and keeps its view() timeline. */
+    #demo.scene {
+      position: static;
+      height: auto;
+    }
+
+    .scene-track:has(#demo) {
+      height: auto;
+    }
+
+    @media (min-width: 1240px) and (min-height: 860px) {
+      #demo.scene {
+        position: sticky;
+        top: 0;
+        height: 100svh;
+        /* Pinned content starts at the viewport top; clear the 80px header. */
+        padding-top: 96px;
+        /* Anchor jumps must land inside the pin, where the .fx content is
+           visible, instead of on the still-hidden scene start. */
+        scroll-margin-top: -30svh;
+      }
+
+      .scene-track:has(#demo) {
+        height: 220svh;
+      }
+
+      #demo.scene .fx {
+        animation-timeline: --track;
+        animation-range: contain 0% contain 100%;
+      }
+    }
+
+    /* Everything a pinned scene shows must be gone before it unpins, so no
+       visible element slides up with the page. The title characters leave
+       individually (see scene-out below); the rest of the hero copy and the
+       decorations fade as one. */
+    .hero-decor,
+    .scroll-cue,
+    .hero-copy > :not(h1) {
+      animation: scene-decor-out linear both;
+      animation-timeline: --track;
+      animation-range: contain 82% contain 98%;
+    }
+
+    @keyframes scene-decor-out {
+      to {
+        opacity: 0;
+      }
+    }
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -730,90 +800,117 @@ svg {
   }
 }
 
-/* Scroll-driven per-character entrance/exit; without animation-timeline
-   support the characters simply stay visible. */
-@supports (animation-timeline: view()) {
-  .seq-tilt {
-    perspective: 900px;
-  }
+/* Scroll-driven per-character entrance/exit, driven by the scene track.
+   scene-out fills forwards only: with fill both its pre-range keyframe would
+   override scene-in and the characters would never appear. Without
+   scroll-driven support the characters simply stay visible. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .seq-tilt {
+      perspective: 900px;
+    }
 
-  .seq-char {
-    animation: seq-pop linear both;
-    animation-timeline: view();
-    animation-range: entry calc(var(--i, 0) * 2.4%) exit calc(var(--i, 0) * 1.2%);
-  }
+    .scene .seq-char {
+      animation: scene-in linear both, scene-out linear forwards;
+      animation-timeline: --track, --track;
+      animation-range:
+        contain calc(var(--i) * 1.2%) contain calc(var(--i) * 1.2% + 14%),
+        contain calc(74% + (var(--n) - 1 - var(--i)) * 1.2%) contain calc(74% + (var(--n) - 1 - var(--i)) * 1.2% + 14%);
+    }
 
-  .seq-tilt .seq-char {
-    animation-name: seq-tilt;
-  }
+    .seq-tilt .seq-char {
+      animation-name: scene-in-tilt, scene-out-tilt;
+    }
 
-  .seq-glitch .seq-char {
-    animation-name: seq-glitch;
-  }
+    .seq-glitch .seq-char {
+      animation-name: scene-in-glitch, scene-out-glitch;
+    }
 
-  @keyframes seq-pop {
-    0% {
-      opacity: 0;
-      scale: 0.55;
-      translate: 0 0.32em;
-      filter: blur(7px);
+    /* The hero title has 8 characters and no inline --n; it keeps its load
+       entrance and gains the same reverse-staggered exit. */
+    .hero-char {
+      animation: hero-char-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards, scene-out linear forwards;
+      animation-delay: calc(var(--i, 0) * 55ms + 80ms), 0s;
+      animation-timeline: auto, --track;
+      animation-range: normal, contain calc(74% + (7 - var(--i, 0)) * 1.2%) contain calc(74% + (7 - var(--i, 0)) * 1.2% + 14%);
     }
-    14%,
-    84% {
-      opacity: 1;
-      scale: 1;
-      translate: 0 0;
-      filter: none;
-    }
-    100% {
-      opacity: 0;
-      scale: 0.82;
-      translate: 0 -0.26em;
-      filter: blur(5px);
-    }
-  }
 
-  @keyframes seq-tilt {
-    0% {
-      opacity: 0;
-      rotate: y 72deg;
-      translate: 0 0.18em;
-      filter: blur(5px);
+    @keyframes scene-in {
+      from {
+        opacity: 0;
+        scale: 0.55;
+        filter: blur(7px);
+      }
+      to {
+        opacity: 1;
+        scale: 1;
+        filter: none;
+      }
     }
-    14%,
-    84% {
-      opacity: 1;
-      rotate: y 0deg;
-      translate: 0 0;
-      filter: none;
-    }
-    100% {
-      opacity: 0;
-      rotate: y -70deg;
-      translate: 0 -0.16em;
-      filter: blur(5px);
-    }
-  }
 
-  @keyframes seq-glitch {
-    0% {
-      opacity: 0;
-      translate: -0.14em 0;
-      clip-path: inset(52% 0 12% 0);
-      filter: drop-shadow(0.07em 0 var(--accent-pink)) drop-shadow(-0.07em 0 var(--accent-green));
+    @keyframes scene-out {
+      from {
+        opacity: 1;
+        scale: 1;
+        filter: none;
+      }
+      to {
+        opacity: 0;
+        scale: 0.82;
+        filter: blur(5px);
+      }
     }
-    14%,
-    84% {
-      opacity: 1;
-      translate: 0 0;
-      clip-path: none;
-      filter: none;
+
+    @keyframes scene-in-tilt {
+      from {
+        opacity: 0;
+        rotate: y 72deg;
+        filter: blur(5px);
+      }
+      to {
+        opacity: 1;
+        rotate: y 0deg;
+        filter: none;
+      }
     }
-    100% {
-      opacity: 0;
-      translate: 0.14em 0;
-      clip-path: inset(10% 0 56% 0);
-      filter: drop-shadow(-0.07em 0 var(--accent-pink)) drop-shadow(0.07em 0 var(--accent-green));
+
+    @keyframes scene-out-tilt {
+      from {
+        opacity: 1;
+        rotate: y 0deg;
+        filter: none;
+      }
+      to {
+        opacity: 0;
+        rotate: y -70deg;
+        filter: blur(5px);
+      }
+    }
+
+    @keyframes scene-in-glitch {
+      from {
+        opacity: 0;
+        clip-path: inset(52% 0 12% 0);
+        filter: drop-shadow(0.07em 0 var(--accent-pink)) drop-shadow(-0.07em 0 var(--accent-green));
+      }
+      to {
+        opacity: 1;
+        clip-path: none;
+        filter: none;
+      }
+    }
+
+    @keyframes scene-out-glitch {
+      from {
+        opacity: 1;
+        clip-path: none;
+        filter: none;
+      }
+      to {
+        opacity: 0;
+        clip-path: inset(10% 0 56% 0);
+        filter: drop-shadow(-0.07em 0 var(--accent-pink)) drop-shadow(0.07em 0 var(--accent-green));
+      }
     }
   }
 }
@@ -840,9 +937,9 @@ svg {
 
 .feature-title {
   margin-top: 18px;
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.2;
 }
 
@@ -946,23 +1043,23 @@ svg {
 @keyframes demo-pop {
   0% {
     opacity: 0;
-    transform: translate3d(0, 0.3em, 0) scale(0.72);
+    transform: scale(0.72);
     filter: blur(7px);
   }
   12%,
   74% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: scale(1);
     filter: none;
   }
   84% {
     opacity: 0;
-    transform: translate3d(0, -0.24em, 0) scale(0.92);
+    transform: scale(0.92);
     filter: blur(5px);
   }
   100% {
     opacity: 0;
-    transform: translate3d(0, 0.3em, 0) scale(0.72);
+    transform: scale(0.72);
     filter: blur(7px);
   }
 }
