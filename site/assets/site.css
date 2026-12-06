@@ -1421,7 +1421,7 @@ svg {
 --------------------------------------------------------------------------- */
 
 .guide-hero {
-  max-width: var(--container);
+  max-width: 900px;
   margin-inline: auto;
   padding: 96px var(--gutter) 64px;
 }
@@ -1434,8 +1434,225 @@ svg {
 }
 
 .guide-hero .lead {
-  max-width: 34em;
+  max-width: 40em;
   margin-top: 20px;
+}
+
+.guide-section {
+  position: relative;
+  z-index: 1;
+  max-width: 900px;
+  margin-inline: auto;
+  padding: 0 var(--gutter) var(--section-gap);
+  scroll-margin-top: 96px;
+}
+
+.guide-section .section-head {
+  margin-bottom: 40px;
+}
+
+/* Numbered steps, hairline-separated like the rest of the canvas. */
+.steps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: guide-step;
+}
+
+.steps li {
+  position: relative;
+  padding: 18px 0 18px 52px;
+  border-top: 1px solid var(--hairline-soft);
+  color: var(--ink-soft);
+  font-size: 17px;
+  line-height: 1.6;
+  counter-increment: guide-step;
+}
+
+.steps li:last-child {
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.steps li::before {
+  content: counter(guide-step, decimal-leading-zero);
+  position: absolute;
+  top: 18px;
+  left: 0;
+  color: var(--ink-muted);
+  font-family: var(--font-latin);
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Settings groups: transparent blocks, term on the left, controls on the right. */
+.guide-grid {
+  display: grid;
+}
+
+.settings-group {
+  display: grid;
+  gap: 10px 32px;
+  padding: 24px 0;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.settings-group:last-child {
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.settings-group h3 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.settings-group p {
+  max-width: 56em;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.settings-group ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 24px;
+  margin: 0;
+  padding-left: 1.1em;
+  color: var(--ink-muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+@media (min-width: 820px) {
+  .settings-group {
+    grid-template-columns: minmax(0, 150px) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .settings-group p,
+  .settings-group ul {
+    grid-column: 2;
+  }
+
+  .settings-group h3 {
+    padding-top: 2px;
+  }
+}
+
+/* The table scrolls inside its own box on narrow screens. */
+.hotkey-table {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.hotkey-table table {
+  width: 100%;
+  min-width: 480px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.hotkey-table th,
+.hotkey-table td {
+  padding: 14px 16px 14px 0;
+  border-top: 1px solid var(--hairline-soft);
+  text-align: left;
+}
+
+.hotkey-table thead th {
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+}
+
+.hotkey-table tbody th {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.hotkey-table tbody td {
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.hotkey-table tbody tr:last-child th,
+.hotkey-table tbody tr:last-child td {
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.hotkey-table + p {
+  margin-top: 12px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* File paths sit on a single panel. */
+.path-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 12px;
+  background: var(--surface-panel);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 14px;
+}
+
+.path-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.path-list li:first-child {
+  border-top: 0;
+}
+
+.path-list code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.path-list span {
+  color: var(--ink-muted);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+
+/* Build commands. */
+.guide-section pre {
+  margin: 0;
+  padding: 18px 20px;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: var(--surface-panel);
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.9;
+}
+
+.guide-section pre code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 1em;
+}
+
+.guide-section .btn {
+  margin-top: 24px;
+}
+
+.guide-section code {
+  color: var(--ink-soft);
+  font-size: 0.92em;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1483,6 +1700,10 @@ svg {
 
 @media (max-width: 819.98px) {
   .section {
+    padding-bottom: 72px;
+  }
+
+  .guide-section {
     padding-bottom: 72px;
   }
 

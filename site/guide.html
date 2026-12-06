@@ -32,6 +32,179 @@
       <h1>使用说明</h1>
       <p class="lead">从第一次下载到日常使用：快速开始、设置说明、全局热键与常见问题都在这里。</p>
     </section>
+
+    <section class="guide-section" id="quick-start" aria-label="快速开始">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">快速开始</h2>
+      </div>
+      <ol class="steps">
+        <li>启动网易云音乐并播放</li>
+        <li>运行 <code>FloatingLyrics.exe</code>（托盘出现图标）</li>
+        <li>歌词出现，在托盘或设置里调整</li>
+      </ol>
+    </section>
+
+    <section class="guide-section" id="settings" aria-label="设置">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">设置</h2>
+      </div>
+      <div class="guide-grid">
+        <div class="settings-group">
+          <h3>外观</h3>
+          <p>字体、字号、颜色与描边光晕都在这里；翻译副行可以单独开启。</p>
+          <ul>
+            <li>字体</li>
+            <li>字号</li>
+            <li>字重</li>
+            <li>整体透明度</li>
+            <li>大小随机方式</li>
+            <li>颜色模式</li>
+            <li>调色板</li>
+            <li>启用描边</li>
+            <li>光晕强度</li>
+            <li>翻译副行</li>
+          </ul>
+        </div>
+        <div class="settings-group">
+          <h3>动效</h3>
+          <p>入场、退场、3D 透视、漂浮与故障特效可以自由组合，每次按句随机。</p>
+          <ul>
+            <li>入场效果</li>
+            <li>退场效果</li>
+            <li>动画速度倍率</li>
+            <li>3D 透视</li>
+            <li>漂浮晃动</li>
+            <li>音乐律动</li>
+            <li>显示期故障抽动</li>
+            <li>常驻故障质感</li>
+          </ul>
+        </div>
+        <div class="settings-group">
+          <h3>布局</h3>
+          <p>控制同屏句数、边距与最大宽度，决定歌词铺开在桌面上的范围。</p>
+          <ul>
+            <li>同屏句数</li>
+            <li>屏幕边距</li>
+            <li>歌词间距</li>
+            <li>最大宽度</li>
+            <li>避免歌词遮挡</li>
+          </ul>
+        </div>
+        <div class="settings-group">
+          <h3>系统</h3>
+          <p>开机启动、任务栏小组件、全局热键与检查更新都在系统页。</p>
+          <ul>
+            <li>开机自动启动</li>
+            <li>显示任务栏小组件</li>
+            <li>跟随任意播放器（实验性）</li>
+            <li>全局热键</li>
+            <li>检查更新</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="guide-section" id="hotkeys" aria-label="全局热键">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">全局热键</h2>
+        <p class="lead">默认不启用，避免占用已有按键组合。</p>
+      </div>
+      <div class="hotkey-table">
+        <table>
+          <thead>
+            <tr><th scope="col">操作</th><th scope="col">默认热键</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">显示 / 隐藏歌词</th><td>未设置</td></tr>
+            <tr><th scope="row">暂停 / 恢复歌词</th><td>未设置</td></tr>
+            <tr><th scope="row">打开设置</th><td>未设置</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>需至少一个修饰键（Ctrl/Alt/Shift/Win）+ 一个按键；留空表示不启用；冲突时保留原热键</p>
+    </section>
+
+    <section class="guide-section" id="files" aria-label="文件位置">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">文件位置</h2>
+      </div>
+      <ul class="path-list">
+        <li><code>%APPDATA%\FloatingLyrics\config.json</code><span>配置</span></li>
+        <li><code>%APPDATA%\FloatingLyrics\lyrics\</code><span>歌词缓存</span></li>
+        <li><code>%APPDATA%\FloatingLyrics\song-matches.json</code><span>歌曲匹配缓存</span></li>
+        <li><code>%APPDATA%\FloatingLyrics\logs\</code><span>日志</span></li>
+      </ul>
+    </section>
+
+    <section class="guide-section" id="updates" aria-label="检查更新">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">检查更新</h2>
+        <p class="lead">应用每天最多检查一次更新：通过 GitHub Releases API 读取最新版本，有新版本时弹出系统通知，点击通知打开 Release 页面；不上传任何本机数据。</p>
+      </div>
+    </section>
+
+    <section class="guide-section" id="build" aria-label="从源码构建">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">从源码构建</h2>
+      </div>
+      <pre><code>dotnet build FloatingLyrics.sln -c Release
+dotnet test FloatingLyrics.sln -c Debug</code></pre>
+      <a class="btn btn-ghost" href="https://github.com/Yaopyr/FloatingLyrics/blob/master/README.md" target="_blank" rel="noopener">完整发布说明见 README →</a>
+    </section>
+
+    <section class="guide-section" id="faq" aria-label="常见问题">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">常见问题</h2>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary class="faq-summary">歌词不同步怎么办？</summary>
+          <p>设置窗口的「播放诊断」里微调「同步偏移」；确认网易云音乐客户端正在播放。</p>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-summary">为什么有的歌没有逐字歌词？</summary>
+          <p>部分逐字歌词需要登录才能获取；匿名拿不到时会按句时长均匀分配。</p>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-summary">独占全屏的游戏里能看到吗？</summary>
+          <p>不能；只支持无边框/窗口化全屏。</p>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-summary">任务栏小组件为什么不显示？</summary>
+          <p>只支持主显示器水平任务栏，且只跟随网易云音乐会话。</p>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-summary">会接管播放控制吗？</summary>
+          <p>不会；歌词层只读，小组件通过 SMTC 转发控制。</p>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-summary">会收集我的数据吗？</summary>
+          <p>不登录、不上传遥测；配置与日志只保存在本机 <code>%APPDATA%\FloatingLyrics\</code>。</p>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-summary">启动失败、被杀软拦截或出现 SmartScreen 提示怎么办？</summary>
+          <p>SmartScreen 提示点「更多信息 → 仍要运行」；被杀软隔离时先从隔离区恢复并加入信任；仍无法启动时查看 logs\ 目录下的日志，并在 GitHub Issues 反馈。</p>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-summary">下载很慢或失败怎么办？</summary>
+          <p>GitHub 在国内可能较慢，可稍后重试或更换网络环境。</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="guide-section" id="privacy" aria-label="隐私与免责">
+      <div class="section-head fx fx-rise">
+        <h2 class="lyric-fx">隐私与免责</h2>
+      </div>
+      <ul class="privacy-list">
+        <li>不要求登录，不保存账号 Cookie。</li>
+        <li>只访问网易云公开接口用于搜索歌曲和获取歌词。</li>
+        <li>配置与日志只保存在本机 <code>%APPDATA%\FloatingLyrics\</code>。</li>
+        <li>检查更新只访问 GitHub Releases API，不上传本机信息。</li>
+        <li>不上传遥测、不收集使用数据。</li>
+      </ul>
+      <p class="disclaimer">FloatingLyrics 是非官方项目，与网易云音乐没有关联。歌词来自公开接口，仅供个人学习与桌面美化使用。</p>
+    </section>
   </main>
 
   <footer class="site-footer">
