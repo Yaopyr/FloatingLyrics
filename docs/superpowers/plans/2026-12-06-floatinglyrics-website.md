@@ -814,15 +814,15 @@ Use the individual `translate`/`rotate` properties so the parent `.hero-char` tr
 }
 
 @keyframes char-glitch {
-  0%, 90.4%, 93.6%, 100% { translate: 0 0; rotate: 0deg; text-shadow: none; clip-path: none; }
-  91%  { translate: -0.08em 0.02em; rotate: -1.6deg; clip-path: inset(12% 0 38% 0);
-         text-shadow: -0.05em 0 var(--accent-pink), 0.05em 0 var(--accent-green); }
-  92%  { translate: 0.07em -0.03em; rotate: 1.4deg; clip-path: inset(46% 0 8% 0);
-         text-shadow: 0.06em 0 var(--accent-green), -0.06em 0 var(--accent-pink); }
-  93%  { translate: 0 0; rotate: 0deg; clip-path: inset(22% 0 22% 0); text-shadow: none; }
+  0%, 90.4%, 93.6%, 100% { transform: none; clip-path: none; filter: none; }
+  91%  { transform: translateX(-0.06em) skewX(3deg); clip-path: inset(12% 0 38% 0);
+         filter: drop-shadow(-0.05em 0 var(--accent-pink)) drop-shadow(0.05em 0 var(--accent-green)); }
+  92%  { transform: translateX(0.05em) skewX(-2.5deg); clip-path: inset(46% 0 8% 0);
+         filter: drop-shadow(0.06em 0 var(--accent-green)) drop-shadow(-0.06em 0 var(--accent-pink)); }
+  93%  { transform: none; clip-path: inset(22% 0 22% 0); filter: none; }
 }
 ```
-Glitch is brief and staggered by `--i`; at any moment at most one or two characters flicker.
+Glitch must not touch `translate`, `rotate`, or `text-shadow`: the wobble owns `translate`/`rotate` on the same element, and its animation would override the glitch's rest frames; `text-shadow: none` would kill the inherited glow. Use `transform`, `clip-path`, and `filter` only, so the glitch composes with the wobble. Glitch is brief and staggered by `--i`; at any moment at most one or two characters flicker. Re-run the phase analysis after changing the glitch selectors or `--gp` values and keep max concurrency ≤ 2.
 
 - [ ] **Step 4: Scroll-driven per-character entrance and exit**
 
