@@ -67,6 +67,7 @@
 }
 
 html {
+  overflow-x: clip;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -272,8 +273,6 @@ svg {
   max-width: var(--container);
   margin-inline: auto;
   padding: clamp(48px, 7vw, 96px) var(--gutter) var(--section-gap);
-  /* Keep the decorative aura/grain layers from expanding the document. */
-  overflow: clip;
 }
 
 .hero-copy h1 {
