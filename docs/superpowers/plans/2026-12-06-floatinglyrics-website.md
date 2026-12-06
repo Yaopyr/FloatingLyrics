@@ -802,16 +802,28 @@ Use the individual `translate`/`rotate` properties so the parent `.hero-char` tr
 - [ ] **Step 3: Occasional glitch**
 
 ```css
+/* --i restarts per fragment/line, so repeated indexes would glitch in lockstep.
+   --gp gives each container a different phase (consumed only by char-glitch). */
+.lyric-fragment:nth-child(3n + 1) .char { --gp: -2.9s; }
+.lyric-fragment:nth-child(3n + 2) .char { --gp: -5.3s; }
+.lyric-fragment:nth-child(3n)     .char { --gp: -8.4s; }
+.manifesto-line:nth-child(2) .char { --gp: -4.1s; }
+.manifesto-line:nth-child(3) .char { --gp: -7.7s; }
+.hero-char:nth-child(4n + 1) .char { --gp: -1.4s; }
+.hero-char:nth-child(4n + 3) .char { --gp: -6.2s; }
+
 .seq-char:nth-child(9n + 4) .char,
 .lyric-fragment:nth-child(4n + 1) .char:nth-child(3n + 2),
 .hero-char:nth-child(7n + 2) .char {
   animation-name: char-wobble, char-glitch;
   animation-duration: 7.6s, 11.3s;
-  animation-delay: calc(var(--i, 0) * -0.37s), calc(var(--i, 0) * -1.9s);
+  animation-delay: calc(var(--i, 0) * -0.37s), calc(var(--i, 0) * -1.9s + var(--gp, 0s));
   animation-iteration-count: infinite, infinite;
   animation-direction: alternate, normal;
   animation-timing-function: ease-in-out, steps(1, end);
 }
+```
+After any change to the glitch selectors or `--gp` values, re-run the concurrency phase check and keep max simultaneous glitchers ≤ 2.
 
 @keyframes char-glitch {
   0%, 90.4%, 93.6%, 100% { transform: none; clip-path: none; filter: none; }
@@ -873,6 +885,119 @@ At 1440/1024/390: no horizontal overflow; manifesto text still reads as three se
 git add site
 git commit -m "$(cat <<'EOF'
 feat(site): animate lyrics character by character
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
+### Task 9: Homepage content — features, motion demos, settings mockup (Revision 2/3 language)
+
+**Files:**
+- Modify: `site/index.html`
+- Modify: `site/assets/site.css`
+- Update: `site/assets/fonts/noto-serif-sc-display.woff2` (regenerate with the new display copy)
+
+**Interfaces:**
+- Consumes `.section`, `.container`, `.eyebrow`, `.lead`, `.fx`, `.lyric-fx`, the color/space tokens, and the existing `@supports`/reduced-motion blocks.
+- Produces `.feature-grid`, `.feature-card`, `.feature-icon`, `.feature-title`, `.feature-text`, `.lyric-fx-sm`, `.demo-strip`, `.demo-row`, `.demo-meta`, `.demo-label`, `.demo-line`, `.demo-char`, `.settings-split`, `.settings-copy`, `.settings-mock`, `.mock-titlebar`, `.mock-sidebar`, `.mock-panel`, `.mock-row`, `.mock-toggle`, `.mock-segmented`, `.mock-slider`.
+- Fills the empty `#features`, `#demo`, `#settings` sections; keeps their ids and the nav anchors working.
+
+Ruling: §15.4 supersedes §7.1's heavy cards and framed media boxes. Feature cells are transparent with hairline separators; the three motion demos are frameless full-bleed rows; only the settings mockup keeps a single hairline panel because it depicts the real settings window. Card titles use the display font with a subtle tilt per §15.2. — Why: the user rejected anything that reads as a framed demo. — Cost if wrong: these three sections need a visual rework.
+
+- [ ] **Step 1: Regenerate the display font subset**
+
+The new headings, card titles, and demo lines add display glyphs (including the fullwidth comma `，`, the middle dot `·`, and `3D`). Run from the repo root:
+
+```bash
+python - <<'PY'
+import urllib.parse, urllib.request
+from pathlib import Path
+
+text = ''.join([
+    '让歌词浮在桌面上',
+    '每一句都随机落在桌面上', '逐字弹出，3D 倾斜，永不越界', '全屏之上，也清晰可见',
+    '逐字弹出', '3D 透视', '随机落点', '全屏置顶', '随机字号', '任务栏小组件',
+    '每一句都浮起来', '夜色落在屏幕上', '永不越界', '故障切片', '漂浮', '发光',
+    '桌面上的每一句，都可以不一样', '随机字号与换行', '可组合动效', '多显示器与全屏',
+    '即时设置', '不止一句歌词', '逐字 · 3D · 随机落点', '把每一句歌词调成你的样子',
+])
+chars = ''.join(sorted(set(text)))
+url = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600&text=' + urllib.parse.quote(chars)
+UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'}
+css = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30).read().decode()
+import re
+m = re.search(r'url\((https://[^)]+)\)', css)
+if not m:
+    raise SystemExit('woff2 url not found')
+data = urllib.request.urlopen(m.group(1), timeout=30).read()
+Path('site/assets/fonts/noto-serif-sc-display.woff2').write_bytes(data)
+print('bytes', len(data), 'sig', data[:4])
+PY
+```
+Expected: `sig b'wOF2'`; size under 800KB. If the network fails, keep the existing subset and record it in the report; Task 5 will retry.
+
+- [ ] **Step 2: Feature grid**
+
+Inside `#features`, add a `.section-head` with h2 `桌面上的每一句，都可以不一样` and a one-line lead. Add `.feature-grid` with 8 `.feature-card` cells. Each has an inline SVG icon (24px, 1.5 stroke, `currentColor`, `aria-hidden="true"`), an h3 `.feature-title`, and the exact text from spec §8.2:
+
+1. `逐字弹出` — 中文按字、英文按词切分；有逐字歌词时按逐字时间，没有时按句时长均匀铺开。
+2. `随机落点` — 每句独立随机出现在当前显示器工作区，自动避让已显示的歌词，永不越界。
+3. `3D 透视` — 每句随机产生轻微三维倾斜与近大远小，并有随机透视中心。
+4. `随机字号与换行` — 支持整句或逐字随机字号；长句最多两行，保持字号并随机错开。
+5. `可组合动效` — 入场、退场、故障效果多选，每次随机；显示期故障抽动与常驻质感可单独开关。
+6. `任务栏小组件` — 封面、上一曲/播放/下一曲、只读进度；不抢焦点、不进 Alt+Tab。
+7. `多显示器与全屏` — 按显示器工作区和 DPI 放置；无边框/窗口化全屏之上保持置顶。
+8. `即时设置` — Fluent 风格设置窗，修改即时保存并实时预览；关闭后内存回落。
+
+- [ ] **Step 3: Motion demos**
+
+Inside `#demo`, add a `.section-head` with h2 `不止一句歌词` and one-line lead `入场、退场、故障，每一次都不一样。` Then three `.demo-row` elements separated by hairlines, no frames:
+1. `.demo-meta` label `逐字弹出` + line `中文按字、英文按词，逐个亮起。` and `.demo-line` text `夜色落在屏幕上`, split into `.demo-char` spans with `--i`; characters pop in sequentially, hold, reset; loop 9s.
+2. label `3D 透视` + line `轻微倾斜，近大远小。`; `.demo-line` text `每一句都浮起来` with a slow `perspective` tilt loop, 12s alternate.
+3. label `故障退场` + line `切片、RGB 分离，然后消失。`; `.demo-line` text `逐字 · 3D · 随机落点`; loop 10s: visible → glitch slices → fade out → rest → reappear.
+Base styles leave every demo line visible; the existing reduced-motion block stops the loops.
+
+- [ ] **Step 4: Settings mockup**
+
+Inside `#settings`, add `.settings-split`:
+- `.settings-copy`: h2 `把每一句歌词调成你的样子`, paragraph `外观、动效、布局、系统四组设置，修改即时保存并实时预览。字体、字号、随机方式、3D 透视、故障特效都可以单独调。`, ghost link `查看设置说明 →` → `guide.html#settings`.
+- `.settings-mock` marked `aria-hidden="true"`: a hairline panel with title bar `FloatingLyrics 设置`; sidebar items `外观` (active ivory pill), `动效`, `布局`, `系统`; rows `字体 Microsoft YaHei`, `字号 56 px` with slider, `大小随机方式` segmented `关闭 / 整句随机 / 逐字随机` (逐字随机 active), `3D 透视` toggle on, `故障特效` toggle on, `同步偏移 0 ms`.
+
+- [ ] **Step 5: CSS for the three sections**
+
+- `.section-head` h2 uses `.lyric-fx`; `.feature-title` uses `--font-display` 20px 600 and `.lyric-fx-sm` (a subtler version of the 3D tilt, no glow bloom).
+- `.feature-grid`: 4 columns at ≥1240px, 2 at 820–1239px, 1 below 820px; cells transparent, `border-top: 1px solid var(--hairline-soft)`, padding `28px 0`; no background, radius, shadow, or hover lift.
+- `.demo-row`: two columns (meta 280px + line 1fr) ≥1024px, stacked below; hairline between rows; `.demo-line` uses the display font `clamp(40px, 6vw, 88px)`, `.lyric-fx` glow, and no frame.
+- `.settings-split`: 2 columns ≥1024px, stacked below; mock uses `--surface-panel`, 24px radius, 1px hairline, Fluent spacing; mock text is decorative only.
+- Scroll effects: `.section-head` and every `.feature-card` and `.demo-row` get `.fx` with varied `--fx-*` values; do not put `.fx` on an element that also has `.lyric-fx` (the `.fx.lyric-fx` fallback exists but this task keeps them on separate wrappers).
+- All loops respect the existing reduced-motion block; do not add a second reduce block.
+
+- [ ] **Step 6: Run checks**
+
+```bash
+grep -o 'class="feature-card"' site/index.html | wc -l      # 8
+grep -o 'class="demo-row"' site/index.html | wc -l          # 3
+grep -o 'class="mock-row"' site/index.html | wc -l          # >= 5
+grep -q '桌面上的每一句' site/index.html
+grep -q '不止一句歌词' site/index.html
+grep -q '把每一句歌词调成你的样子' site/index.html
+! grep -R '<script' site
+! grep -R 'fonts.googleapis\|fonts.gstatic' site
+head -c 4 site/assets/fonts/noto-serif-sc-display.woff2; echo   # wOF2
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:4173/ # 200
+```
+
+- [ ] **Step 7: Controller visual check**
+
+At 1440/1024/390: feature grid 4/2/1 columns, no horizontal overflow, demo rows animate with long static holds, settings mock legible, section headings render in Noto Serif SC 600 (not SimSun), reduced motion leaves all three sections static and readable. Show the user screenshots (non-blocking; the visual direction is already approved).
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add site
+git commit -m "$(cat <<'EOF'
+feat(site): fill the homepage sections in the lyric-canvas language
 
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
 EOF
