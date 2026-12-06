@@ -656,7 +656,7 @@ python - <<'PY'
 import re, urllib.parse, urllib.request
 from pathlib import Path
 
-text = Path('site/index.html').read_text(encoding='utf-8')
+text = Path('site/index.html').read_text(encoding='utf-8') + '每一句都随机落在桌面上逐字弹出，3D 倾斜，永不越界全屏之上，也清晰可见逐字弹出3D 透视随机落点全屏置顶随机字号任务栏小组件每一句都浮起来夜色落在屏幕上永不越界故障切片漂浮发光'
 chars = sorted({c for c in text if '一' <= c <= '鿿'})
 url = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600&text=' + urllib.parse.quote(''.join(chars))
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'}
