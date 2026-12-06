@@ -452,11 +452,9 @@ svg {
   0%,
   100% {
     opacity: 0.8;
-    transform: translateY(0);
   }
   50% {
     opacity: 0.35;
-    transform: translateY(6px);
   }
 }
 
@@ -639,6 +637,13 @@ svg {
       overflow: clip;
     }
 
+    /* The hero is the first thing on the page: pull its track under the
+       normal-flow 80px header so the scene starts at the viewport top already
+       pinned, instead of shifting up during the first 80px of scroll. */
+    main > .scene-track:first-child {
+      margin-top: -80px;
+    }
+
     /* The demo pins only when its three rows fit one screen; otherwise it
        stays in reading flow and keeps its view() timeline. */
     #demo.scene {
@@ -685,8 +690,12 @@ svg {
     }
 
     @keyframes scene-decor-out {
+      from {
+        visibility: visible;
+      }
       to {
         opacity: 0;
+        visibility: hidden;
       }
     }
   }
@@ -829,14 +838,14 @@ svg {
       animation-name: scene-in-glitch, scene-out-glitch;
     }
 
-    /* The hero title has 8 characters and no inline --n; it keeps its load
+    /* The hero title's 8 characters carry --n on the h1; it keeps its load
        entrance and gains the same reverse-staggered exit (clamped so the exit
        can never outlive the pin). */
     .hero-char {
       animation: hero-char-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards, scene-out linear forwards;
       animation-delay: calc(var(--i, 0) * 55ms + 80ms), 0s;
       animation-timeline: auto, --track;
-      animation-range: normal, contain calc(min(74% + (7 - var(--i, 0)) * 1.2%, 86%)) contain calc(min(74% + (7 - var(--i, 0)) * 1.2% + 14%, 100%));
+      animation-range: normal, contain calc(min(74% + (var(--n) - 1 - var(--i, 0)) * 1.2%, 86%)) contain calc(min(74% + (var(--n) - 1 - var(--i, 0)) * 1.2% + 14%, 100%));
     }
 
     @keyframes scene-in {
