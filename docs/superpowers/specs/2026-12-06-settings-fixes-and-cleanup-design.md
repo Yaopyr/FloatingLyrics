@@ -107,32 +107,42 @@
 
 文件：`src/FloatingLyrics.App/Settings/SettingsWindow.xaml.cs`。
 
-在 `OnWindowSourceInitialized` 中给窗口加 `HwndSource` 钩子：
+在 `OnWindowSourceInitialized` 中**子类化窗口过程**，而不是使用 `HwndSource` 钩子：
 
 ```csharp
-private IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+private IntPtr WindowProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam)
 {
-    const int WmSysCommand = 0x0112;
-    const int ScRestore = 0xF120;
-    if (msg == WmSysCommand
-        && (wParam.ToInt32() & 0xFFF0) == ScRestore
-        && WindowState == WindowState.Minimized)
+    if (msg == WmSysCommand && TryRestoreFromTaskbar(wParam.ToInt64()))
     {
-        // DefWindowProc's SC_RESTORE is ignored for this window (a taskbar
-        // click would leave it minimized); use the WPF path that works.
-        WindowState = WindowState.Normal;
-        ShowOrActivate();
-        handled = true;
+        return IntPtr.Zero;
     }
 
-    return IntPtr.Zero;
+    return NativeMethods.CallWindowProc(_originalWindowProc, hwnd, msg, wParam, lParam);
+}
+
+internal bool TryRestoreFromTaskbar(long wParam)
+{
+    if ((wParam & ScCommandMask) != ScRestore
+        || WindowState != WindowState.Minimized)
+    {
+        return false;
+    }
+
+    WindowState = WindowState.Normal;
+    ShowOrActivate();
+    return true;
 }
 ```
 
-- 仅处理最小化状态下的 `SC_RESTORE`；其它系统命令继续走默认处理。
+- 背景（验收发现）：`HwndSource` 钩子能收到 `SC_MINIMIZE`，但收不到任务栏恢复产生的
+  `SC_RESTORE`——WPF/WindowChrome 更早的消息链路会消费它。因此用 `SetWindowLongPtr`
+  在 WNDPROC 链最前端拦截，处理后再交给原过程。
+- 仅处理最小化状态下的 `SC_RESTORE`；其它消息原样转发给原窗口过程。
 - `ShowOrActivate()` 已包含 `Show()`、`Activate()` 与 `BringToFront()`（内部调用
-  `ShowWindow(SW_RESTORE)`），实测可恢复。
+  `ShowWindow(SW_RESTORE)`），实测可恢复；真实任务栏点击已在验收中验证。
+- 关闭窗口时恢复原 WNDPROC，避免委托悬挂。
 - 不做 `ShowInTaskbar=false` / 隐藏到托盘之类的行为改变。
+- 回归测试通过 `SendMessage(WM_SYSCOMMAND, SC_RESTORE)` 走真实消息路径，而不仅测试提取的方法。
 
 ### 6.4 检查更新
 
@@ -394,6 +404,6 @@ dotnet test FloatingLyrics.sln -c Debug
 ## 11. 留给实现者
 
 - `UpdateCheckResult` 的最终命名、工厂方法与文案。
-- `SC_RESTORE` 钩子放在 `OnWindowSourceInitialized` 的具体写法与是否需要取消订阅。
+- `SC_RESTORE` 的窗口过程子类化写法与关闭时的恢复时机。
 - 故障 chip 的标签与提示措辞、列表写回顺序的实现细节。
 - 测试文件拆分与命名。
