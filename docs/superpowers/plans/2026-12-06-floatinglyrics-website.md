@@ -977,6 +977,115 @@ EOF
 )"
 ```
 
+- [ ] **Step 5: Post-deploy metadata**
+
+Once the domain is known, edit both pages: add `<link rel="canonical">` and `og:url`; give guide.html its own `<meta name="description">` and `og:description` (currently identical to the homepage); create `site/sitemap.xml` listing `/` and `/guide`; commit, push to `master`, then re-verify `/`, `/guide`, and a HEAD on the download URL.
+
 ## Execution Handoff
 
-The user's global instructions prefer Subagent-Driven Development. Dispatch one implementer per task with only that task's brief and the spec path; gate each task with a fresh reviewer before moving on. Task 6 is user-assisted and must be run by the controller after Task 5 is accepted.
+The user's global instructions prefer Subagent-Driven Development. Dispatch one implementer per task with only that task's brief and the spec path; gate each task with a fresh reviewer before moving on. Task 10 (Revision 4) runs after Task 9's review; Task 6 is user-assisted and must be run by the controller after Task 10 is accepted, and it now carries the post-deploy metadata step.
+
+### Task 10: Scroll as scene change — pinned scenes and in-place lyric transitions (Revision 4)
+
+**Files:**
+- Modify: `site/index.html` (scene wrappers, `--n` on manifesto lines)
+- Modify: `site/assets/site.css`
+
+**Interfaces:**
+- Consumes the existing `.hero`, `#manifesto`, `#demo`, `.hero-char`, `.seq-char`, `.char`, `.fx`, `fx-*` classes and the per-char `--i` inline values.
+- Produces `.scene-track` / `.scene` structure replicated by nothing else; the guide page is untouched.
+
+**Step 0: Final-review fix — feature titles become sans 500**
+
+`.feature-title` currently uses `var(--font-display)` at 600, which violates spec §9.2 (“卡片标题一律无衬线 500”). Change its rules (keeping the per-card tilt selectors) to:
+
+```css
+.feature-title {
+  margin-top: 18px;
+  font-family: var(--font-body);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+```
+
+- [ ] **Step 1: Wrap the scenes in index.html**
+
+Wrap each of the three scenes without changing their inner markup:
+
+```html
+<div class="scene-track">
+  <section class="hero scene" …>…</section>
+</div>
+```
+
+The manifesto and demo `<section>` elements gain `scene`; wrap the demo section only in markup (its pinning is gated by CSS). On each `.manifesto-line`, add inline `--n` equal to its character span count (11, 13, 10).
+
+- [ ] **Step 2: Remove every vertical translate**
+
+In `site/assets/site.css`:
+- `fx-in-out` 0% / 100% frames: drop the Y argument — `translate3d(var(--fx-x, 0), 0, 0)`; delete all `--fx-y` / `--fx-y2` declarations from `.fx-rise/.fx-tilt/.fx-zoom/.fx-glitch` and the inline `--fx-y` values on `.download-panel` in index.html.
+- `seq-pop`: remove both `translate` lines (keep opacity/scale/blur).
+- `hero-char-in`: remove `translate: 0 0.22em`.
+- `demo-pop`: remove all `translate3d` Y offsets (keep scale/blur).
+- `lyric-drift`: remove vertical drift; float via rotate/scale only.
+- Keep `.char` wobble and `char-glitch` untouched.
+
+- [ ] **Step 3: Scene structure and track timeline**
+
+```css
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .scene-track { position: relative; height: 220svh; view-timeline-name: --track; }
+    .scene { position: sticky; top: 0; height: 100svh; overflow: clip; }
+    /* demo pins only when its three rows fit one screen */
+    #demo.scene { position: static; height: auto; }
+    @media (min-width: 1240px) and (min-height: 860px) {
+      #demo.scene { position: sticky; top: 0; height: 100svh; }
+    }
+  }
+}
+```
+
+Inside the same `@supports` block:
+- `.scene .fx { animation-timeline: --track; animation-range: contain 0% contain 100%; }` (entries in the first 20%, exits in the last 20% of the pin, per `fx-in-out`'s existing percentages).
+- Hero decorations fade before unpin: `.hero-decor, .scroll-cue { animation: scene-decor-out linear both; animation-timeline: --track; animation-range: contain 82% contain 98%; }` with `@keyframes scene-decor-out { to { opacity: 0; } }`.
+
+- [ ] **Step 4: Per-character in-place transitions**
+
+Replace the existing `.seq-char` scroll block (`@supports` section around the `seq-pop` / `seq-tilt` / `seq-glitch` range assignment) with track-driven entrance and exit. Keep the three keyframe bodies (minus any translate) per §16.3 flavor:
+
+```css
+.scene .seq-char {
+  animation: scene-in linear both, scene-out linear forwards;
+  animation-timeline: --track, --track;
+  animation-range:
+    contain calc(var(--i) * 1.2%) contain calc(var(--i) * 1.2% + 14%),
+    contain calc(min(74% + (var(--n) - 1 - var(--i)) * 1.2%, 86%)) contain calc(min(74% + (var(--n) - 1 - var(--i)) * 1.2% + 14%, 100%));
+}
+```
+
+The `min()` clamp keeps every exit inside the pinned `contain` phase (a 13-character line would otherwise reach 102.4%). `scene-out` uses `forwards` rather than `both`: a `both` fill would pre-apply the exit's final state (actually its first frame at `forwards`? no) — verified empirically that `both, both` lets the second animation's backwards fill override the entrance; `forwards` on the exit and `both` on the entrance is the combination that works.
+
+- [ ] **Step 5: Verify**
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:4173/
+grep -c '<script' site/index.html      # 0
+grep -R 'fonts.googleapis\|fonts.gstatic' site   # no output
+```
+
+Browser at 1440, 1024, 390: while pinned, text is stationary (measure a `.seq-char` bounding box across scroll steps inside one scene — x/y unchanged); between scenes the viewport shows no moving text; entries/exits are per-character and staggered; anchors `#features`, `#demo`, `#settings`, `#download`, `#faq` land correctly; no horizontal overflow (`scrollWidth <= innerWidth`); reduced-motion emulation shows the page unpinned with all content readable; a viewport below 1240 or shorter than 860 shows the demo unpinned.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add site
+git commit -m "$(cat <<'EOF'
+feat(site): make scrolling change scenes instead of moving content
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+

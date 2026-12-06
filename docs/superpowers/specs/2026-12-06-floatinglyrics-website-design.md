@@ -446,3 +446,44 @@ site/
 - 宣言带：`clamp(24px, 6.2vw, 96px)`。
 - 其他区块标题：`clamp(36px, 4.5vw, 56px)`，移动端下限 36px（截图确认）。
 - 其余标题仍按 §9.2 的字号范围执行。
+
+## 17. Revision 4（2026-12-06，滚动方式重定义）
+
+用户要求：首页滚动时不出现“内容向下滚动”的视觉位移，而是现有文字在原处消失、随后在原处逐字弹出悬浮文字。滚动只作为换场进度。
+
+这一版取代 §16.3 中“以各元素自身 view() 进度驱动逐字范围”的做法（逐字错峰要求保留，驱动改为场景轨道时间线），并约束 §15.3 的 `.fx`：
+
+### 17.1 收放屏（pinned scenes）
+
+- Hero、宣言带在全部断点成为收放屏；动效演示仅在其内容能装入一屏时成为收放屏（`min-width: 1240px` 且 `min-height: 860px`）。
+- 每个收放屏外包一层 `.scene-track`（`height: 220svh; view-timeline-name: --track`），屏本身 `.scene` 为 `position: sticky; top: 0; height: 100svh; overflow: clip`。
+- 仅在 `@supports (animation-timeline: view())` 且 `(prefers-reduced-motion: no-preference)` 下启用；否则保持普通文档流，一切静态可读。
+- 滚动节奏：轨道 `contain` 段为 120svh。屏内文字在 `contain 0%–26%` 逐字入场，`contain 74%–100%` 逐字退场；两屏之间天然存在约 100svh 的空白行程（屏已解钉、文字全部隐藏），其间画面上没有任何正在位移的文字。
+
+### 17.2 逐字原地入场/退场
+
+- 逐字入场/退场作用在字的外层（`.seq-char`、`.hero-char`），只用 `opacity` / `scale` / `filter: blur()`，不再使用任何 `translate`。
+- 入场：`animation-range: contain calc(var(--i) * 1.2%) contain calc(var(--i) * 1.2% + 14%)`。
+- 退场：`animation-range: contain calc(74% + (var(--n) - 1 - var(--i)) * 1.2%) contain calc(74% + (var(--n) - 1 - var(--i)) * 1.2% + 14%)`；`--n` 为所在行的字数，写在行元素的内联样式上。
+- Hero 保留载入时的 `hero-char-in`（时间动画）作为入场，只增加滚动退场。
+- 宣言带三行的入场/退场形态沿用 §16.3（逐字弹出 / 3D 倾斜 / 故障切片），只把驱动从 view() 改为 `--track` 时间线。
+
+### 17.3 禁止位移
+
+- `.fx` 的 `fx-in-out` 关键帧、`fx-rise/tilt/zoom/glitch` 参数、`seq-pop`、`hero-char-in`、`demo-pop`、`.lyric-drift` 一律移除纵向 `translate`；保留缩放、模糊、旋转与透明度变化。
+- 常驻漂浮（`.char` wobble）与故障抽动属于产品本体效果，允许保留 ≤0.06em 的微小位移。
+
+### 17.4 阅读区
+
+- 功能、设置、下载、隐私、FAQ、页脚与说明页保持普通文档流滚动（长内容必须可读）。
+- 这些区域的 `.fx` 仍是原地的淡入/模糊/缩放，不产生上下位移。
+
+### 17.5 场景装饰
+
+- 收放屏内的非文字装饰（Hero 光晕、颗粒、滚动提示）必须随场景退场一并淡出（`contain 82%–98%`），确保解钉前画面没有任何会随页面上移的可见元素。
+
+### 17.6 验收补充
+
+- 收放屏固定期间，屏内可见文字不发生纵向位移；换场空白段内画面上没有正在位移的文字。
+- 1440/1024/390 均无横向溢出；导航锚点跳转后内容正确显示；`prefers-reduced-motion` 下不固定、不播放动画、内容完整可读。
+- 仍是零 JavaScript、零外部请求。
