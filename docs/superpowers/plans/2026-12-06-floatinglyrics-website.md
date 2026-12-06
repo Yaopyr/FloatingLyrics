@@ -481,123 +481,83 @@ EOF
 
 ---
 
-### Task 5: Chinese serif subset, responsive/a11y/SEO pass
+### Task 5: Accessibility, SEO, and font verification pass
 
 **Files:**
-- Create: `site/assets/fonts/noto-serif-sc-subset.woff2`
+- Modify: `site/index.html`, `site/guide.html`, `site/assets/site.css`
 - Create: `site/robots.txt`
-- Modify: `site/index.html`, `site/guide.html`, `site/assets/site.css`, `.gitignore`
+- Modify: `.gitignore` (add `site/.vercel/`)
 
 **Interfaces:**
-- Produces `@font-face` `Noto Serif SC` (400, `font-display: swap`), preloaded on both pages.
-- Adds `.skip-link` at the top of `<body>` on both pages, targeting `#main`.
-- Adds mobile rules and the `<meta property="og:*">` tags.
+- Verifies the existing font stack: `noto-serif-sc-display.woff2` (Noto Serif SC 600, display only), `instrument-serif-latin-400.woff2`, `inter-latin-var.woff2`. Do not create a second Noto subset; body Chinese intentionally uses the system stack.
+- Adds Open Graph tags and `robots.txt`; a canonical URL and `sitemap.xml` wait for the deployed domain (Task 6).
 
-- [ ] **Step 1: Generate the Noto Serif SC subset**
+Ruling: the old Task 5's 400-weight full-CJK subset is dropped — body Chinese uses the system stack by design, and the only Noto face is the 600 display subset already generated in Tasks 7/9/4. — Why: a second subset adds weight and a second way to drift. — Cost if wrong: body headings would need a new subset, which the display face already covers.
 
-Run from the repo root:
-```bash
-python - <<'PY'
-import re, urllib.parse, urllib.request
-from pathlib import Path
+- [ ] **Step 1: Audit the accessibility foundations**
 
-chars = sorted({c for p in Path('site').glob('*.html')
-                for c in p.read_text(encoding='utf-8') if '一' <= c <= '鿿'})
-print('chars', len(chars))
-url = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400&text=' + urllib.parse.quote(''.join(chars))
-UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'}
-css = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30).read().decode()
-m = re.search(r'url\((https://[^)]+)\)', css)
-if not m:
-    raise SystemExit('woff2 url not found')
-data = urllib.request.urlopen(m.group(1), timeout=30).read()
-Path('site/assets/fonts/noto-serif-sc-subset.woff2').write_bytes(data)
-print('bytes', len(data), 'sig', data[:4])
-PY
+Do not add duplicates; check and fix only what is missing:
+- Both pages: `<a class="skip-link" href="#main">` first in `<body>`, `<main id="main">`, `lang="zh-CN"`, one `h1` per page, heading levels without skips.
+- Nav has an accessible name; every external link has `target="_blank" rel="noopener"`; decorative elements (`.lyric-field`, `.aura`, `.grain`, setting mockup, feature/demo icons) are `aria-hidden="true"` and not focusable.
+- `:focus-visible` is visible on links, buttons, `<summary>`, and any focusable control; no `outline: none` without a replacement.
+- `<ol class="steps">` keeps real list semantics; its generated 01/02/03 markers may not be announced by every screen reader — accept this (the order is inherent in `<ol>`), do not add duplicate numbering text.
+- Per-character spans in the hero, manifesto, fragments, and demo lines read as continuous text in modern screen readers; do not add `aria-label` (it would replace the text in the accessible name) and do not hide the spans.
+
+- [ ] **Step 2: Add Open Graph metadata and robots.txt**
+
+Add to both pages:
+```html
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="FloatingLyrics — 让歌词浮在桌面上">
+<meta property="og:description" content="网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落；全屏之上也清晰可见。">
 ```
-Expected: `sig b'wOF2'`; size under 800KB. If the network fails, leave the file absent and keep the system serif fallback; note this in the task report.
-
-- [ ] **Step 2: Wire the font**
-
-If the subset file exists, add to `site/assets/site.css`:
-```css
-@font-face {
-  font-family: "Noto Serif SC";
-  src: url("fonts/noto-serif-sc-subset.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-```
-and add `<link rel="preload" href="assets/fonts/noto-serif-sc-subset.woff2" as="font" type="font/woff2" crossorigin>` to both pages. If the subset is missing, skip both; the `--font-display` fallback stack already covers it.
-
-- [ ] **Step 3: Add skip link, focus, and decorative semantics**
-
-- Add `<a class="skip-link" href="#main">跳到主要内容</a>` as the first child of `<body>` on both pages; add `id="main"` to the `<main>` element.
-- Add `aria-hidden="true"` to `.desktop-scene`, all `.demo-stage` visuals, `.settings-mock`, `.aura`, and `.grain` (decorative).
-- Add `aria-label` to nav; ensure every `<summary>` is keyboard reachable and the focus ring is visible.
-- Ensure all external links have `rel="noopener"`.
-
-- [ ] **Step 4: Add mobile behavior**
-
-- Under 820px: hide `.site-nav`; keep brand + download button; show `.mobile-hint` in the download section; stack hero, grids, settings mock, footer.
-- Check `.hotkey-table` gets `overflow-x:auto` on its wrapper.
-- Ensure heading `clamp()` sizes do not overflow at 390px.
-
-- [ ] **Step 5: Add SEO/meta and robots**
-
-- Add `og:title`, `og:description`, `og:type` to both pages (no OG image yet).
-- Add `site/robots.txt`:
+Create `site/robots.txt`:
 ```text
 User-agent: *
 Allow: /
 ```
-- Add `site/.vercel/` to the root `.gitignore`.
+Add `site/.vercel/` to the root `.gitignore`.
 
-- [ ] **Step 6: Run automated checks**
+- [ ] **Step 3: Verify the font wiring and coverage**
+
+- Confirm `@font-face "Noto Serif SC"` is weight 600 with `font-display: swap`, `--font-display` starts with it, and both pages preload `assets/fonts/noto-serif-sc-display.woff2`.
+- Decode the woff2 cmap (fontTools + brotli are in user site-packages) and compare it against every display string on both pages (hero, manifesto, fragments, feature titles, demo lines, section h2s, guide h1/h2s, download h2). If any glyph is missing, regenerate the subset with the full display-string set and verify again.
+- Do not rename or remove the existing font files; if you regenerate, keep the same path.
+
+- [ ] **Step 4: Run automated checks**
 
 ```bash
 ! grep -R "<script" site
 ! grep -R "fonts.googleapis\|fonts.gstatic" site
 ! grep -R "2\.3\.1" site
 grep -q "prefers-reduced-motion" site/assets/site.css
-grep -q "skip-link" site/index.html
+grep -q 'class="skip-link"' site/index.html
+grep -q 'class="skip-link"' site/guide.html
+grep -q 'id="main"' site/index.html
+grep -q 'id="main"' site/guide.html
 grep -q "og:title" site/index.html
-if [ -s site/assets/fonts/noto-serif-sc-subset.woff2 ]; then
-  head -c 4 site/assets/fonts/noto-serif-sc-subset.woff2; echo
-else
-  echo "subset missing: fallback stack active"
-fi
-python - <<'PY'
-from html.parser import HTMLParser
-from pathlib import Path
-class P(HTMLParser):
-    def __init__(self): super().__init__(); self.ids=[]
-    def handle_starttag(self, tag, attrs):
-        d=dict(attrs)
-        if 'id' in d: self.ids.append(d['id'])
-for page in Path('site').glob('*.html'):
-    p=P(); p.feed(page.read_text(encoding='utf-8'))
-    dup={i for i in p.ids if p.ids.count(i)>1}
-    if dup: raise SystemExit(f'{page}: duplicate ids {dup}')
-print('ids ok')
-PY
+grep -q "og:title" site/guide.html
+grep -q "noto-serif-sc-display.woff2" site/index.html
+head -c 4 site/assets/fonts/noto-serif-sc-display.woff2; echo   # wOF2
 ```
-Expected: all pass; font prints `wOF2` (or reports the fallback); `ids ok`.
+Then rerun the full local link checker with no suppressions (`links ok`) and the duplicate-id check.
 
-- [ ] **Step 7: Controller visual + accessibility verification (main session)**
+- [ ] **Step 5: Controller visual and accessibility verification**
 
-- 1440px, 1024px, 390px: `document.documentElement.scrollWidth <= window.innerWidth`; no horizontal scroll.
-- 390px: nav links hidden; download button and `.mobile-hint` visible.
-- Keyboard: Tab reaches skip link, nav, download, FAQ summaries; Enter opens/closes a FAQ item; focus ring visible.
-- Reduced motion: temporarily add a `<style>` override or emulate the media feature; confirm text is visible and loops are off. If the browser tool cannot emulate, verify the CSS rule and base-state visibility by inspection.
-- Font failure: temporarily rename all three woff2 files (`noto-serif-sc-subset.woff2`, `instrument-serif-latin-400.woff2`, `inter-latin-var.woff2`), reload, confirm all text remains readable; restore the files. Skip the Noto file if the subset was not generated.
+- 1440/1024/390: `document.documentElement.scrollWidth <= window.innerWidth`; no horizontal page scroll.
+- 390: nav links hidden; download button and mobile hint visible; tables/code scroll only inside their containers.
+- Keyboard: Tab reaches the skip link, nav links, both download CTAs, the FAQ summaries on both pages, footer links; Enter/Space toggles a FAQ; focus ring is visible.
+- Reduced motion: emulate or add a temporary override; all text visible, loops and scroll FX off.
+- Font failure: temporarily rename `instrument-serif-latin-400.woff2`, `inter-latin-var.woff2`, and `noto-serif-sc-display.woff2`, reload, confirm every page stays readable, then restore the files.
+- Confirm the new OG tags and `robots.txt` are served (preview 200).
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add site .gitignore
 git commit -m "$(cat <<'EOF'
-feat(site): polish responsive, accessibility, and fonts
+feat(site): polish accessibility, metadata, and font coverage
 
 Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
 EOF
