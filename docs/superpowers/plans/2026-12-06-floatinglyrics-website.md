@@ -422,40 +422,50 @@ EOF
 **Files:**
 - Modify: `site/guide.html`
 - Modify: `site/assets/site.css`
+- Update: `site/assets/fonts/noto-serif-sc-display.woff2` (add the guide display strings)
 
 **Interfaces:**
-- Consumes header/footer and tokens.
+- Consumes header/footer, tokens, `.fx`, `.lyric-fx`.
 - Produces classes: `.guide-hero`, `.guide-section`, `.guide-grid`, `.steps`, `.settings-group`, `.hotkey-table`, `.path-list`.
-- Produces anchors `#quick-start`, `#settings`, `#hotkeys`, `#files`, `#updates`, `#build`, `#faq`, `#privacy`.
+- Produces anchors `#quick-start`, `#settings`, `#hotkeys`, `#files`, `#updates`, `#build`, `#faq`, `#privacy` — this resolves `guide.html#settings` from the homepage.
+
+- [ ] **Step 0: Regenerate the display subset**
+
+Run the same Google Fonts `text=` script as Task 3, using the full Task 3 character list plus these guide display strings: `使用说明`, `快速开始`, `设置`, `全局热键`, `文件位置`, `检查更新`, `从源码构建`, `常见问题`, `隐私与免责`. Keep every previous string. Decode the resulting woff2 cmap (fontTools + brotli are in user site-packages) and confirm every display string on both pages is covered.
 
 - [ ] **Step 1: Replace the placeholder `<main>`**
 
-Add sections in this order, each `<section class="guide-section" id="…">`:
+Keep the existing `.guide-hero` h1 `使用说明` and its lead. Add sections in this order, each `<section class="guide-section" id="…">`:
 1. `#quick-start` — h2 `快速开始`; ordered 3 steps: 启动网易云音乐并播放 → 运行 `FloatingLyrics.exe`（托盘出现图标）→ 歌词出现，在托盘或设置里调整。
-2. `#settings` — h2 `设置`; four `.settings-group` blocks: `外观`, `动效`, `布局`, `系统`. Each: one short paragraph + a compact `<ul>` of the main controls (spec §7.2/§8). Do not document every slider.
+2. `#settings` — h2 `设置`; four `.settings-group` blocks: `外观`, `动效`, `布局`, `系统`. Each: one short paragraph + a compact `<ul>` of the main controls that actually exist in the app (consult `src/FloatingLyrics.Core/Config/AppConfig.cs` and the settings window markup for names; do not invent controls or document every slider).
 3. `#hotkeys` — h2 `全局热键`; intro line `默认不启用，避免占用已有按键组合`; table with rows `显示 / 隐藏歌词`, `暂停 / 恢复歌词`, `打开设置`; note `需至少一个修饰键（Ctrl/Alt/Shift/Win）+ 一个按键；留空表示不启用；冲突时保留原热键`.
 4. `#files` — h2 `文件位置`; `.path-list` with `%APPDATA%\FloatingLyrics\config.json`, `lyrics\`, `song-matches.json`, `logs\`.
 5. `#updates` — h2 `检查更新`; paragraph: daily at most once, GitHub Releases API, system notification opens the Release page, no local data uploaded.
 6. `#build` — h2 `从源码构建`; code block with `dotnet build FloatingLyrics.sln -c Release` and `dotnet test FloatingLyrics.sln -c Debug`; link `完整发布说明见 README →` → GitHub README.
-7. `#faq` — h2 `常见问题`; the 6 homepage questions plus `启动失败、被杀软拦截或出现 SmartScreen 提示怎么办？` and `下载很慢或失败怎么办？` as `<details>`.
-8. `#privacy` — h2 `隐私与免责`; 5 privacy bullets + disclaimer.
+7. `#faq` — h2 `常见问题`; the 6 homepage questions plus `启动失败、被杀软拦截或出现 SmartScreen 提示怎么办？` and `下载很慢或失败怎么办？` as native `<details>`.
+8. `#privacy` — h2 `隐私与免责`; 5 privacy bullets + the exact non-official disclaimer.
+
+Use `.lyric-fx` on the section h2s and `.fx` on section wrappers or heads (never both on one element). Keep body copy, FAQ answers, and tables on the body font.
 
 - [ ] **Step 2: Add guide CSS**
 
-Guide hero with serif h1 and lead; section max-width 900px for reading; `.settings-group` as `--surface` cards or hairline-separated blocks; `.hotkey-table` full-width with hairline rules; `.path-list` monospace with `--surface-panel` background; code blocks `--surface-panel`, 12px radius, horizontal scroll. Mobile: table scrolls inside its container, no page overflow.
+Guide hero with the display h1 and lead; section max-width 900px for reading; `.settings-group` as transparent hairline-separated blocks (no heavy cards) in a 2-column term/description layout ≥820px; `.hotkey-table` full-width with hairline rules; `.path-list` monospace with `--surface-panel` background; code blocks `--surface-panel`, 12px radius, horizontal scroll. Mobile: table scrolls inside its container, no page overflow. Respect the existing reduced-motion block.
 
 - [ ] **Step 3: Run checks**
 
 ```bash
 grep -q 'id="quick-start"' site/guide.html
+grep -q 'id="settings"' site/guide.html
 grep -c 'class="settings-group"' site/guide.html   # 4
 grep -c '<tr>' site/guide.html                     # 4 (header + 3 actions)
 grep -q "dotnet build FloatingLyrics.sln -c Release" site/guide.html
 grep -q "启动失败" site/guide.html
+grep -c '<details' site/guide.html                 # 8
 ! grep -R "<script" site
+head -c 4 site/assets/fonts/noto-serif-sc-display.woff2; echo   # wOF2
 ```
-Then rerun the local link checker from Task 3.
-Expected: all pass; `links ok`.
+Then rerun the local link checker from Task 3 with no suppressions.
+Expected: all pass; `links ok` including `guide.html#settings`.
 
 - [ ] **Step 4: Commit**
 
