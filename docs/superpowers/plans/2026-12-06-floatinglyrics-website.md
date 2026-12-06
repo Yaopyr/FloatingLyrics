@@ -435,14 +435,14 @@ Run the same Google Fonts `text=` script as Task 3, using the full Task 3 charac
 
 - [ ] **Step 1: Replace the placeholder `<main>`**
 
-Keep the existing `.guide-hero` h1 `使用说明` and its lead. Add sections in this order, each `<section class="guide-section" id="…">`:
+Keep the existing `.guide-hero` h1 `使用说明` (add `.lyric-fx`) and its lead. Add sections in this order, each `<section class="guide-section" id="…">`:
 1. `#quick-start` — h2 `快速开始`; ordered 3 steps: 启动网易云音乐并播放 → 运行 `FloatingLyrics.exe`（托盘出现图标）→ 歌词出现，在托盘或设置里调整。
 2. `#settings` — h2 `设置`; four `.settings-group` blocks: `外观`, `动效`, `布局`, `系统`. Each: one short paragraph + a compact `<ul>` of the main controls that actually exist in the app (consult `src/FloatingLyrics.Core/Config/AppConfig.cs` and the settings window markup for names; do not invent controls or document every slider).
 3. `#hotkeys` — h2 `全局热键`; intro line `默认不启用，避免占用已有按键组合`; table with rows `显示 / 隐藏歌词`, `暂停 / 恢复歌词`, `打开设置`; note `需至少一个修饰键（Ctrl/Alt/Shift/Win）+ 一个按键；留空表示不启用；冲突时保留原热键`.
 4. `#files` — h2 `文件位置`; `.path-list` with `%APPDATA%\FloatingLyrics\config.json`, `lyrics\`, `song-matches.json`, `logs\`.
 5. `#updates` — h2 `检查更新`; paragraph: daily at most once, GitHub Releases API, system notification opens the Release page, no local data uploaded.
 6. `#build` — h2 `从源码构建`; code block with `dotnet build FloatingLyrics.sln -c Release` and `dotnet test FloatingLyrics.sln -c Debug`; link `完整发布说明见 README →` → GitHub README.
-7. `#faq` — h2 `常见问题`; the 6 homepage questions plus `启动失败、被杀软拦截或出现 SmartScreen 提示怎么办？` and `下载很慢或失败怎么办？` as native `<details>`.
+7. `#faq` — h2 `常见问题`; the 6 homepage questions plus `启动失败、被杀软拦截或出现 SmartScreen 提示怎么办？` and `下载很慢或失败怎么办？` as native `<details>`. Add a ninth item `支持哪些 Windows 版本？` whose answer states the exact platform limit `Windows 10 19041+ / Windows 11，x64` and that 32-bit systems are not supported — this covers spec §7.2's 系统要求 topic.
 8. `#privacy` — h2 `隐私与免责`; 5 privacy bullets + the exact non-official disclaimer.
 
 Use `.lyric-fx` on the section h2s and `.fx` on section wrappers or heads (never both on one element). Keep body copy, FAQ answers, and tables on the body font.
@@ -460,7 +460,7 @@ grep -c 'class="settings-group"' site/guide.html   # 4
 grep -c '<tr>' site/guide.html                     # 4 (header + 3 actions)
 grep -q "dotnet build FloatingLyrics.sln -c Release" site/guide.html
 grep -q "启动失败" site/guide.html
-grep -c '<details' site/guide.html                 # 8
+grep -c '<details' site/guide.html                 # 9
 ! grep -R "<script" site
 head -c 4 site/assets/fonts/noto-serif-sc-display.woff2; echo   # wOF2
 ```
