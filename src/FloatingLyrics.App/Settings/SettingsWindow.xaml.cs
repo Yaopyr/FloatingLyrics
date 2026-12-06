@@ -59,6 +59,8 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     private bool _disposed;
     private bool _closed;
     private bool _cleanedUp;
+    private NativeMethods.WndProcDelegate? _windowProc;
+    private IntPtr _originalWindowProc;
 
     public SettingsWindow(
         ConfigService config,
@@ -289,8 +291,8 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     /// Doing it in Loaded would let the statically merged dark dictionary show
     /// for one frame on a light-theme system. <see cref="SystemThemeController.Attach"/>
     /// detaches first, so an extra call cannot subscribe twice. The same
-    /// initialization installs the window-message hook that restores a
-    /// minimized window from a taskbar click.
+    /// initialization subclasses the window procedure to restore a minimized
+    /// window from a taskbar click.
     /// </summary>
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
@@ -302,7 +304,19 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         var handle = new WindowInteropHelper(this).Handle;
         if (handle != IntPtr.Zero)
         {
-            HwndSource.FromHwnd(handle)?.AddHook(OnWindowMessage);
+            // HwndSource hooks never see the taskbar's SC_RESTORE because an
+            // earlier WPF/WindowChrome layer consumes it, so subclass the
+            // window procedure to intercept it before that layer runs.
+            _windowProc = WindowProcHook;
+            _originalWindowProc = NativeMethods.SetWindowLongPtr(
+                handle,
+                NativeMethods.GwlWndProc,
+                Marshal.GetFunctionPointerForDelegate(_windowProc));
+            if (_originalWindowProc == IntPtr.Zero)
+            {
+                _windowProc = null;
+                AppLog.Warn("Settings window procedure could not be subclassed.");
+            }
         }
 
         if (System.Windows.Application.Current is null)
@@ -321,16 +335,31 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         }
     }
 
-    internal IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private IntPtr WindowProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam)
     {
-        // Check the message first: other messages carry pointer-sized wParam
-        // values that cannot be narrowed to int.
         if (msg == WmSysCommand && TryRestoreFromTaskbar(wParam.ToInt64()))
         {
-            handled = true;
+            return IntPtr.Zero;
         }
 
-        return IntPtr.Zero;
+        return NativeMethods.CallWindowProc(_originalWindowProc, hwnd, msg, wParam, lParam);
+    }
+
+    private void RestoreWindowProc()
+    {
+        if (_originalWindowProc == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != IntPtr.Zero)
+        {
+            NativeMethods.SetWindowLongPtr(handle, NativeMethods.GwlWndProc, _originalWindowProc);
+        }
+
+        _originalWindowProc = IntPtr.Zero;
+        _windowProc = null;
     }
 
     /// <summary>
@@ -377,6 +406,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        RestoreWindowProc();
         _songTimer.Stop();
         _theme.Detach();
     }
@@ -863,11 +893,21 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     private static class NativeMethods
     {
         internal const int SwRestore = 9;
+        internal const int GwlWndProc = -4;
         internal static readonly IntPtr HwndTopmost = new(-1);
         internal static readonly IntPtr HwndNoTopmost = new(-2);
         internal const uint SwpNoMove = 0x0002;
         internal const uint SwpNoSize = 0x0001;
         internal const uint SwpShowWindow = 0x0040;
+
+        internal delegate IntPtr WndProcDelegate(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+        internal static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr newProc);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr CallWindowProc(
+            IntPtr previousProc, IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

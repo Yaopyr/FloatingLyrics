@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -336,40 +337,37 @@ public class SettingsWindowTests
     });
 
     /// <summary>
-    /// Messages other than WM_SYSCOMMAND carry pointer-sized wParam values;
-    /// the hook must not narrow them to int (that would throw on overflow) and
-    /// must leave the message unhandled.
+    /// The taskbar's SC_RESTORE must restore the window through the real
+    /// message path (the window procedure subclass), not only through the
+    /// extracted helper.
     /// </summary>
     [StaFact]
-    public void OnWindowMessage_NonSysCommandWithHugeWParam_IsIgnored() => WpfTestHost.Run(() =>
+    public void SysCommandScRestore_RestoresThroughTheWindowProcedure() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
-        var handled = false;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.ShowInTaskbar = false;
+        window.ShowActivated = false;
+        window.Left = -20000;
+        window.Top = -20000;
+        window.Show();
+        try
+        {
+            window.WindowState = WindowState.Minimized;
+            PumpDispatcher(window.Dispatcher);
+            Assert.Equal(WindowState.Minimized, window.WindowState);
 
-        var result = window.OnWindowMessage(
-            IntPtr.Zero, 0x0010, new IntPtr(int.MaxValue) + 1, IntPtr.Zero, ref handled);
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            NativeMethods.SendMessage(handle, 0x0112, (IntPtr)0xF120, IntPtr.Zero);
+            PumpDispatcher(window.Dispatcher);
 
-        Assert.Equal(IntPtr.Zero, result);
-        Assert.False(handled);
-    });
-
-    /// <summary>
-    /// WM_SYSCOMMAND with a pointer-sized wParam beyond int range must not
-    /// throw and must not match SC_RESTORE.
-    /// </summary>
-    [StaFact]
-    public void OnWindowMessage_SysCommandWithHugeWParam_IsIgnored() => WpfTestHost.Run(() =>
-    {
-        using var fixture = new WindowFixture();
-        using var window = fixture.CreateWindow();
-        var handled = false;
-
-        var result = window.OnWindowMessage(
-            IntPtr.Zero, 0x0112, new IntPtr(int.MaxValue) + 1, IntPtr.Zero, ref handled);
-
-        Assert.Equal(IntPtr.Zero, result);
-        Assert.False(handled);
+            Assert.Equal(WindowState.Normal, window.WindowState);
+        }
+        finally
+        {
+            window.Close();
+        }
     });
 
     [StaFact]
@@ -522,6 +520,13 @@ public class SettingsWindowTests
                 && (source.EndsWith("ThemeDictionary.Dark.xaml", StringComparison.OrdinalIgnoreCase)
                     || source.EndsWith("ThemeDictionary.Light.xaml", StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    private static class NativeMethods
+    {
+        [DllImport("user32.dll")]
+        internal static extern IntPtr SendMessage(
+            IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     }
 
     private sealed class TempWorkspace : IDisposable
