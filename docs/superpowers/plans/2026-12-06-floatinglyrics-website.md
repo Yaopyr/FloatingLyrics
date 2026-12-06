@@ -313,22 +313,26 @@ EOF
 
 - [ ] **Step 1: Add the download section**
 
-Inside `#download`, add a `.download-panel` with aura behind it:
-- h2 `一个 exe，双击就能用`
+Before the markup, regenerate the display subset with the same script as Task 9 (Step 1), adding these new display strings: `一个 exe，双击就能用`, `隐私与免责`, `常见问题`. Keep `wOF2` and record the size.
+
+Inside `#download`, add a `.download-panel` (transparent glass: `rgba(37, 37, 41, 0.45)`, 1px hairline, 36px radius; not an opaque card) with full-bleed auras behind the section:
+- h2 `一个 exe，双击就能用` with `.lyric-fx`
 - lead `自包含，无需安装 .NET 运行时。不登录、无遥测，配置与日志只保存在本机。`
 - `.btn.btn-primary.btn-lg` `下载最新版` → `https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe`
 - ghost link `全部版本` → `https://github.com/Yaopyr/FloatingLyrics/releases`
-- meta `Windows 10 19041+ / 11 · x64 · 约 193MB · 单文件 · MIT`
+- meta `Windows 10 19041+ / Windows 11 · x64 · 约 193MB · 单文件 · MIT`
 - note `exe 尚未代码签名，首次运行 Windows 可能显示 SmartScreen 提示：点「更多信息 → 仍要运行」。`
 - `.mobile-hint` `仅支持 Windows，建议在电脑上打开本页下载。` (visible only <820px)
 
+Give the panel `.fx` with a subtle rise (`--fx-y: 28px`, no rotation), so it enters and leaves on scroll.
+
 - [ ] **Step 2: Add privacy and disclaimer**
 
-Inside `#privacy`, add h2 `隐私与免责` and a 5-item list from spec §8.4. Add a `.disclaimer` block with `FloatingLyrics 是非官方项目，与网易云音乐没有关联。歌词来自公开接口，仅供个人学习与桌面美化使用。`
+Inside `#privacy`, add h2 `隐私与免责` with `.lyric-fx` and a 5-item list from spec §8.4. Add a `.disclaimer` block with `FloatingLyrics 是非官方项目，与网易云音乐没有关联。歌词来自公开接口，仅供个人学习与桌面美化使用。` Give the section head and list `.fx` (alternate rise/tilt, subtle).
 
 - [ ] **Step 3: Add FAQ**
 
-Inside `#faq`, add h2 `常见问题` and six native `<details>` items. Exact questions:
+Inside `#faq`, add h2 `常见问题` with `.lyric-fx` and six native `<details>` items. Give the section head `.fx`; do not animate individual details. Exact questions:
 1. `歌词不同步怎么办？` → 设置窗口的「播放诊断」里微调「同步偏移」；确认网易云音乐客户端正在播放。
 2. `为什么有的歌没有逐字歌词？` → 部分逐字歌词需要登录才能获取；匿名拿不到时会按句时长均匀分配。
 3. `独占全屏的游戏里能看到吗？` → 不能；只支持无边框/窗口化全屏。
@@ -342,7 +346,7 @@ Inside `#faq`, add h2 `常见问题` and six native `<details>` items. Exact que
 
 - [ ] **Step 5: Add CSS**
 
-`--surface` panel with aura and 36px radius; download list two columns on desktop, one on mobile; `.mobile-hint { display:none }` and `@media (max-width:819px){ .mobile-hint{display:block} }`; FAQ rows with bottom hairline and `summary` cursor/focus; footer grid 3 columns desktop, stacked mobile; legal row `--ink-muted` 12px.
+The download panel is `rgba(37, 37, 41, 0.45)` with a 1px hairline and 36px radius; auras live behind the section (full-bleed), not inside the panel. Download list two columns on desktop, one on mobile; `.mobile-hint { display:none }` and `@media (max-width: 819.98px){ .mobile-hint{display:block} }`; FAQ rows with bottom hairline and `summary` cursor/focus; footer grid 3 columns desktop, stacked mobile; legal row `--ink-muted` 12px. Keep `.lyric-fx` on headings only and `.fx` on wrappers; never both on one element.
 
 - [ ] **Step 6: Run checks**
 
@@ -350,13 +354,14 @@ Inside `#faq`, add h2 `常见问题` and six native `<details>` items. Exact que
 grep -q "releases/latest/download/FloatingLyrics.exe" site/index.html
 grep -q "SmartScreen" site/index.html
 grep -q "非官方项目" site/index.html
+grep -q "Windows 10 19041+ / Windows 11" site/index.html
 grep -c '<details' site/index.html    # 6
 ! grep -R "<script" site
 ! grep -R "2\.3\.1" site
 curl -sIL -o /dev/null -w "%{http_code} %{url_effective}\n" \
   https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe
 ```
-Expected: all greps pass, details count 6, no version hardcode, curl ends at `200` on a `…/releases/download/v…/FloatingLyrics.exe` URL.
+Expected: all greps pass, details count 6, no version hardcode, curl ends at `200` on a `…/releases/download/v…/FloatingLyrics.exe` URL. `guide.html#settings` will not resolve until Task 4 adds that id — skip guide anchors in this task's link check and re-run it in Task 4.
 
 Run a local link and anchor check from the repo root:
 ```bash
