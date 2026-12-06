@@ -358,10 +358,10 @@ grep -q "Windows 10 19041+ / Windows 11" site/index.html
 grep -c '<details' site/index.html    # 6
 ! grep -R "<script" site
 ! grep -R "2\.3\.1" site
-curl -sIL -o /dev/null -w "%{http_code} %{url_effective}\n" \
+curl -sIL --ssl-no-revoke -o /dev/null -w "%{http_code} %{url_effective}\n" \
   https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe
 ```
-Expected: all greps pass, details count 6, no version hardcode, curl ends at `200` on a `…/releases/download/v…/FloatingLyrics.exe` URL. `guide.html#settings` will not resolve until Task 4 adds that id — skip guide anchors in this task's link check and re-run it in Task 4.
+Expected: all greps pass, details count 6, no version hardcode, curl ends at `200` on a `…/releases/download/v…/FloatingLyrics.exe` URL. `--ssl-no-revoke` avoids this machine's schannel revocation-check failure (exit 35); it does not change the download itself. `guide.html#settings` will not resolve until Task 4 adds that id — skip guide anchors in this task's link check and re-run it in Task 4.
 
 Run a local link and anchor check from the repo root:
 ```bash
