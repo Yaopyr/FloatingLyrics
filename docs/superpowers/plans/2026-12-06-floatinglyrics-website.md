@@ -822,8 +822,6 @@ Use the individual `translate`/`rotate` properties so the parent `.hero-char` tr
   animation-direction: alternate, normal;
   animation-timing-function: ease-in-out, steps(1, end);
 }
-```
-After any change to the glitch selectors or `--gp` values, re-run the concurrency phase check and keep max simultaneous glitchers ≤ 2.
 
 @keyframes char-glitch {
   0%, 90.4%, 93.6%, 100% { transform: none; clip-path: none; filter: none; }
@@ -834,7 +832,7 @@ After any change to the glitch selectors or `--gp` values, re-run the concurrenc
   93%  { transform: none; clip-path: inset(22% 0 22% 0); filter: none; }
 }
 ```
-Glitch must not touch `translate`, `rotate`, or `text-shadow`: the wobble owns `translate`/`rotate` on the same element, and its animation would override the glitch's rest frames; `text-shadow: none` would kill the inherited glow. Use `transform`, `clip-path`, and `filter` only, so the glitch composes with the wobble. Glitch is brief and staggered by `--i`; at any moment at most one or two characters flicker. Re-run the phase analysis after changing the glitch selectors or `--gp` values and keep max concurrency ≤ 2.
+After any change to the glitch selectors or `--gp` values, re-run the concurrency phase check and keep max simultaneous glitchers ≤ 2. Glitch must not touch `translate`, `rotate`, or `text-shadow`: the wobble owns `translate`/`rotate` on the same element, and its animation would override the glitch's rest frames; `text-shadow: none` would kill the inherited glow. Use `transform`, `clip-path`, and `filter` only, so the glitch composes with the wobble.
 
 - [ ] **Step 4: Scroll-driven per-character entrance and exit**
 
