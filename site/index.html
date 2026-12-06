@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FloatingLyrics — 让歌词浮在桌面上</title>
   <meta name="description" content="网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落。Windows 桌面歌词层，绿色单文件，无账号、无遥测。">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:title" content="FloatingLyrics — 让歌词浮在桌面上">
+  <meta property="og:description" content="网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落。Windows 桌面歌词层，绿色单文件，无账号、无遥测。">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/instrument-serif-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,6 +16,8 @@
   <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
   <div class="lyric-field" aria-hidden="true">
     <span class="lyric-fragment" style="--x:5%;  --y:12%; --r:-9deg;  --s:1.15; --o:.34; --b:0"><span class="char" style="--i:0">逐</span><span class="char" style="--i:1">字</span><span class="char" style="--i:2">弹</span><span class="char" style="--i:3">出</span></span>
     <span class="lyric-fragment" style="--x:78%; --y:9%;  --r:7deg;   --s:.95;  --o:.22; --b:1px"><span class="char" style="--i:0">3D</span> <span class="char" style="--i:1">透</span><span class="char" style="--i:2">视</span></span>
@@ -27,8 +33,6 @@
     <span class="lyric-fragment" style="--x:28%; --y:90%; --r:-6deg;  --s:.9;   --o:.32; --b:0"><span class="char" style="--i:0">发</span><span class="char" style="--i:1">光</span></span>
   </div>
 
-  <a class="skip-link" href="#main">跳到主要内容</a>
-
   <header class="site-header">
     <div class="site-header-inner">
       <a class="brand" href="index.html">FloatingLyrics</a>
@@ -38,7 +42,7 @@
         <a href="guide.html">使用说明</a>
         <a href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <a class="btn btn-primary btn-sm" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe">下载</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe" target="_blank" rel="noopener">下载</a>
     </div>
   </header>
 
@@ -56,7 +60,7 @@
         <h1 class="lyric-fx"><span class="hero-char" style="--i:0; --ry:-10deg; --rz:-3deg; --ty:0.06em; --sc:0.97"><span class="char">让</span></span><span class="hero-char" style="--i:1; --ry:-5deg; --rz:-1deg; --ty:-0.03em; --sc:1.04"><span class="char">歌</span></span><span class="hero-char" style="--i:2; --ry:8deg; --rz:2deg; --ty:0.03em; --sc:0.99"><span class="char">词</span></span><br><span class="hero-char" style="--i:3; --ry:-8deg; --rz:-2deg; --ty:-0.02em; --sc:1.03"><span class="char">浮</span></span><span class="hero-char" style="--i:4; --ry:5deg; --rz:1.5deg; --ty:0.05em; --sc:0.96"><span class="char">在</span></span><span class="hero-char" style="--i:5; --ry:-6deg; --rz:-2.5deg; --ty:-0.04em; --sc:1.05"><span class="char">桌</span></span><span class="hero-char" style="--i:6; --ry:10deg; --rz:2.5deg; --ty:0.02em; --sc:0.98"><span class="char">面</span></span><span class="hero-char" style="--i:7; --ry:-7deg; --rz:-1.5deg; --ty:-0.01em; --sc:1.02"><span class="char">上</span></span></h1>
         <p class="lead">网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落；全屏之上也清晰可见，不抢焦点。</p>
         <div class="hero-actions">
-          <a class="btn btn-primary btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe">下载最新版</a>
+          <a class="btn btn-primary btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe" target="_blank" rel="noopener">下载最新版</a>
           <a class="btn btn-ghost btn-lg" href="guide.html">查看使用说明</a>
         </div>
         <p class="hero-meta">Windows 10 19041+ / 11 · x64 · 绿色单文件</p>

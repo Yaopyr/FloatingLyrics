@@ -5,6 +5,9 @@ artifacts/
 dist/
 publish/
 
+# Vercel local state
+site/.vercel/
+
 # IDE
 .vs/
 .idea/
