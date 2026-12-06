@@ -288,7 +288,9 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     /// Applies the Windows light/dark theme before the first frame is painted.
     /// Doing it in Loaded would let the statically merged dark dictionary show
     /// for one frame on a light-theme system. <see cref="SystemThemeController.Attach"/>
-    /// detaches first, so an extra call cannot subscribe twice.
+    /// detaches first, so an extra call cannot subscribe twice. The same
+    /// initialization installs the window-message hook that restores a
+    /// minimized window from a taskbar click.
     /// </summary>
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
@@ -319,11 +321,11 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         }
     }
 
-    private IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    internal IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         // Check the message first: other messages carry pointer-sized wParam
-        // values that would overflow ToInt32.
-        if (msg == WmSysCommand && TryRestoreFromTaskbar(msg, wParam.ToInt32()))
+        // values that cannot be narrowed to int.
+        if (msg == WmSysCommand && TryRestoreFromTaskbar(wParam.ToInt64()))
         {
             handled = true;
         }
@@ -336,10 +338,9 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     /// SC_RESTORE for this window (the taskbar click leaves it minimized), so
     /// the message must be handled through the WPF restore path instead.
     /// </summary>
-    internal bool TryRestoreFromTaskbar(int msg, int wParam)
+    internal bool TryRestoreFromTaskbar(long wParam)
     {
-        if (msg != WmSysCommand
-            || (wParam & ScCommandMask) != ScRestore
+        if ((wParam & ScCommandMask) != ScRestore
             || WindowState != WindowState.Minimized)
         {
             return false;

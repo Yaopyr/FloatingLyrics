@@ -73,6 +73,22 @@ public class SystemPanelTests
         Assert.Equal("检查失败：无法连接到 GitHub", fixture.Panel.UpdateStatusText.Text);
     });
 
+    /// <summary>
+    /// A callback that throws outside the service's own error handling must not
+    /// leave the status stuck at "正在检查…"; it falls back to a visible failure.
+    /// </summary>
+    [StaFact]
+    public void CheckUpdates_ThrowingCallback_ShowsFallbackFailure() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new SystemPanelFixture(
+            () => throw new InvalidOperationException("boom"));
+
+        fixture.Panel.CheckUpdatesAsync().GetAwaiter().GetResult();
+
+        Assert.Equal("检查失败：无法完成检查", fixture.Panel.UpdateStatusText.Text);
+        Assert.True(fixture.Panel.CheckUpdatesButton.IsEnabled);
+    });
+
     [StaFact]
     public void ApplyUpdateResult_AfterDispose_DoesNotTouchControls() => WpfTestHost.Run(() =>
     {

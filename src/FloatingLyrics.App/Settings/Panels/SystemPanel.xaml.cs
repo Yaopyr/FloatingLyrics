@@ -168,6 +168,12 @@ public sealed partial class SystemPanel : UserControl, IDisposable
             var result = await _checkUpdates();
             ApplyUpdateResult(result);
         }
+        catch (Exception ex)
+        {
+            // The delegate may throw outside the service's own error handling.
+            AppLog.Warn($"Update check callback failed: {ex.GetType().Name}: {ex.Message}");
+            ApplyUpdateResult(new UpdateCheckResult(UpdateCheckStatus.Failed, null, "无法完成检查"));
+        }
         finally
         {
             // The window may have been closed while the check was in flight.

@@ -184,7 +184,14 @@ public sealed class UpdateService : IDisposable
         }
         finally
         {
-            _checkGate.Release();
+            try
+            {
+                _checkGate.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Dispose can dispose the gate while this check is in flight at shutdown.
+            }
         }
     }
 

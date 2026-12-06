@@ -315,7 +315,7 @@ public class SettingsWindowTests
             PumpDispatcher(window.Dispatcher);
             Assert.Equal(WindowState.Minimized, window.WindowState);
 
-            var handled = window.TryRestoreFromTaskbar(0x0112, 0xF120);
+            var handled = window.TryRestoreFromTaskbar(0xF120);
 
             Assert.True(handled);
             Assert.Equal(WindowState.Normal, window.WindowState);
@@ -332,8 +332,44 @@ public class SettingsWindowTests
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
 
-        Assert.False(window.TryRestoreFromTaskbar(0x0112, 0xF020));
-        Assert.False(window.TryRestoreFromTaskbar(0x0010, 0));
+        Assert.False(window.TryRestoreFromTaskbar(0xF020));
+    });
+
+    /// <summary>
+    /// Messages other than WM_SYSCOMMAND carry pointer-sized wParam values;
+    /// the hook must not narrow them to int (that would throw on overflow) and
+    /// must leave the message unhandled.
+    /// </summary>
+    [StaFact]
+    public void OnWindowMessage_NonSysCommandWithHugeWParam_IsIgnored() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        var handled = false;
+
+        var result = window.OnWindowMessage(
+            IntPtr.Zero, 0x0010, new IntPtr(int.MaxValue) + 1, IntPtr.Zero, ref handled);
+
+        Assert.Equal(IntPtr.Zero, result);
+        Assert.False(handled);
+    });
+
+    /// <summary>
+    /// WM_SYSCOMMAND with a pointer-sized wParam beyond int range must not
+    /// throw and must not match SC_RESTORE.
+    /// </summary>
+    [StaFact]
+    public void OnWindowMessage_SysCommandWithHugeWParam_IsIgnored() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        var handled = false;
+
+        var result = window.OnWindowMessage(
+            IntPtr.Zero, 0x0112, new IntPtr(int.MaxValue) + 1, IntPtr.Zero, ref handled);
+
+        Assert.Equal(IntPtr.Zero, result);
+        Assert.False(handled);
     });
 
     [StaFact]
