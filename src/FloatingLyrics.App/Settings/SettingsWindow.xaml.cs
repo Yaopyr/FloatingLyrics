@@ -40,6 +40,9 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
 {
     private const string PreviewText = "让歌词漂浮在屏幕之上";
     private const string PreviewTranslation = "实时预览";
+    private const int WmSysCommand = 0x0112;
+    private const int ScRestore = 0xF120;
+    private const int ScCommandMask = 0xFFF0;
 
     private readonly ConfigService _config;
     private readonly OverlayManager _overlay;
@@ -289,7 +292,18 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     /// </summary>
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
-        if (_disposed || System.Windows.Application.Current is null)
+        if (_disposed)
+        {
+            return;
+        }
+
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != IntPtr.Zero)
+        {
+            HwndSource.FromHwnd(handle)?.AddHook(OnWindowMessage);
+        }
+
+        if (System.Windows.Application.Current is null)
         {
             return;
         }
@@ -303,6 +317,37 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
             // A theme failure must not stop the settings window from opening.
             AppLog.Warn($"System theme could not be attached: {ex.Message}");
         }
+    }
+
+    private IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        // Check the message first: other messages carry pointer-sized wParam
+        // values that would overflow ToInt32.
+        if (msg == WmSysCommand && TryRestoreFromTaskbar(msg, wParam.ToInt32()))
+        {
+            handled = true;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Restores a minimized window on a taskbar click. DefWindowProc ignores
+    /// SC_RESTORE for this window (the taskbar click leaves it minimized), so
+    /// the message must be handled through the WPF restore path instead.
+    /// </summary>
+    internal bool TryRestoreFromTaskbar(int msg, int wParam)
+    {
+        if (msg != WmSysCommand
+            || (wParam & ScCommandMask) != ScRestore
+            || WindowState != WindowState.Minimized)
+        {
+            return false;
+        }
+
+        WindowState = WindowState.Normal;
+        ShowOrActivate();
+        return true;
     }
 
     private void OnWindowLoaded(object sender, RoutedEventArgs e)

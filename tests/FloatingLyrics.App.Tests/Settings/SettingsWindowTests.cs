@@ -279,6 +279,49 @@ public class SettingsWindowTests
         Assert.False(SettingsWindow.IsInteractiveSource(new Run("title")));
     });
 
+    /// <summary>
+    /// A real taskbar click on a minimized settings window sends WM_SYSCOMMAND
+    /// with SC_RESTORE, which DefWindowProc ignores for this window; the hook
+    /// must restore through the WPF path instead.
+    /// </summary>
+    [StaFact]
+    public void TryRestoreFromTaskbar_RestoresAMinimizedWindow() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.ShowInTaskbar = false;
+        window.ShowActivated = false;
+        window.Left = -20000;
+        window.Top = -20000;
+        window.Show();
+        try
+        {
+            window.WindowState = WindowState.Minimized;
+            PumpDispatcher(window.Dispatcher);
+            Assert.Equal(WindowState.Minimized, window.WindowState);
+
+            var handled = window.TryRestoreFromTaskbar(0x0112, 0xF120);
+
+            Assert.True(handled);
+            Assert.Equal(WindowState.Normal, window.WindowState);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [StaFact]
+    public void TryRestoreFromTaskbar_IgnoresOtherCommands() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        Assert.False(window.TryRestoreFromTaskbar(0x0112, 0xF020));
+        Assert.False(window.TryRestoreFromTaskbar(0x0010, 0));
+    });
+
     [StaFact]
     public void InspectorTabs_AreThreeEqualThirdsWithoutOverflow() => WpfTestHost.Run(() =>
     {
