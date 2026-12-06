@@ -56,14 +56,12 @@ public class AnimationPanelTests
         Assert.False(fixture.Panel.PerspectivePitchRow.IsEnabled);
         Assert.False(fixture.Panel.PerspectiveRollRow.IsEnabled);
         Assert.False(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
-        Assert.False(fixture.Panel.PerspectiveDirectionRow.IsEnabled);
         Assert.Equal(0.45, fixture.Panel.PerspectiveYawRow.Opacity, 3);
         Assert.True(fixture.Panel.Perspective3DToggle.IsEnabled);
 
         fixture.Session.Update(config => config.Animation.Perspective3D = true);
 
         Assert.True(fixture.Panel.PerspectiveYawRow.IsEnabled);
-        Assert.True(fixture.Panel.PerspectiveDirectionRow.IsEnabled);
         Assert.Equal(1.0, fixture.Panel.PerspectiveYawRow.Opacity, 3);
     });
 

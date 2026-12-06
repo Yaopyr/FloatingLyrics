@@ -34,7 +34,6 @@ public class SettingsScopesTests
             "Appearance.GlowStrength",
             "Appearance.FontSizeVariation",
             "Appearance.FontSizeVariationMode",
-            "Lyrics.SplitMode",
             "Lyrics.ShowTranslation",
             "Animation.ColorGlow",
         ],
@@ -52,7 +51,6 @@ public class SettingsScopesTests
             "Animation.PerspectivePitchMax",
             "Animation.PerspectiveRollMax",
             "Animation.PerspectiveStrength",
-            "Animation.PerspectiveDirection",
             "Animation.FloatAmplitude",
             "Animation.FloatSpeed",
             "Animation.ShakeAmplitude",
@@ -175,7 +173,6 @@ public class SettingsScopesTests
         SettingsScopes.Reset(SettingsScope.Lyrics, config);
 
         Assert.Equal(0, config.Lyrics.SyncOffsetSeconds);
-        Assert.Equal(LyricSplitMode.Word, config.Lyrics.SplitMode);
         Assert.True(config.Lyrics.ShowTranslation);
     }
 
@@ -306,7 +303,6 @@ public class SettingsScopesTests
             PerspectivePitchMax = 30,
             PerspectiveRollMax = 10,
             PerspectiveStrength = 0.5,
-            PerspectiveDirection = PerspectiveDirection.LeftFarRightNear,
             FloatAmplitude = 9,
             FloatSpeed = 2,
             ShakeAmplitude = 4,
@@ -333,7 +329,6 @@ public class SettingsScopesTests
         {
             ShowTranslation = true,
             SyncOffsetSeconds = 2.5,
-            SplitMode = LyricSplitMode.Word,
         },
         System = new SystemConfig
         {

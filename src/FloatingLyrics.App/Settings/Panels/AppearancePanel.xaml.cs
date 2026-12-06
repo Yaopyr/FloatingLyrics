@@ -63,13 +63,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         new("逐字随机", FontSizeVariationMode.PerCharacter),
     ];
 
-    private static readonly SettingOption[] SplitModeOptions =
-    [
-        new("自动", LyricSplitMode.Auto),
-        new("按字", LyricSplitMode.Character),
-        new("按词", LyricSplitMode.Word),
-    ];
-
     // Enumerating installed fonts is comparatively expensive and never changes
     // while the process runs, so share one sorted list across panels.
     private static readonly Lazy<IReadOnlyList<string>> SystemFontNames =
@@ -123,7 +116,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorModeBox.SelectionChanged += OnSelectionChanged;
         PaletteBox.SelectionChanged += OnSelectionChanged;
         FontSizeVariationModeBox.SelectionChanged += OnSelectionChanged;
-        SplitModeBox.SelectionChanged += OnSelectionChanged;
 
         OutlineEnabledToggle.Checked += OnToggleChanged;
         OutlineEnabledToggle.Unchecked += OnToggleChanged;
@@ -173,7 +165,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorModeBox.SelectionChanged -= OnSelectionChanged;
         PaletteBox.SelectionChanged -= OnSelectionChanged;
         FontSizeVariationModeBox.SelectionChanged -= OnSelectionChanged;
-        SplitModeBox.SelectionChanged -= OnSelectionChanged;
 
         OutlineEnabledToggle.Checked -= OnToggleChanged;
         OutlineEnabledToggle.Unchecked -= OnToggleChanged;
@@ -227,7 +218,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             OutlineThicknessSlider.Value = Math.Clamp(appearance.OutlineThickness, 0, 5);
             GlowSlider.Value = Math.Clamp(appearance.GlowStrength * 100.0, 0, 100);
             ColorGlowToggle.IsChecked = config.Animation.ColorGlow;
-            SplitModeBox.SelectedValue = lyrics.SplitMode;
             TranslationToggle.IsChecked = lyrics.ShowTranslation;
 
             // Apply the enable/disable rules while _syncing is still set: moving
@@ -350,13 +340,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
                 _session.Update(config => config.Appearance.FontSizeVariationMode = mode);
             }
         }
-        else if (ReferenceEquals(box, SplitModeBox))
-        {
-            if (box.SelectedValue is LyricSplitMode splitMode)
-            {
-                _session.Update(config => config.Lyrics.SplitMode = splitMode);
-            }
-        }
     }
 
     private void OnToggleChanged(object sender, RoutedEventArgs e)
@@ -421,7 +404,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorModeBox.ItemsSource = ColorModeOptions;
         PaletteBox.ItemsSource = PaletteOptions;
         FontSizeVariationModeBox.ItemsSource = FontSizeVariationModeOptions;
-        SplitModeBox.ItemsSource = SplitModeOptions;
     }
 
     private void LoadFonts()

@@ -47,7 +47,6 @@ public class AppConfigTests
         Assert.Empty(c.Layout.Monitors);
 
         Assert.Equal(0, c.Lyrics.SyncOffsetSeconds);
-        Assert.Equal(LyricSplitMode.Character, c.Lyrics.SplitMode);
 
         Assert.False(c.System.FollowAnyPlayer);
         Assert.False(c.System.AutoStart);
@@ -328,7 +327,6 @@ public class AppConfigTests
         Assert.Equal(20, config.Animation.PerspectivePitchMax);
         Assert.Equal(15, config.Animation.PerspectiveRollMax);
         Assert.Equal(1, config.Animation.PerspectiveStrength);
-        Assert.Equal(PerspectiveDirection.Random, config.Animation.PerspectiveDirection);
     }
 
     [Fact]
@@ -339,7 +337,6 @@ public class AppConfigTests
         config.Animation.PerspectivePitchMax = -1;
         config.Animation.PerspectiveRollMax = 99;
         config.Animation.PerspectiveStrength = 2;
-        config.Animation.PerspectiveDirection = (PerspectiveDirection)99;
 
         config.Normalize();
 
@@ -347,7 +344,6 @@ public class AppConfigTests
         Assert.Equal(0, config.Animation.PerspectivePitchMax);
         Assert.Equal(20, config.Animation.PerspectiveRollMax);
         Assert.Equal(1, config.Animation.PerspectiveStrength);
-        Assert.Equal(PerspectiveDirection.Random, config.Animation.PerspectiveDirection);
     }
 
     [Fact]
@@ -359,7 +355,6 @@ public class AppConfigTests
         config.Animation.PerspectivePitchMax = 7;
         config.Animation.PerspectiveRollMax = 3;
         config.Animation.PerspectiveStrength = 0.4;
-        config.Animation.PerspectiveDirection = PerspectiveDirection.RightFarLeftNear;
 
         var clone = config.Clone();
 
@@ -368,7 +363,20 @@ public class AppConfigTests
         Assert.Equal(7, clone.Animation.PerspectivePitchMax);
         Assert.Equal(3, clone.Animation.PerspectiveRollMax);
         Assert.Equal(0.4, clone.Animation.PerspectiveStrength);
-        Assert.Equal(PerspectiveDirection.RightFarLeftNear, clone.Animation.PerspectiveDirection);
+    }
+
+    [Fact]
+    public void OldConfigWithRemovedFields_StillLoads()
+    {
+        const string json = """
+            {"lyrics":{"splitMode":"word"},"animation":{"perspectiveDirection":"leftFarRightNear","elastic":false}}
+            """;
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        config.Normalize();
+
+        Assert.False(config.Animation.Elastic);
     }
 
     [Fact]

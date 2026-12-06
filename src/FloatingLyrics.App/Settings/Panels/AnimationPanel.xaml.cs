@@ -25,13 +25,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
     private const double DisabledOpacity = 0.45;
     private const string LastExitEffectTooltip = "至少保留一个退场效果";
 
-    private static readonly SettingOption[] PerspectiveDirectionOptions =
-    [
-        new("随机", PerspectiveDirection.Random),
-        new("左远右近", PerspectiveDirection.LeftFarRightNear),
-        new("右远左近", PerspectiveDirection.RightFarLeftNear),
-    ];
-
     private static readonly SettingOption[] MotionModeOptions =
     [
         new("整句", MotionMode.WholeLine),
@@ -110,7 +103,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         GlitchPersistentToggle.Checked += OnToggleChanged;
         GlitchPersistentToggle.Unchecked += OnToggleChanged;
 
-        PerspectiveDirectionBox.SelectionChanged += OnSelectionChanged;
         MotionModeBox.SelectionChanged += OnSelectionChanged;
 
         LoadOptions();
@@ -176,7 +168,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         GlitchPersistentToggle.Checked -= OnToggleChanged;
         GlitchPersistentToggle.Unchecked -= OnToggleChanged;
 
-        PerspectiveDirectionBox.SelectionChanged -= OnSelectionChanged;
         MotionModeBox.SelectionChanged -= OnSelectionChanged;
 
         foreach (var chip in _entranceChips.Values)
@@ -232,7 +223,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
             PerspectiveRollSlider.Value = Math.Clamp(animation.PerspectiveRollMax, 0, 20);
             PerspectiveStrengthSlider.Value =
                 Math.Clamp(animation.PerspectiveStrength * 100.0, 0, 100);
-            PerspectiveDirectionBox.SelectedValue = animation.PerspectiveDirection;
 
             MotionModeBox.SelectedValue = animation.MotionMode;
             FloatAmplitudeSlider.Value = Math.Clamp(animation.FloatAmplitude, 0, 16);
@@ -267,7 +257,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         SetRowEnabled(PerspectivePitchRow, perspective);
         SetRowEnabled(PerspectiveRollRow, perspective);
         SetRowEnabled(PerspectiveStrengthRow, perspective);
-        SetRowEnabled(PerspectiveDirectionRow, perspective);
         PerspectiveHint.Visibility = perspective ? Visibility.Collapsed : Visibility.Visible;
 
         var anyGlitch = animation.GlitchBurst || animation.GlitchPersistent;
@@ -402,12 +391,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         }
 
         var box = (ComboBox)sender;
-        if (ReferenceEquals(box, PerspectiveDirectionBox)
-            && box.SelectedValue is PerspectiveDirection direction)
-        {
-            _session.Update(config => config.Animation.PerspectiveDirection = direction);
-        }
-        else if (ReferenceEquals(box, MotionModeBox)
+        if (ReferenceEquals(box, MotionModeBox)
             && box.SelectedValue is MotionMode mode)
         {
             _session.Update(config => config.Animation.MotionMode = mode);
@@ -526,7 +510,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
 
     private void LoadOptions()
     {
-        PerspectiveDirectionBox.ItemsSource = PerspectiveDirectionOptions;
         MotionModeBox.ItemsSource = MotionModeOptions;
     }
 

@@ -19,7 +19,6 @@ public sealed record AnimationSettings(
     double FloatAmplitude,
     double FloatSpeed,
     double ShakeAmplitude,
-    PerspectiveDirection Direction,
     MotionMode Mode,
     ExitEffect Exit,
     bool GlitchBurst,

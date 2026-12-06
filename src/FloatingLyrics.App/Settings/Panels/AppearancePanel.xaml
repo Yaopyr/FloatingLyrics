@@ -443,21 +443,6 @@
 
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="84" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="拆分方式" Style="{StaticResource RowLabelStyle}" />
-                            <hc:ComboBox x:Name="SplitModeBox"
-                                         Grid.Column="1"
-                                         Height="26"
-                                         VerticalAlignment="Center"
-                                         DisplayMemberPath="Label"
-                                         SelectedValuePath="Value"
-                                         AutomationProperties.Name="拆分方式" />
-                        </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>

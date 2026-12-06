@@ -1080,7 +1080,6 @@ public class LineAnimationTimelineTests
         FloatAmplitude: floatAmplitude,
         FloatSpeed: 1,
         ShakeAmplitude: shakeAmplitude,
-        Direction: PerspectiveDirection.Random,
         Mode: mode,
         Exit: ExitEffect.Fade,
         GlitchBurst: glitchBurst,

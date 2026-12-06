@@ -18,8 +18,7 @@ internal enum SettingsScope
 /// field from a fresh default instance, because several fields live in a config
 /// section that another scope also touches: <c>Animation.ColorGlow</c> is shown
 /// in the appearance section, and <c>Lyrics.SyncOffsetSeconds</c> shares
-/// <see cref="LyricConfig"/> with the appearance-owned split mode and
-/// translation toggle.
+/// <see cref="LyricConfig"/> with the appearance-owned translation toggle.
 /// </summary>
 internal static class SettingsScopes
 {
@@ -82,7 +81,6 @@ internal static class SettingsScopes
         target.FontSizeVariation = source.FontSizeVariation;
         target.FontSizeVariationMode = source.FontSizeVariationMode;
 
-        config.Lyrics.SplitMode = defaults.Lyrics.SplitMode;
         config.Lyrics.ShowTranslation = defaults.Lyrics.ShowTranslation;
 
         // ColorGlow is stored under Animation but shown in the appearance section.
@@ -107,7 +105,6 @@ internal static class SettingsScopes
         target.PerspectivePitchMax = source.PerspectivePitchMax;
         target.PerspectiveRollMax = source.PerspectiveRollMax;
         target.PerspectiveStrength = source.PerspectiveStrength;
-        target.PerspectiveDirection = source.PerspectiveDirection;
         target.FloatAmplitude = source.FloatAmplitude;
         target.FloatSpeed = source.FloatSpeed;
         target.ShakeAmplitude = source.ShakeAmplitude;
@@ -150,7 +147,7 @@ internal static class SettingsScopes
 
     private static void ResetLyrics(AppConfig config, AppConfig defaults)
     {
-        // SplitMode and ShowTranslation belong to the appearance scope.
+        // ShowTranslation belongs to the appearance scope.
         config.Lyrics.SyncOffsetSeconds = defaults.Lyrics.SyncOffsetSeconds;
     }
 }

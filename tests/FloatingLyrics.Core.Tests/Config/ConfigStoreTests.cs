@@ -59,7 +59,7 @@ public class ConfigStoreTests
         Assert.Contains("\"fontSize\": 28", json);
         Assert.Contains("\"colorMode\": \"singleColor\"", json);
         Assert.Contains("\"palette\": \"neon\"", json);
-        Assert.Contains("\"splitMode\": \"character\"", json);
+        Assert.Contains("\"motionMode\": \"perCharacter\"", json);
         Assert.Contains(Environment.NewLine + "  \"appearance\"", json);
     }
 

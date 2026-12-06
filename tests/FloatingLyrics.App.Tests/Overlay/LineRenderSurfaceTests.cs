@@ -236,7 +236,6 @@ public class LineRenderSurfaceTests
         FloatAmplitude: 10,
         FloatSpeed: 1,
         ShakeAmplitude: 0,
-        Direction: PerspectiveDirection.Random,
         Mode: MotionMode.WholeLine,
         Exit: ExitEffect.Fade,
         GlitchBurst: false,

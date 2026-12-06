@@ -60,7 +60,6 @@ internal static class LinePreparation
             animation.FloatAmplitude,
             animation.FloatSpeed,
             animation.ShakeAmplitude,
-            animation.PerspectiveDirection,
             animation.MotionMode,
             animation.ExitEffect,
             animation.GlitchBurst,

@@ -456,23 +456,6 @@
                             </Grid>
                         </StackPanel>
 
-                        <StackPanel x:Name="PerspectiveDirectionRow" Margin="0,0,0,8">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="84" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="透视方向" Style="{StaticResource RowLabelStyle}" />
-                                <hc:ComboBox x:Name="PerspectiveDirectionBox"
-                                             Grid.Column="1"
-                                             Height="26"
-                                             VerticalAlignment="Center"
-                                             DisplayMemberPath="Label"
-                                             SelectedValuePath="Value"
-                                             AutomationProperties.Name="透视方向" />
-                            </Grid>
-                        </StackPanel>
-
                         <TextBlock x:Name="PerspectiveHint"
                                    Text="需开启「3D 透视」"
                                    Style="{StaticResource HintStyle}" />

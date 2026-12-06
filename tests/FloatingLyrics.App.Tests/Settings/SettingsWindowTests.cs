@@ -96,7 +96,6 @@ public class SettingsWindowTests
             current.Layout.MaxVisibleLines = 4;
             current.Lyrics.SyncOffsetSeconds = 2.5;
             current.Lyrics.ShowTranslation = true;
-            current.Lyrics.SplitMode = LyricSplitMode.Word;
             current.System.AutoStart = true;
         });
 
@@ -107,7 +106,6 @@ public class SettingsWindowTests
         Assert.Equal(defaults.Appearance.FontSize, config.Current.Appearance.FontSize);
         Assert.Equal(defaults.Animation.ColorGlow, config.Current.Animation.ColorGlow);
         Assert.Equal(defaults.Lyrics.ShowTranslation, config.Current.Lyrics.ShowTranslation);
-        Assert.Equal(defaults.Lyrics.SplitMode, config.Current.Lyrics.SplitMode);
 
         // The other scopes must survive untouched.
         Assert.Equal(1.5, config.Current.Animation.SpeedMultiplier);

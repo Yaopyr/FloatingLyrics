@@ -493,7 +493,6 @@ public class LineLayoutTests
         FloatAmplitude: floatAmplitude,
         FloatSpeed: 1,
         ShakeAmplitude: shakeAmplitude,
-        Direction: PerspectiveDirection.Random,
         Mode: MotionMode.WholeLine,
         Exit: ExitEffect.Fade,
         GlitchBurst: false,

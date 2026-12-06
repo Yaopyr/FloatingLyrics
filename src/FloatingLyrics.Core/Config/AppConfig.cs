@@ -16,20 +16,6 @@ public enum PalettePreset
     Custom,
 }
 
-public enum LyricSplitMode
-{
-    Auto,
-    Character,
-    Word,
-}
-
-public enum PerspectiveDirection
-{
-    Random,
-    LeftFarRightNear,
-    RightFarLeftNear,
-}
-
 public enum MotionMode
 {
     WholeLine,
@@ -120,8 +106,6 @@ public sealed class AnimationConfig
 
     public double PerspectiveStrength { get; set; } = 1;
 
-    public PerspectiveDirection PerspectiveDirection { get; set; } = PerspectiveDirection.Random;
-
     public double FloatAmplitude { get; set; } = 5;
 
     public double FloatSpeed { get; set; } = 1.2;
@@ -173,8 +157,6 @@ public sealed class LyricConfig
     public bool ShowTranslation { get; set; }
 
     public double SyncOffsetSeconds { get; set; }
-
-    public LyricSplitMode SplitMode { get; set; } = LyricSplitMode.Character;
 }
 
 public sealed class SystemConfig
@@ -246,7 +228,6 @@ public sealed class AppConfig
             PerspectivePitchMax = Animation.PerspectivePitchMax,
             PerspectiveRollMax = Animation.PerspectiveRollMax,
             PerspectiveStrength = Animation.PerspectiveStrength,
-            PerspectiveDirection = Animation.PerspectiveDirection,
             FloatAmplitude = Animation.FloatAmplitude,
             FloatSpeed = Animation.FloatSpeed,
             ShakeAmplitude = Animation.ShakeAmplitude,
@@ -273,7 +254,6 @@ public sealed class AppConfig
         {
             ShowTranslation = Lyrics.ShowTranslation,
             SyncOffsetSeconds = Lyrics.SyncOffsetSeconds,
-            SplitMode = Lyrics.SplitMode,
         },
         System = new SystemConfig
         {
@@ -330,10 +310,6 @@ public sealed class AppConfig
         animation.PerspectivePitchMax = Math.Clamp(animation.PerspectivePitchMax, 0, 40);
         animation.PerspectiveRollMax = Math.Clamp(animation.PerspectiveRollMax, 0, 20);
         animation.PerspectiveStrength = Math.Clamp(animation.PerspectiveStrength, 0, 1);
-        if (!Enum.IsDefined(animation.PerspectiveDirection))
-        {
-            animation.PerspectiveDirection = PerspectiveDirection.Random;
-        }
 
         animation.FloatAmplitude = Math.Clamp(animation.FloatAmplitude, 0, 16);
         animation.FloatSpeed = Math.Clamp(animation.FloatSpeed, 0.2, 2.5);
@@ -373,10 +349,6 @@ public sealed class AppConfig
 
         var lyrics = Lyrics;
         lyrics.SyncOffsetSeconds = Math.Clamp(lyrics.SyncOffsetSeconds, -5, 5);
-        if (!Enum.IsDefined(lyrics.SplitMode))
-        {
-            lyrics.SplitMode = LyricSplitMode.Auto;
-        }
 
         var system = System;
         system.ToggleHotkey = NormalizeOptionalText(system.ToggleHotkey);

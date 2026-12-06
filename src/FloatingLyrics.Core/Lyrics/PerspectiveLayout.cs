@@ -1,5 +1,3 @@
-using FloatingLyrics.Core.Config;
-
 namespace FloatingLyrics.Core.Lyrics;
 
 public readonly record struct PerspectivePose(
@@ -15,18 +13,12 @@ public static class PerspectiveLayout
         double pitchMax,
         double rollMax,
         double strength,
-        PerspectiveDirection direction,
         double intensity,
         double directionRandom,
         double rollRandom)
     {
         var t = Math.Clamp(intensity, 0, 1);
-        var sign = direction switch
-        {
-            PerspectiveDirection.LeftFarRightNear => -1,
-            PerspectiveDirection.RightFarLeftNear => 1,
-            _ => directionRandom >= 0 ? 1 : -1,
-        };
+        var sign = directionRandom >= 0 ? 1 : -1;
 
         return new PerspectivePose(
             Math.Max(0, yawMax) * t * sign,

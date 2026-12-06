@@ -126,7 +126,6 @@ public static class LineLayoutBuilder
                 animation.PerspectivePitchMax,
                 animation.PerspectiveRollMax,
                 animation.PerspectiveStrength,
-                animation.Direction,
                 0.35 + random.NextDouble() * 0.65,
                 NextRandomUnit(random),
                 NextRandomUnit(random))
