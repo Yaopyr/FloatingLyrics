@@ -6,6 +6,25 @@ using FloatingLyrics.Core.Updates;
 
 namespace FloatingLyrics.App.Infrastructure;
 
+/// <summary>Outcome of one GitHub release check.</summary>
+public enum UpdateCheckStatus
+{
+    UpToDate,
+    UpdateAvailable,
+    Busy,
+    Failed,
+}
+
+/// <summary>
+/// A definite check outcome: the status plus the discovered release or a
+/// user-facing error message, so callers never mistake "skipped" or "failed"
+/// for "up to date".
+/// </summary>
+public sealed record UpdateCheckResult(
+    UpdateCheckStatus Status,
+    UpdateInfo? Update,
+    string? ErrorMessage);
+
 /// <summary>A newer release discovered on GitHub.</summary>
 public sealed record UpdateInfo(
     UpdateVersion Version,
@@ -15,16 +34,21 @@ public sealed record UpdateInfo(
 
 /// <summary>
 /// Checks the GitHub Releases API at most once per day, remembers the last
-/// notified tag, and raises a callback only when a newer release appears. It
-/// never sends user data and never blocks the UI thread.
+/// notified tag, and raises a callback only when a newer release appears to a
+/// background check. It never sends user data and never blocks the UI thread.
 /// </summary>
 public sealed class UpdateService : IDisposable
 {
     private const string LatestReleaseEndpoint =
         "https://api.github.com/repos/Yaopyr/FloatingLyrics/releases/latest";
+    private const string NetworkErrorMessage = "无法连接到 GitHub，请检查网络后重试。";
 
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly UpdateCheckResult UpToDateResult =
+        new(UpdateCheckStatus.UpToDate, null, null);
+    private static readonly UpdateCheckResult BusyResult =
+        new(UpdateCheckStatus.Busy, null, null);
 
     private readonly HttpClient _http;
     private readonly string _stateFile;
@@ -57,14 +81,34 @@ public sealed class UpdateService : IDisposable
     }
 
     /// <summary>
-    /// Checks GitHub for a newer release. Returns the update when one exists;
-    /// callers may still rely on the callback for notification delivery.
+    /// Checks GitHub for a newer release. Background checks are throttled to
+    /// once per day and return <see cref="UpdateCheckStatus.Busy"/> instead of
+    /// waiting when another check holds the gate. Manual checks wait for a
+    /// running check and bypass the throttle. The callback fires for background
+    /// checks only; manual callers display the returned result themselves.
     /// </summary>
-    public async Task<UpdateInfo?> CheckAsync(bool manual = false)
+    public async Task<UpdateCheckResult> CheckAsync(bool manual = false)
     {
-        if (_disposed || !await _checkGate.WaitAsync(0).ConfigureAwait(false))
+        if (_disposed)
         {
-            return null;
+            return BusyResult;
+        }
+
+        try
+        {
+            if (manual)
+            {
+                await _checkGate.WaitAsync(_cts.Token).ConfigureAwait(false);
+            }
+            else if (!await _checkGate.WaitAsync(0).ConfigureAwait(false))
+            {
+                return BusyResult;
+            }
+        }
+        catch (Exception)
+        {
+            // Disposed while waiting for the running check to finish.
+            return BusyResult;
         }
 
         try
@@ -77,7 +121,7 @@ public sealed class UpdateService : IDisposable
                 StringComparison.Ordinal);
             if (!manual && !versionChanged && now - state.LastCheckUtc < CheckInterval)
             {
-                return null;
+                return UpToDateResult;
             }
 
             using var response = await _http.GetAsync(LatestReleaseEndpoint, _cts.Token)
@@ -86,7 +130,7 @@ public sealed class UpdateService : IDisposable
             {
                 AppLog.Info("Update check: no published release.");
                 SaveState(state with { LastCheckUtc = now, LastCheckedVersion = _currentReleaseVersion });
-                return null;
+                return UpToDateResult;
             }
 
             response.EnsureSuccessStatusCode();
@@ -115,28 +159,28 @@ public sealed class UpdateService : IDisposable
                 || latest.CompareTo(current) <= 0)
             {
                 SaveState(state);
-                return null;
+                return UpToDateResult;
             }
 
             var info = new UpdateInfo(latest, tag, releaseUrl, name);
-            if (string.Equals(state.LastNotifiedTag, tag, StringComparison.Ordinal))
+            var notify = !manual
+                && !string.Equals(state.LastNotifiedTag, tag, StringComparison.Ordinal);
+            SaveState(state with { LastNotifiedTag = tag });
+            if (notify)
             {
-                SaveState(state);
-                return info;
+                _onUpdateAvailable(info);
             }
 
-            SaveState(state with { LastNotifiedTag = tag });
-            _onUpdateAvailable(info);
-            return info;
+            return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, info, null);
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
-            return null;
+            return BusyResult;
         }
         catch (Exception ex)
         {
             AppLog.Warn($"Update check failed: {ex.GetType().Name}: {ex.Message}");
-            return null;
+            return new UpdateCheckResult(UpdateCheckStatus.Failed, null, NetworkErrorMessage);
         }
         finally
         {

@@ -119,13 +119,19 @@ public partial class App : System.Windows.Application
         _fullscreen.FullscreenChanged += OnFullscreenChanged;
         _fullscreen.Start();
 
+        // Created before the menu so an early manual check never sees null.
+        _updates = new UpdateService(
+            GetAppVersion(),
+            AppPaths.UpdateStateFile,
+            OnUpdateAvailable);
+
         _appMenu = new AppMenu(
             _config,
             _engine,
             _overlay,
             OpenSettings,
             RequestExit,
-            () => _ = CheckForUpdatesAsync(manual: true));
+            () => _ = CheckForUpdatesFromMenuAsync());
         _tray = new TrayIcon(_engine, _appMenu, OpenSettings);
         AppLog.Info("Tray icon created.");
 
@@ -146,10 +152,6 @@ public partial class App : System.Windows.Application
 
         _engine.Start();
 
-        _updates = new UpdateService(
-            GetAppVersion(),
-            AppPaths.UpdateStateFile,
-            OnUpdateAvailable);
         _ = CheckForUpdatesAsync();
     }
 
@@ -179,27 +181,29 @@ public partial class App : System.Windows.Application
             () => _tray?.ShowUpdate(info.Tag, info.ReleaseUrl));
     }
 
-    private async Task CheckForUpdatesAsync(bool manual = false)
-    {
-        if (_updates is null)
-        {
-            return;
-        }
+    private Task<UpdateCheckResult> CheckForUpdatesAsync(bool manual = false) =>
+        _updates is null
+            ? Task.FromResult(new UpdateCheckResult(UpdateCheckStatus.Busy, null, null))
+            : _updates.CheckAsync(manual);
 
-        try
+    private async Task CheckForUpdatesFromMenuAsync()
+    {
+        var result = await CheckForUpdatesAsync(manual: true);
+        Dispatch(() =>
         {
-            var info = await _updates.CheckAsync(manual).ConfigureAwait(false);
-            if (manual && info is null && !Dispatcher.HasShutdownStarted)
+            switch (result.Status)
             {
-                _ = Dispatcher.BeginInvoke(
-                    DispatcherPriority.Background,
-                    () => _tray?.ShowInfo("已是最新版本。"));
+                case UpdateCheckStatus.UpdateAvailable when result.Update is not null:
+                    _tray?.ShowUpdate(result.Update.Tag, result.Update.ReleaseUrl);
+                    break;
+                case UpdateCheckStatus.UpToDate:
+                    _tray?.ShowInfo("已是最新版本。");
+                    break;
+                case UpdateCheckStatus.Failed:
+                    _tray?.ShowWarning(result.ErrorMessage ?? "检查更新失败，请稍后重试。");
+                    break;
             }
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"Update check failed: {ex.GetType().Name}: {ex.Message}");
-        }
+        });
     }
 
     protected override void OnExit(ExitEventArgs e)
