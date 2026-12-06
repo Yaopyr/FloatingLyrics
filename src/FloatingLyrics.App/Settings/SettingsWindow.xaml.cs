@@ -599,7 +599,9 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         {
             SaveStatus.Saving => ("正在保存…", "TextSecondary"),
             SaveStatus.Saved => ($"✓ 已自动保存 {DateTime.Now:HH:mm:ss}", "TextSecondary"),
-            SaveStatus.Failed => ("保存失败", "Danger"),
+            SaveStatus.Failed => (_session.SaveFailedDueToPermission
+                ? "保存失败：没有写入权限"
+                : "保存失败", "Danger"),
             _ => ("修改后自动保存", "TextSecondary"),
         };
 

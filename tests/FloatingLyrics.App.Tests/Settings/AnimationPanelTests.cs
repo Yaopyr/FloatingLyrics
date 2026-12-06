@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
@@ -196,6 +197,23 @@ public class AnimationPanelTests
         Assert.True(fixture.Panel.GlitchIntensityRow.IsEnabled);
         Assert.True(fixture.Panel.GlitchIntervalRow.IsEnabled);
     });
+
+    [StaFact]
+    public void JitterRows_UseDescriptiveNamesAndHints()
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.Equal("字形位置随机偏移", AutomationProperties.GetName(fixture.Panel.JitterPixelsSlider));
+        Assert.Equal("字形角度随机倾斜", AutomationProperties.GetName(fixture.Panel.JitterDegreesSlider));
+        Assert.Equal("字形位置随机偏移", fixture.Panel.JitterPixelsLabel.Text);
+        Assert.Equal("字形角度随机倾斜", fixture.Panel.JitterDegreesLabel.Text);
+        Assert.Equal(
+            "每句排版时每个字随机偏移一次，生成后固定",
+            fixture.Panel.JitterPixelsHint.Text);
+        Assert.Equal(
+            "每个字随机倾斜一次，生成后固定，不随时间抖动",
+            fixture.Panel.JitterDegreesHint.Text);
+    }
 
     /// <summary>
     /// A real <see cref="ConfigService"/> in a temp directory, a

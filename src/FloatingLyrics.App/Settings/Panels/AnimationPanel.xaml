@@ -201,61 +201,77 @@
                             <TextBlock Grid.Column="3" Text="×" Style="{StaticResource UnitStyle}" />
                         </Grid>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="84" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="58" />
-                                <ColumnDefinition Width="22" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="位置抖动" Style="{StaticResource RowLabelStyle}" />
-                            <Slider x:Name="JitterPixelsSlider"
-                                    Grid.Column="1"
-                                    Margin="6,0"
-                                    Minimum="0"
-                                    Maximum="8"
-                                    SmallChange="0.1"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="位置抖动" />
-                            <hc:NumericUpDown x:Name="JitterPixelsBox"
-                                              Grid.Column="2"
-                                              Height="24"
-                                              Minimum="0"
-                                              Maximum="8"
-                                              Increment="0.1"
-                                              DecimalPlaces="1"
-                                              ValueFormat="0.0"
-                                              VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="3" Text="px" Style="{StaticResource UnitStyle}" />
-                        </Grid>
+                        <StackPanel Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="84" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="22" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="JitterPixelsLabel"
+                                           Text="字形位置随机偏移"
+                                           Style="{StaticResource RowLabelStyle}" />
+                                <Slider x:Name="JitterPixelsSlider"
+                                        Grid.Column="1"
+                                        Margin="6,0"
+                                        Minimum="0"
+                                        Maximum="8"
+                                        SmallChange="0.1"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="字形位置随机偏移" />
+                                <hc:NumericUpDown x:Name="JitterPixelsBox"
+                                                  Grid.Column="2"
+                                                  Height="24"
+                                                  Minimum="0"
+                                                  Maximum="8"
+                                                  Increment="0.1"
+                                                  DecimalPlaces="1"
+                                                  ValueFormat="0.0"
+                                                  VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="px" Style="{StaticResource UnitStyle}" />
+                            </Grid>
+                            <TextBlock x:Name="JitterPixelsHint"
+                                       Text="每句排版时每个字随机偏移一次，生成后固定"
+                                       Style="{StaticResource HintStyle}"
+                                       Visibility="Visible" />
+                        </StackPanel>
 
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="84" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="58" />
-                                <ColumnDefinition Width="22" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="旋转抖动" Style="{StaticResource RowLabelStyle}" />
-                            <Slider x:Name="JitterDegreesSlider"
-                                    Grid.Column="1"
-                                    Margin="6,0"
-                                    Minimum="0"
-                                    Maximum="10"
-                                    SmallChange="0.1"
-                                    VerticalAlignment="Center"
-                                    AutomationProperties.Name="旋转抖动" />
-                            <hc:NumericUpDown x:Name="JitterDegreesBox"
-                                              Grid.Column="2"
-                                              Height="24"
-                                              Minimum="0"
-                                              Maximum="10"
-                                              Increment="0.1"
-                                              DecimalPlaces="1"
-                                              ValueFormat="0.0"
-                                              VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="3" Text="°" Style="{StaticResource UnitStyle}" />
-                        </Grid>
+                        <StackPanel Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" MinWidth="84" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="22" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="JitterDegreesLabel"
+                                           Text="字形角度随机倾斜"
+                                           Style="{StaticResource RowLabelStyle}" />
+                                <Slider x:Name="JitterDegreesSlider"
+                                        Grid.Column="1"
+                                        Margin="6,0"
+                                        Minimum="0"
+                                        Maximum="10"
+                                        SmallChange="0.1"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="字形角度随机倾斜" />
+                                <hc:NumericUpDown x:Name="JitterDegreesBox"
+                                                  Grid.Column="2"
+                                                  Height="24"
+                                                  Minimum="0"
+                                                  Maximum="10"
+                                                  Increment="0.1"
+                                                  DecimalPlaces="1"
+                                                  ValueFormat="0.0"
+                                                  VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="°" Style="{StaticResource UnitStyle}" />
+                            </Grid>
+                            <TextBlock x:Name="JitterDegreesHint"
+                                       Text="每个字随机倾斜一次，生成后固定，不随时间抖动"
+                                       Style="{StaticResource HintStyle}"
+                                       Visibility="Visible" />
+                        </StackPanel>
 
                     </StackPanel>
                 </Border>

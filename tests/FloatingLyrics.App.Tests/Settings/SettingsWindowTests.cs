@@ -209,6 +209,20 @@ public class SettingsWindowTests
     });
 
     [StaFact]
+    public void SaveFailure_ShowsPermissionReason()
+    {
+        WpfTestHost.Run(() =>
+        {
+            using var fixture = new WindowFixture();
+            using var window = fixture.CreateWindow();
+
+            window.Session.OnSaveFailed(new UnauthorizedAccessException());
+
+            Assert.Equal("保存失败：没有写入权限", window.SaveStatusText.Text);
+        });
+    }
+
+    [StaFact]
     public void Dispose_ThenShowOrActivate_DoesNotThrow() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();

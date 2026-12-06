@@ -50,6 +50,12 @@ internal sealed class SettingsSession : IDisposable
 
     public SaveStatus SaveStatus { get; private set; } = SaveStatus.Idle;
 
+    /// <summary>
+    /// True when the most recent failure was an <see cref="UnauthorizedAccessException"/>,
+    /// so the footer can explain the cause instead of only saying the save failed.
+    /// </summary>
+    public bool SaveFailedDueToPermission { get; private set; }
+
     /// <summary>Raised after every write and after an external reload.</summary>
     public event Action<AppConfig>? Changed;
 
@@ -116,23 +122,30 @@ internal sealed class SettingsSession : IDisposable
         Changed?.Invoke(config);
     }
 
-    private void OnSaveFailed(Exception _)
+    internal void OnSaveFailed(Exception ex)
     {
         if (_disposed)
         {
             return;
         }
 
+        var permissionFailure = ex is UnauthorizedAccessException;
+
         // ConfigService.SaveNow() is public and can be called from any thread, so
         // hop onto the session's dispatcher before touching the timer and status.
         var dispatcher = _saveStatusTimer.Dispatcher;
         if (dispatcher.CheckAccess())
         {
+            SaveFailedDueToPermission = permissionFailure;
             MarkSaveFailed();
             return;
         }
 
-        dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(MarkSaveFailed));
+        dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            SaveFailedDueToPermission = permissionFailure;
+            MarkSaveFailed();
+        }));
     }
 
     private void MarkSaveFailed()
@@ -161,6 +174,12 @@ internal sealed class SettingsSession : IDisposable
 
     private void SetSaveStatus(SaveStatus status)
     {
+        if (status != SaveStatus.Failed)
+        {
+            // The reason only applies to the failure it described.
+            SaveFailedDueToPermission = false;
+        }
+
         if (SaveStatus == status)
         {
             return;

@@ -180,6 +180,33 @@ public class SettingsSessionTests
         AssertNoSavedAfterFailed(statuses);
     }
 
+    [StaFact]
+    public void SaveFailure_WithUnauthorizedAccess_MarksPermissionFailure()
+    {
+        using var workspace = new TempWorkspace();
+        using var configService = CreateConfigService(workspace.ConfigPath);
+        using var session = new SettingsSession(configService);
+
+        session.OnSaveFailed(new UnauthorizedAccessException());
+
+        Assert.Equal(SaveStatus.Failed, session.SaveStatus);
+        Assert.True(session.SaveFailedDueToPermission);
+    }
+
+    [StaFact]
+    public void SuccessfulSave_ClearsPermissionFailure()
+    {
+        using var workspace = new TempWorkspace();
+        using var configService = CreateConfigService(workspace.ConfigPath);
+        using var session = new SettingsSession(configService);
+        session.OnSaveFailed(new UnauthorizedAccessException());
+
+        session.Update(config => config.Appearance.FontSize = 40);
+        PumpUntil(() => session.SaveStatus == SaveStatus.Saved);
+
+        Assert.False(session.SaveFailedDueToPermission);
+    }
+
     /// <summary>
     /// ConfigService.SaveNow() is public and can be called from any thread; the
     /// failure must reach the session on its own dispatcher.
