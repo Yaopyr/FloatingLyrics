@@ -1,7 +1,7 @@
 /* FloatingLyrics website — shared styles. Zero JavaScript, no build step. */
 
 /* ---------------------------------------------------------------------------
-   Fonts (self-hosted, Latin subsets; CJK falls back to system serif/sans)
+   Fonts (self-hosted; Latin subsets and a Chinese display subset)
 --------------------------------------------------------------------------- */
 
 @font-face {
@@ -16,6 +16,14 @@
   font-family: "Inter";
   src: url("fonts/inter-latin-var.woff2") format("woff2");
   font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Serif SC";
+  src: url("fonts/noto-serif-sc-display.woff2") format("woff2");
+  font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
@@ -52,7 +60,8 @@
   --gutter: 20px;
   --section-gap: 120px;
 
-  --font-display: "Instrument Serif", "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --font-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --font-latin: "Instrument Serif", serif;
   --font-body: "Inter", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
 
@@ -135,6 +144,8 @@ svg {
 }
 
 .section {
+  position: relative;
+  z-index: 1;
   padding-bottom: var(--section-gap);
   scroll-margin-top: 96px;
 }
@@ -149,7 +160,7 @@ svg {
 .section-head h2 {
   font-family: var(--font-display);
   font-size: clamp(36px, 4.5vw, 56px);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.05;
 }
 
@@ -213,7 +224,7 @@ svg {
 .site-header {
   position: sticky;
   top: 0;
-  z-index: 50;
+  z-index: 2;
   height: 80px;
   border-bottom: 1px solid var(--hairline);
   background: rgba(16, 16, 18, 0.72);
@@ -233,7 +244,7 @@ svg {
 }
 
 .brand {
-  font-family: var(--font-display);
+  font-family: var(--font-latin);
   font-size: 22px;
   letter-spacing: 0.01em;
   text-decoration: none;
@@ -262,36 +273,137 @@ svg {
 }
 
 /* ---------------------------------------------------------------------------
-   Hero
+   Global lyric field — fixed fragments drifting behind the whole page
+--------------------------------------------------------------------------- */
+
+.lyric-field {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lyric-fragment {
+  position: absolute;
+  top: var(--y, 50%);
+  left: var(--x, 50%);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(16px, 2.2vw, 30px);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: var(--o, 0.25);
+  filter: blur(var(--b, 0));
+  text-shadow: 0 0 24px currentColor;
+  transform: rotate(var(--r, 0deg)) scale(var(--s, 1));
+  animation: lyric-drift 24s ease-in-out infinite alternate;
+}
+
+.lyric-fragment:nth-child(4n + 1) {
+  color: var(--accent-pink);
+}
+
+.lyric-fragment:nth-child(4n + 2) {
+  color: var(--aura-orange);
+}
+
+.lyric-fragment:nth-child(4n + 3) {
+  color: var(--ink-soft);
+}
+
+.lyric-fragment:nth-child(even) {
+  font-family: var(--font-body);
+  font-weight: 500;
+}
+
+.lyric-fragment:nth-child(3n + 1) {
+  animation-duration: 18s;
+}
+
+.lyric-fragment:nth-child(3n + 2) {
+  animation-duration: 27s;
+}
+
+.lyric-fragment:nth-child(3n) {
+  animation-duration: 30s;
+}
+
+@keyframes lyric-drift {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(var(--r, 0deg)) scale(var(--s, 1));
+  }
+  50% {
+    transform: translate3d(0, -1.2em, 0) rotate(calc(var(--r, 0deg) + 2deg)) scale(var(--s, 1));
+  }
+  100% {
+    transform: translate3d(0, 0.5em, 0) rotate(calc(var(--r, 0deg) - 1.5deg)) scale(calc(var(--s, 1) * 1.03));
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Hero — full-bleed lyric poster, no frame
 --------------------------------------------------------------------------- */
 
 .hero {
-  display: grid;
-  gap: 48px;
-  align-items: center;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(100vh - 80px);
+  min-height: calc(100svh - 80px);
+  padding: clamp(56px, 8vw, 112px) var(--gutter) calc(var(--section-gap) + 72px);
+  text-align: center;
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: var(--container);
   margin-inline: auto;
-  padding: clamp(48px, 7vw, 96px) var(--gutter) var(--section-gap);
 }
 
 .hero-copy h1 {
-  margin-top: 18px;
+  margin-top: 20px;
   font-family: var(--font-display);
-  font-size: clamp(48px, 8vw, 96px);
-  font-weight: 400;
-  line-height: 1.02;
-  letter-spacing: -0.01em;
+  font-size: clamp(52px, 9vw, 128px);
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: 0.01em;
+}
+
+.hero-char {
+  display: inline-block;
+  transform: perspective(900px) rotateY(var(--ry, 0deg)) rotateZ(var(--rz, 0deg)) translateY(var(--ty, 0)) scale(var(--sc, 1));
+  text-shadow: 0 0 26px rgba(253, 66, 156, 0.22), 0 0 58px rgba(230, 97, 33, 0.14);
+  animation: hero-char-in 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 55ms + 80ms);
+}
+
+.hero-char:nth-of-type(3n) {
+  text-shadow: 0 0 26px rgba(230, 97, 33, 0.28), 0 0 58px rgba(253, 66, 156, 0.14);
+}
+
+@keyframes hero-char-in {
+  from {
+    opacity: 0;
+    translate: 0 0.22em;
+    filter: blur(5px);
+  }
 }
 
 .hero-copy .lead {
   max-width: 32em;
-  margin-top: 24px;
+  margin: 24px auto 0;
 }
 
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 12px;
   margin-top: 36px;
 }
@@ -303,202 +415,51 @@ svg {
   letter-spacing: 0.04em;
 }
 
-.hero-visual {
-  position: relative;
-  isolation: isolate;
+.hero-decor {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
 }
 
-@media (min-width: 1024px) {
-  .hero {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-    gap: 64px;
-    min-height: 560px;
-  }
-}
-
-/* ---------------------------------------------------------------------------
-   Pseudo desktop scene
---------------------------------------------------------------------------- */
-
-.desktop-scene {
-  position: relative;
+.scroll-cue {
+  position: absolute;
+  bottom: 26px;
+  left: 50%;
   z-index: 1;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-frame);
-  background: var(--surface-black);
-  container-type: inline-size;
+  color: var(--ink-muted);
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  transform: translateX(-50%);
 }
 
-.scene-wallpaper {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(90% 70% at 18% 8%, rgba(230, 97, 33, 0.22), transparent 62%),
-    radial-gradient(80% 65% at 88% 22%, rgba(230, 68, 104, 0.2), transparent 60%),
-    radial-gradient(70% 60% at 55% 102%, rgba(253, 66, 156, 0.12), transparent 62%),
-    linear-gradient(155deg, #181014 0%, #0b0b0d 52%, #000000 100%);
-}
-
-.desktop-scene::after {
+.scroll-cue::after {
   content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 6%;
-  border-top: 1px solid rgba(247, 244, 239, 0.07);
-  background: linear-gradient(180deg, rgba(16, 16, 18, 0.55), rgba(16, 16, 18, 0.9));
+  display: block;
+  width: 1px;
+  height: 32px;
+  margin: 12px auto 0;
+  background: linear-gradient(var(--ink-muted), transparent);
+  animation: cue-bob 2.4s ease-in-out infinite;
 }
 
-.lyric-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-}
-
-.lyric-line {
-  position: absolute;
-  margin: 0;
-  font-family: var(--font-display);
-  font-weight: 400;
-  line-height: 1.05;
-  white-space: nowrap;
-  will-change: transform;
-}
-
-.lyric-char {
-  display: inline-block;
-  opacity: 1;
-  transform: none;
-  filter: none;
-  animation: char-in 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 80ms + 250ms);
-}
-
-.lyric-line-a {
-  top: 18%;
-  left: 7%;
-  color: var(--ink);
-  font-size: 28px;
-  font-size: clamp(16px, 4.8cqw, 40px);
-  text-shadow: 0 0 18px rgba(230, 97, 33, 0.6), 0 0 44px rgba(230, 68, 104, 0.32);
-  transform: perspective(800px) rotateY(12deg) rotateZ(-5deg);
-  animation: float-a 10s ease-in-out infinite;
-}
-
-.lyric-line-b {
-  top: 42%;
-  right: 6%;
-  color: #ffd9e0;
-  font-size: 34px;
-  font-size: clamp(18px, 5.6cqw, 48px);
-  text-shadow: 0 0 16px rgba(253, 66, 156, 0.5), 0 0 42px rgba(230, 68, 104, 0.4);
-  transform: perspective(800px) rotateY(-14deg) rotateZ(3deg);
-  animation: float-b 12s ease-in-out infinite;
-}
-
-.lyric-line-c {
-  bottom: 17%;
-  left: 10%;
-  color: #ffcfac;
-  font-size: 20px;
-  font-size: clamp(12px, 3.4cqw, 26px);
-  letter-spacing: 0.08em;
-  text-shadow: 0 0 14px rgba(230, 97, 33, 0.55), 0 0 36px rgba(253, 66, 156, 0.25);
-  transform: perspective(800px) rotateY(9deg) rotateZ(-2deg);
-  animation: float-c 8s ease-in-out infinite;
-}
-
-.lyric-line-b .lyric-char {
-  animation-delay: calc(var(--i, 0) * 80ms + 600ms);
-}
-
-.lyric-line-c .lyric-char {
-  animation-delay: calc(var(--i, 0) * 60ms + 1000ms);
-}
-
-/* RGB-split glitch: a clipped duplicate of the line flashes briefly. */
-.lyric-line.glitch::before {
-  content: attr(data-text);
-  position: absolute;
-  inset: 0;
-  color: inherit;
-  text-shadow: -2px 0 rgba(230, 68, 104, 0.65), 2px 0 rgba(2, 217, 92, 0.4);
-  clip-path: inset(0 0 100% 0);
-  animation: glitch-slice 9s steps(1, end) infinite;
-}
-
-@keyframes char-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.4em);
-    filter: blur(6px);
-  }
-}
-
-@keyframes float-a {
+@keyframes cue-bob {
   0%,
   100% {
-    transform: perspective(800px) rotateY(12deg) rotateZ(-5deg) translateY(0);
+    opacity: 0.8;
+    transform: translateY(0);
   }
   50% {
-    transform: perspective(800px) rotateY(15deg) rotateZ(-3.5deg) translateY(-10px);
+    opacity: 0.35;
+    transform: translateY(6px);
   }
 }
 
-@keyframes float-b {
-  0%,
-  100% {
-    transform: perspective(800px) rotateY(-14deg) rotateZ(3deg) translateY(0);
-  }
-  50% {
-    transform: perspective(800px) rotateY(-11deg) rotateZ(4.5deg) translateY(-14px);
-  }
-}
-
-@keyframes float-c {
-  0%,
-  100% {
-    transform: perspective(800px) rotateY(9deg) rotateZ(-2deg) translateY(0);
-  }
-  50% {
-    transform: perspective(800px) rotateY(6deg) rotateZ(-3.5deg) translateY(8px);
-  }
-}
-
-@keyframes glitch-slice {
-  0%,
-  92%,
-  97%,
-  100% {
-    transform: translateX(0);
-    clip-path: inset(0 0 100% 0);
-  }
-  93% {
-    transform: translateX(-2px);
-    clip-path: inset(18% 0 64% 0);
-  }
-  94% {
-    transform: translateX(2px);
-    clip-path: inset(55% 0 28% 0);
-  }
-  95% {
-    transform: translateX(-1px);
-    clip-path: inset(32% 0 52% 0);
-  }
-  96% {
-    transform: translateX(0);
-    clip-path: inset(0 0 100% 0);
-  }
-}
-
-/* Auras and grain */
+/* Auras and grain behind the hero */
 .aura {
   position: absolute;
   z-index: 0;
-  width: 45%;
+  width: min(42vw, 560px);
   aspect-ratio: 1;
   border-radius: 50%;
   filter: blur(90px);
@@ -506,22 +467,22 @@ svg {
 }
 
 .aura-pink {
-  top: -14%;
-  right: -8%;
+  top: -12%;
+  right: -6%;
   background: radial-gradient(circle at center, var(--aura-pink), transparent 70%);
   opacity: 0.5;
 }
 
 .aura-orange {
-  bottom: -18%;
-  left: -10%;
+  bottom: -16%;
+  left: -8%;
   background: radial-gradient(circle at center, var(--aura-orange), transparent 70%);
   opacity: 0.45;
 }
 
 .aura-magenta {
-  top: 30%;
-  left: 30%;
+  top: 34%;
+  left: 32%;
   background: radial-gradient(circle at center, var(--accent-pink), transparent 70%);
   opacity: 0.28;
 }
@@ -537,6 +498,111 @@ svg {
 }
 
 /* ---------------------------------------------------------------------------
+   Manifesto — scrolling lyric band, the visible proof of the scroll FX
+--------------------------------------------------------------------------- */
+
+.manifesto {
+  display: grid;
+  justify-items: center;
+  gap: clamp(20px, 4vw, 56px);
+  padding-top: clamp(48px, 9vw, 128px);
+  text-align: center;
+}
+
+.manifesto-line {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(24px, 6.2vw, 96px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  text-wrap: balance;
+}
+
+/* ---------------------------------------------------------------------------
+   Lyric display styling — glow and a small tilt, never a frame
+--------------------------------------------------------------------------- */
+
+.lyric-fx {
+  rotate: -1deg;
+  text-shadow:
+    0 0 22px rgba(247, 244, 239, 0.18),
+    0 0 52px rgba(253, 66, 156, 0.2),
+    0 0 110px rgba(230, 97, 33, 0.16);
+}
+
+/* ---------------------------------------------------------------------------
+   Scroll-driven entrance/exit — static and visible without support
+--------------------------------------------------------------------------- */
+
+@supports (animation-timeline: view()) {
+  .fx {
+    animation: fx-in-out linear both;
+    animation-timeline: view();
+    animation-range: entry 0% exit 100%;
+  }
+
+  @keyframes fx-in-out {
+    0% {
+      opacity: 0;
+      transform: translate3d(var(--fx-x, 0), var(--fx-y, 24px), 0) rotate(var(--fx-r, 0deg)) scale(var(--fx-s, 0.94));
+      filter: blur(var(--fx-b, 6px));
+    }
+    20%,
+    80% {
+      opacity: 1;
+      transform: none;
+      filter: none;
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(var(--fx-x2, 0), var(--fx-y2, -24px), 0) rotate(var(--fx-r2, 0deg)) scale(var(--fx-s2, 1.04));
+      filter: blur(var(--fx-b2, 6px));
+    }
+  }
+}
+
+.fx-rise {
+  --fx-y: 56px;
+  --fx-y2: -56px;
+  --fx-r: 1deg;
+  --fx-r2: -1deg;
+  --fx-s: 0.97;
+  --fx-s2: 1.03;
+  --fx-b: 8px;
+  --fx-b2: 8px;
+}
+
+.fx-tilt {
+  --fx-x: -6%;
+  --fx-y: 32px;
+  --fx-r: -4deg;
+  --fx-s: 0.95;
+  --fx-x2: 6%;
+  --fx-y2: -32px;
+  --fx-r2: 3deg;
+  --fx-s2: 1.04;
+}
+
+.fx-zoom {
+  --fx-y: 20px;
+  --fx-y2: -20px;
+  --fx-s: 0.88;
+  --fx-s2: 1.1;
+  --fx-b: 10px;
+  --fx-b2: 10px;
+}
+
+.fx-glitch {
+  --fx-x: -14px;
+  --fx-x2: 14px;
+  --fx-r: 1.5deg;
+  --fx-r2: -1.5deg;
+  --fx-b: 1px;
+  --fx-b2: 1px;
+}
+
+/* ---------------------------------------------------------------------------
    Guide page
 --------------------------------------------------------------------------- */
 
@@ -549,7 +615,7 @@ svg {
 .guide-hero h1 {
   font-family: var(--font-display);
   font-size: clamp(48px, 7vw, 80px);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.02;
 }
 
@@ -614,13 +680,22 @@ svg {
     margin-left: auto;
   }
 
-  .aura {
-    opacity: 0.32;
-    filter: blur(64px);
+  .hero {
+    padding-bottom: calc(var(--section-gap) + 48px);
   }
 
-  .hero {
-    padding-bottom: 72px;
+  .lyric-field {
+    opacity: 0.6;
+  }
+
+  .lyric-fragment:nth-child(even) {
+    display: none;
+  }
+
+  .aura {
+    width: min(60vw, 380px);
+    opacity: 0.32;
+    filter: blur(64px);
   }
 }
 

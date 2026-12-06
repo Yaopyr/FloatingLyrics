@@ -8,9 +8,25 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/instrument-serif-latin-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/noto-serif-sc-display.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
+  <div class="lyric-field" aria-hidden="true">
+    <span class="lyric-fragment" style="--x:5%;  --y:12%; --r:-9deg;  --s:1.15; --o:.34; --b:0">逐字弹出</span>
+    <span class="lyric-fragment" style="--x:78%; --y:9%;  --r:7deg;   --s:.95;  --o:.22; --b:1px">3D 透视</span>
+    <span class="lyric-fragment" style="--x:70%; --y:26%; --r:-5deg;  --s:1.35; --o:.18; --b:2px">随机落点</span>
+    <span class="lyric-fragment" style="--x:4%;  --y:30%; --r:6deg;   --s:.9;   --o:.26; --b:0">全屏置顶</span>
+    <span class="lyric-fragment" style="--x:76%; --y:44%; --r:-12deg; --s:1.1;  --o:.2;  --b:1px">随机字号</span>
+    <span class="lyric-fragment" style="--x:2%;  --y:46%; --r:-4deg;  --s:.85;  --o:.3;  --b:0">任务栏小组件</span>
+    <span class="lyric-fragment" style="--x:6%;  --y:64%; --r:9deg;   --s:1.25; --o:.16; --b:2px">每一句都浮起来</span>
+    <span class="lyric-fragment" style="--x:70%; --y:72%; --r:-7deg;  --s:1.05; --o:.3;  --b:0">夜色落在屏幕上</span>
+    <span class="lyric-fragment" style="--x:78%; --y:84%; --r:5deg;   --s:.95;  --o:.24; --b:1px">永不越界</span>
+    <span class="lyric-fragment" style="--x:5%;  --y:82%; --r:-8deg;  --s:1.05; --o:.18; --b:2px">故障切片</span>
+    <span class="lyric-fragment" style="--x:42%; --y:6%;  --r:11deg;  --s:1;    --o:.2;  --b:3px">漂浮</span>
+    <span class="lyric-fragment" style="--x:28%; --y:90%; --r:-6deg;  --s:.9;   --o:.32; --b:0">发光</span>
+  </div>
+
   <a class="skip-link" href="#main">跳到主要内容</a>
 
   <header class="site-header">
@@ -28,9 +44,16 @@
 
   <main id="main">
     <section class="hero" aria-label="介绍">
+      <div class="hero-decor" aria-hidden="true">
+        <span class="aura aura-pink"></span>
+        <span class="aura aura-orange"></span>
+        <span class="aura aura-magenta"></span>
+        <span class="grain"></span>
+      </div>
+
       <div class="hero-copy">
         <p class="eyebrow">WINDOWS 桌面歌词 · 跟随网易云音乐</p>
-        <h1>让歌词<br>浮在桌面上</h1>
+        <h1 class="lyric-fx"><span class="hero-char" style="--i:0; --ry:-10deg; --rz:-3deg; --ty:0.06em; --sc:0.97">让</span><span class="hero-char" style="--i:1; --ry:-5deg; --rz:-1deg; --ty:-0.03em; --sc:1.04">歌</span><span class="hero-char" style="--i:2; --ry:8deg; --rz:2deg; --ty:0.03em; --sc:0.99">词</span><br><span class="hero-char" style="--i:3; --ry:-8deg; --rz:-2deg; --ty:-0.02em; --sc:1.03">浮</span><span class="hero-char" style="--i:4; --ry:5deg; --rz:1.5deg; --ty:0.05em; --sc:0.96">在</span><span class="hero-char" style="--i:5; --ry:-6deg; --rz:-2.5deg; --ty:-0.04em; --sc:1.05">桌</span><span class="hero-char" style="--i:6; --ry:10deg; --rz:2.5deg; --ty:0.02em; --sc:0.98">面</span><span class="hero-char" style="--i:7; --ry:-7deg; --rz:-1.5deg; --ty:-0.01em; --sc:1.02">上</span></h1>
         <p class="lead">网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落；全屏之上也清晰可见，不抢焦点。</p>
         <div class="hero-actions">
           <a class="btn btn-primary btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe">下载最新版</a>
@@ -39,20 +62,13 @@
         <p class="hero-meta">Windows 10 19041+ / 11 · x64 · 绿色单文件</p>
       </div>
 
-      <div class="hero-visual" aria-hidden="true">
-        <div class="desktop-scene">
-          <div class="scene-wallpaper"></div>
-          <div class="lyric-layer">
-            <p class="lyric-line lyric-line-a"><span class="lyric-char" style="--i:0">夜</span><span class="lyric-char" style="--i:1">色</span><span class="lyric-char" style="--i:2">落</span><span class="lyric-char" style="--i:3">在</span><span class="lyric-char" style="--i:4">屏</span><span class="lyric-char" style="--i:5">幕</span><span class="lyric-char" style="--i:6">上</span></p>
-            <p class="lyric-line lyric-line-b glitch" data-text="每一句都浮起来"><span class="lyric-char" style="--i:0">每</span><span class="lyric-char" style="--i:1">一</span><span class="lyric-char" style="--i:2">句</span><span class="lyric-char" style="--i:3">都</span><span class="lyric-char" style="--i:4">浮</span><span class="lyric-char" style="--i:5">起</span><span class="lyric-char" style="--i:6">来</span></p>
-            <p class="lyric-line lyric-line-c"><span class="lyric-char" style="--i:0">逐</span><span class="lyric-char" style="--i:1">字</span> <span class="lyric-char" style="--i:2">·</span> <span class="lyric-char" style="--i:3">3D</span> <span class="lyric-char" style="--i:4">·</span> <span class="lyric-char" style="--i:5">随</span><span class="lyric-char" style="--i:6">机</span><span class="lyric-char" style="--i:7">落</span><span class="lyric-char" style="--i:8">点</span></p>
-          </div>
-        </div>
-        <span class="aura aura-pink"></span>
-        <span class="aura aura-orange"></span>
-        <span class="aura aura-magenta"></span>
-        <span class="grain"></span>
-      </div>
+      <p class="scroll-cue" aria-hidden="true">向下滚动</p>
+    </section>
+
+    <section id="manifesto" class="section manifesto" aria-label="歌词画布">
+      <p class="manifesto-line fx fx-rise lyric-fx" style="--fx-y:56px; --fx-y2:-56px; --fx-r:1deg; --fx-r2:-1deg; --fx-s:0.97; --fx-s2:1.03; --fx-b:8px; --fx-b2:8px">每一句都随机落在桌面上</p>
+      <p class="manifesto-line fx fx-tilt lyric-fx" style="--fx-x:-6%; --fx-y:32px; --fx-r:-4deg; --fx-s:0.95; --fx-x2:6%; --fx-y2:-32px; --fx-r2:3deg; --fx-s2:1.04">逐字弹出，3D 倾斜，永不越界</p>
+      <p class="manifesto-line fx fx-zoom lyric-fx" style="--fx-y:20px; --fx-y2:-20px; --fx-s:0.88; --fx-s2:1.1; --fx-b:10px; --fx-b2:10px">全屏之上，也清晰可见</p>
     </section>
 
     <section id="features" class="section" aria-label="功能"></section>
