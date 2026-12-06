@@ -113,6 +113,8 @@ internal static class SettingsScopes
         target.ExitEffects = [.. source.ExitEffects];
         target.MusicReactiveEnabled = source.MusicReactiveEnabled;
         target.MusicReactiveIntensity = source.MusicReactiveIntensity;
+        target.GlitchBurstEffects = [.. source.GlitchBurstEffects];
+        target.GlitchPersistentEffects = [.. source.GlitchPersistentEffects];
         target.GlitchBurst = source.GlitchBurst;
         target.GlitchPersistent = source.GlitchPersistent;
         target.GlitchIntensity = source.GlitchIntensity;

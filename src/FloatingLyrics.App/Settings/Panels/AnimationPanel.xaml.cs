@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -51,9 +52,27 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         (ExitEffect.GlitchStatic, "故障雪花"),
     ];
 
+    private static readonly (GlitchBurstEffect Effect, string Label)[] GlitchBurstOptions =
+    [
+        (GlitchBurstEffect.RgbSplit, "色差"),
+        (GlitchBurstEffect.Slice, "切片"),
+        (GlitchBurstEffect.Static, "雪花"),
+        (GlitchBurstEffect.LineShift, "横移"),
+        (GlitchBurstEffect.OpacityDip, "亮度抖动"),
+    ];
+
+    private static readonly (GlitchPersistentEffect Effect, string Label)[] GlitchPersistentOptions =
+    [
+        (GlitchPersistentEffect.RgbSplit, "色差"),
+        (GlitchPersistentEffect.Scanline, "扫描线"),
+        (GlitchPersistentEffect.Static, "雪花"),
+    ];
+
     private readonly ExitEffectSelection _exitSelection = new();
     private readonly Dictionary<ExitEffect, ToggleButton> _exitChips = [];
     private readonly Dictionary<EntranceEffect, ToggleButton> _entranceChips = [];
+    private readonly Dictionary<GlitchBurstEffect, ToggleButton> _glitchBurstChips = [];
+    private readonly Dictionary<GlitchPersistentEffect, ToggleButton> _glitchPersistentChips = [];
     private SettingsSession? _session;
     private bool _syncing;
     private bool _disposed;
@@ -98,16 +117,14 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         MusicReactiveToggle.Unchecked += OnToggleChanged;
         Perspective3DToggle.Checked += OnToggleChanged;
         Perspective3DToggle.Unchecked += OnToggleChanged;
-        GlitchBurstToggle.Checked += OnToggleChanged;
-        GlitchBurstToggle.Unchecked += OnToggleChanged;
-        GlitchPersistentToggle.Checked += OnToggleChanged;
-        GlitchPersistentToggle.Unchecked += OnToggleChanged;
 
         MotionModeBox.SelectionChanged += OnSelectionChanged;
 
         LoadOptions();
         CreateEntranceEffectChips();
         CreateExitEffectChips();
+        CreateGlitchBurstChips();
+        CreateGlitchPersistentChips();
     }
 
     /// <summary>Title shown above the panel body.</summary>
@@ -121,6 +138,13 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
 
     /// <summary>Returns the chip for an exit effect; used by the UI and tests.</summary>
     internal ToggleButton ExitEffectChip(ExitEffect effect) => _exitChips[effect];
+
+    /// <summary>Returns the chip for a display-burst component; used by the UI and tests.</summary>
+    internal ToggleButton GlitchBurstChip(GlitchBurstEffect effect) => _glitchBurstChips[effect];
+
+    /// <summary>Returns the chip for a persistent component; used by the UI and tests.</summary>
+    internal ToggleButton GlitchPersistentChip(GlitchPersistentEffect effect) =>
+        _glitchPersistentChips[effect];
 
     /// <summary>Current exit-effect selection, in the order written to config.</summary>
     internal IReadOnlyList<ExitEffect> SelectedExitEffects => _exitSelection.Selected;
@@ -163,10 +187,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         MusicReactiveToggle.Unchecked -= OnToggleChanged;
         Perspective3DToggle.Checked -= OnToggleChanged;
         Perspective3DToggle.Unchecked -= OnToggleChanged;
-        GlitchBurstToggle.Checked -= OnToggleChanged;
-        GlitchBurstToggle.Unchecked -= OnToggleChanged;
-        GlitchPersistentToggle.Checked -= OnToggleChanged;
-        GlitchPersistentToggle.Unchecked -= OnToggleChanged;
 
         MotionModeBox.SelectionChanged -= OnSelectionChanged;
 
@@ -178,6 +198,16 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         foreach (var chip in _exitChips.Values)
         {
             chip.Click -= OnExitEffectChipClick;
+        }
+
+        foreach (var chip in _glitchBurstChips.Values)
+        {
+            chip.Click -= OnGlitchBurstChipClick;
+        }
+
+        foreach (var chip in _glitchPersistentChips.Values)
+        {
+            chip.Click -= OnGlitchPersistentChipClick;
         }
 
         if (_session is not null)
@@ -229,8 +259,8 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
             FloatSpeedSlider.Value = Math.Clamp(animation.FloatSpeed, 0.2, 2.5);
             ShakeAmplitudeSlider.Value = Math.Clamp(animation.ShakeAmplitude, 0, 8);
 
-            GlitchBurstToggle.IsChecked = animation.GlitchBurst;
-            GlitchPersistentToggle.IsChecked = animation.GlitchPersistent;
+            SyncGlitchBurstChips(animation);
+            SyncGlitchPersistentChips(animation);
             GlitchIntensitySlider.Value = Math.Clamp(animation.GlitchIntensity * 100.0, 0, 100);
             GlitchIntervalSlider.Value = Math.Clamp(animation.GlitchIntervalSeconds, 3, 15);
 
@@ -259,11 +289,12 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         SetRowEnabled(PerspectiveStrengthRow, perspective);
         PerspectiveHint.Visibility = perspective ? Visibility.Collapsed : Visibility.Visible;
 
-        var anyGlitch = animation.GlitchBurst || animation.GlitchPersistent;
+        var anyGlitch = animation.GlitchBurstEffects.Count > 0
+            || animation.GlitchPersistentEffects.Count > 0;
         SetRowEnabled(GlitchIntensityRow, anyGlitch);
         GlitchIntensityHint.Visibility = anyGlitch ? Visibility.Collapsed : Visibility.Visible;
 
-        var burst = animation.GlitchBurst;
+        var burst = animation.GlitchBurstEffects.Count > 0;
         SetRowEnabled(GlitchIntervalRow, burst);
         GlitchIntervalHint.Visibility = burst ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -371,16 +402,6 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
             var value = Perspective3DToggle.IsChecked == true;
             _session.Update(config => config.Animation.Perspective3D = value);
         }
-        else if (ReferenceEquals(sender, GlitchBurstToggle))
-        {
-            var value = GlitchBurstToggle.IsChecked == true;
-            _session.Update(config => config.Animation.GlitchBurst = value);
-        }
-        else if (ReferenceEquals(sender, GlitchPersistentToggle))
-        {
-            var value = GlitchPersistentToggle.IsChecked == true;
-            _session.Update(config => config.Animation.GlitchPersistent = value);
-        }
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -461,6 +482,86 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         {
             chip.ToolTip = _exitSelection.IsLocked(effect) ? LastExitEffectTooltip : null;
         }
+    }
+
+    private void CreateGlitchBurstChips()
+    {
+        var style = (Style)FindResource("ChipToggleStyle");
+        foreach (var (effect, label) in GlitchBurstOptions)
+        {
+            var chip = new ToggleButton
+            {
+                Content = label,
+                Tag = effect,
+                Style = style,
+            };
+            AutomationProperties.SetName(chip, label);
+            chip.Click += OnGlitchBurstChipClick;
+            _glitchBurstChips[effect] = chip;
+            GlitchBurstChips.Children.Add(chip);
+        }
+    }
+
+    private void CreateGlitchPersistentChips()
+    {
+        var style = (Style)FindResource("ChipToggleStyle");
+        foreach (var (effect, label) in GlitchPersistentOptions)
+        {
+            var chip = new ToggleButton
+            {
+                Content = label,
+                Tag = effect,
+                Style = style,
+            };
+            AutomationProperties.SetName(chip, label);
+            chip.Click += OnGlitchPersistentChipClick;
+            _glitchPersistentChips[effect] = chip;
+            GlitchPersistentChips.Children.Add(chip);
+        }
+    }
+
+    private void SyncGlitchBurstChips(AnimationConfig animation)
+    {
+        foreach (var (effect, chip) in _glitchBurstChips)
+        {
+            chip.IsChecked = animation.GlitchBurstEffects.Contains(effect);
+        }
+    }
+
+    private void SyncGlitchPersistentChips(AnimationConfig animation)
+    {
+        foreach (var (effect, chip) in _glitchPersistentChips)
+        {
+            chip.IsChecked = animation.GlitchPersistentEffects.Contains(effect);
+        }
+    }
+
+    private void OnGlitchBurstChipClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _disposed || _session is null)
+        {
+            return;
+        }
+
+        var selected = GlitchBurstOptions
+            .Where(option => _glitchBurstChips[option.Effect].IsChecked == true)
+            .Select(option => option.Effect)
+            .ToList();
+        _session.Update(config => config.Animation.GlitchBurstEffects = selected);
+    }
+
+    private void OnGlitchPersistentChipClick(object sender, RoutedEventArgs e)
+    {
+        if (_syncing || _disposed || _session is null)
+        {
+            return;
+        }
+
+        var selected = GlitchPersistentOptions
+            .Where(option => _glitchPersistentChips[option.Effect].IsChecked == true)
+            .Select(option => option.Effect)
+            .ToList();
+        _session.Update(config => config.Animation.GlitchPersistentEffects = selected);
     }
 
     private void CreateEntranceEffectChips()

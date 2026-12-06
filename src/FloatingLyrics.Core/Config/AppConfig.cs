@@ -42,6 +42,22 @@ public enum ExitEffect
     GlitchStatic,
 }
 
+public enum GlitchBurstEffect
+{
+    RgbSplit,
+    Slice,
+    Static,
+    LineShift,
+    OpacityDip,
+}
+
+public enum GlitchPersistentEffect
+{
+    RgbSplit,
+    Scanline,
+    Static,
+}
+
 public sealed class AppearanceConfig
 {
     public const string DefaultFontFamily = "Yu Gothic";
@@ -128,6 +144,13 @@ public sealed class AnimationConfig
 
     public double MusicReactiveIntensity { get; set; } = 0.1;
 
+    /// <summary>Display-burst components; an empty list disables the burst.</summary>
+    public List<GlitchBurstEffect> GlitchBurstEffects { get; set; } = [];
+
+    /// <summary>Persistent glitch texture components; empty disables the texture.</summary>
+    public List<GlitchPersistentEffect> GlitchPersistentEffects { get; set; } = [];
+
+    // Legacy switches, kept only so old config files migrate in Normalize().
     public bool GlitchBurst { get; set; }
 
     public bool GlitchPersistent { get; set; }
@@ -236,6 +259,8 @@ public sealed class AppConfig
             ExitEffects = [.. Animation.ExitEffects],
             MusicReactiveEnabled = Animation.MusicReactiveEnabled,
             MusicReactiveIntensity = Animation.MusicReactiveIntensity,
+            GlitchBurstEffects = [.. Animation.GlitchBurstEffects],
+            GlitchPersistentEffects = [.. Animation.GlitchPersistentEffects],
             GlitchBurst = Animation.GlitchBurst,
             GlitchPersistent = Animation.GlitchPersistent,
             GlitchIntensity = Animation.GlitchIntensity,
@@ -339,6 +364,30 @@ public sealed class AppConfig
 
         animation.GlitchIntensity = Math.Clamp(animation.GlitchIntensity, 0, 1);
         animation.GlitchIntervalSeconds = Math.Clamp(animation.GlitchIntervalSeconds, 3, 15);
+
+        // The component lists replace the legacy switches; a true legacy switch
+        // with an empty list migrates to every component exactly once, then the
+        // switch is cleared so a user who unchecks everything stays unchecked.
+        animation.GlitchBurstEffects ??= [];
+        animation.GlitchPersistentEffects ??= [];
+        animation.GlitchBurstEffects = Enum.GetValues<GlitchBurstEffect>()
+            .Where(animation.GlitchBurstEffects.Contains)
+            .ToList();
+        animation.GlitchPersistentEffects = Enum.GetValues<GlitchPersistentEffect>()
+            .Where(animation.GlitchPersistentEffects.Contains)
+            .ToList();
+        if (animation.GlitchBurstEffects.Count == 0 && animation.GlitchBurst)
+        {
+            animation.GlitchBurstEffects = [.. Enum.GetValues<GlitchBurstEffect>()];
+        }
+
+        if (animation.GlitchPersistentEffects.Count == 0 && animation.GlitchPersistent)
+        {
+            animation.GlitchPersistentEffects = [.. Enum.GetValues<GlitchPersistentEffect>()];
+        }
+
+        animation.GlitchBurst = false;
+        animation.GlitchPersistent = false;
 
         var layout = Layout;
         layout.MaxVisibleLines = Math.Clamp(layout.MaxVisibleLines, 1, 5);

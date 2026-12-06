@@ -16,6 +16,8 @@ namespace FloatingLyrics.App.Tests.Overlay;
 public class LineAnimationTimelineTests
 {
     private static readonly TimeSpan Zero = TimeSpan.Zero;
+    private static readonly GlitchBurstEffect[] AllBurst = Enum.GetValues<GlitchBurstEffect>();
+    private static readonly GlitchPersistentEffect[] AllPersistent = Enum.GetValues<GlitchPersistentEffect>();
 
     [StaFact]
     public void Pop_AtStart_IsTransparent()
@@ -421,7 +423,7 @@ public class LineAnimationTimelineTests
     [StaFact]
     public void PersistentGlitch_ProvidesLightParametersEveryFrame()
     {
-        var animation = CreateAnimation(glitchPersistent: true, glitchIntensity: 1);
+        var animation = CreateAnimation(glitchPersistent: AllPersistent, glitchIntensity: 1);
         var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 42);
 
         var sample = timeline.Sample(Zero, 0.016);
@@ -439,7 +441,7 @@ public class LineAnimationTimelineTests
     {
         var timeline = CreateTimeline(
             CreatePlan(2),
-            CreateAnimation(glitchPersistent: true, glitchIntensity: 0),
+            CreateAnimation(glitchPersistent: AllPersistent, glitchIntensity: 0),
             motionAllowed: true,
             seed: 42);
 
@@ -453,8 +455,8 @@ public class LineAnimationTimelineTests
     public void PersistentAndBurstGlitch_StackTheirParameters()
     {
         var animation = CreateAnimation(
-            glitchBurst: true,
-            glitchPersistent: true,
+            glitchBurst: AllBurst,
+            glitchPersistent: AllPersistent,
             glitchIntensity: 1,
             glitchIntervalSeconds: 3);
         var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
@@ -503,7 +505,7 @@ public class LineAnimationTimelineTests
     public void BurstGlitch_FiresWithinTheIntervalAndClearsAfterwards()
     {
         var animation = CreateAnimation(
-            glitchBurst: true,
+            glitchBurst: AllBurst,
             glitchIntensity: 1,
             glitchIntervalSeconds: 3);
         var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
@@ -531,7 +533,7 @@ public class LineAnimationTimelineTests
     public void BurstGlitch_PausesWithMotion()
     {
         var animation = CreateAnimation(
-            glitchBurst: true,
+            glitchBurst: AllBurst,
             glitchIntensity: 1,
             glitchIntervalSeconds: 3);
         var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
@@ -549,7 +551,7 @@ public class LineAnimationTimelineTests
     public void BurstGlitch_ResumeDoesNotBurstImmediatelyAndFiresAgain()
     {
         var animation = CreateAnimation(
-            glitchBurst: true,
+            glitchBurst: AllBurst,
             glitchIntensity: 1,
             glitchIntervalSeconds: 3);
         var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
@@ -601,7 +603,7 @@ public class LineAnimationTimelineTests
         var animation = CreateAnimation(
             floatAmplitude: 0,
             shakeAmplitude: 0,
-            glitchBurst: true,
+            glitchBurst: AllBurst,
             glitchIntensity: 1,
             glitchIntervalSeconds: 3);
         var first = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
@@ -634,7 +636,7 @@ public class LineAnimationTimelineTests
     public void GlitchBurst_LeavesThePopRandomStreamUntouched()
     {
         var burstAnimation = CreateAnimation(
-            glitchBurst: true,
+            glitchBurst: AllBurst,
             glitchIntensity: 1,
             glitchIntervalSeconds: 3);
         var withBurst = CreateTimeline(
@@ -668,7 +670,7 @@ public class LineAnimationTimelineTests
     public void GlitchBurst_LeavesTheScatterExitRandomStreamUntouched()
     {
         var burstAnimation = CreateAnimation(
-            glitchBurst: true,
+            glitchBurst: AllBurst,
             glitchIntensity: 1,
             glitchIntervalSeconds: 3);
         var withBurst = CreateTimeline(
@@ -697,6 +699,56 @@ public class LineAnimationTimelineTests
             Assert.Equal(expected[i].Scale, scattered[i].Scale, 9);
             Assert.Equal(expected[i].Opacity, scattered[i].Opacity, 9);
         }
+    }
+
+    [StaFact]
+    public void GlitchBurst_OnlySelectedComponentAppears()
+    {
+        var animation = CreateAnimation(
+            glitchBurst: [GlitchBurstEffect.Slice], glitchIntensity: 1, glitchIntervalSeconds: 3);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+
+        var now = Zero;
+        for (var i = 0; i < 260; i++)
+        {
+            now += TimeSpan.FromMilliseconds(16);
+            var glitch = timeline.Sample(now, 0.016).Glitch;
+            if (!glitch.Active)
+            {
+                continue;
+            }
+
+            Assert.True(glitch.SliceShiftDip > 0);
+            Assert.Equal(0, glitch.RgbSplitDip);
+            Assert.Equal(0, glitch.StaticAmount);
+            Assert.Equal(0, glitch.LineShiftDip);
+            Assert.Equal(1, glitch.Opacity);
+            return;
+        }
+
+        Assert.Fail("no burst observed");
+    }
+
+    [StaFact]
+    public void GlitchPersistent_OnlySelectedComponentAppears()
+    {
+        var animation = CreateAnimation(
+            glitchPersistent: [GlitchPersistentEffect.Scanline], glitchIntensity: 1);
+        var timeline = CreateTimeline(CreatePlan(2), animation, motionAllowed: true, seed: 7);
+
+        var glitch = timeline.Sample(TimeSpan.FromMilliseconds(16), 0.016).Glitch;
+
+        Assert.True(glitch.ScanlineAmount > 0);
+        Assert.Equal(0, glitch.RgbSplitDip);
+        Assert.Equal(0, glitch.StaticAmount);
+    }
+
+    [StaFact]
+    public void Glitch_EmptySelectionProducesNoFrame()
+    {
+        var timeline = CreateTimeline(CreatePlan(2), CreateAnimation(), motionAllowed: true, seed: 7);
+
+        Assert.Equal(GlitchFrame.None, timeline.Sample(TimeSpan.FromSeconds(1), 0).Glitch);
     }
 
     [StaFact]
@@ -1060,8 +1112,8 @@ public class LineAnimationTimelineTests
         double floatAmplitude = 0,
         double shakeAmplitude = 0,
         MotionMode mode = MotionMode.WholeLine,
-        bool glitchBurst = false,
-        bool glitchPersistent = false,
+        GlitchBurstEffect[]? glitchBurst = null,
+        GlitchPersistentEffect[]? glitchPersistent = null,
         double glitchIntensity = 0.5,
         double glitchIntervalSeconds = 7) => new(
         Elastic: true,
@@ -1082,8 +1134,8 @@ public class LineAnimationTimelineTests
         ShakeAmplitude: shakeAmplitude,
         Mode: mode,
         Exit: ExitEffect.Fade,
-        GlitchBurst: glitchBurst,
-        GlitchPersistent: glitchPersistent,
+        GlitchBurstEffects: glitchBurst ?? [],
+        GlitchPersistentEffects: glitchPersistent ?? [],
         GlitchIntensity: glitchIntensity,
         GlitchIntervalSeconds: glitchIntervalSeconds);
 }

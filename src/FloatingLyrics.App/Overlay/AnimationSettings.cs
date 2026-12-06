@@ -21,7 +21,7 @@ public sealed record AnimationSettings(
     double ShakeAmplitude,
     MotionMode Mode,
     ExitEffect Exit,
-    bool GlitchBurst,
-    bool GlitchPersistent,
+    IReadOnlyList<GlitchBurstEffect> GlitchBurstEffects,
+    IReadOnlyList<GlitchPersistentEffect> GlitchPersistentEffects,
     double GlitchIntensity,
     double GlitchIntervalSeconds);

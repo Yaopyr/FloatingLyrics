@@ -159,6 +159,44 @@ public class AnimationPanelTests
         Assert.False(animation.FlyIn);
     });
 
+    [StaFact]
+    public void GlitchChips_ReflectConfigAndWriteSelection() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(c => c.Animation.GlitchBurstEffects =
+            [GlitchBurstEffect.RgbSplit, GlitchBurstEffect.Slice]);
+
+        Assert.True(fixture.Panel.GlitchBurstChip(GlitchBurstEffect.RgbSplit).IsChecked);
+        Assert.False(fixture.Panel.GlitchBurstChip(GlitchBurstEffect.Static).IsChecked);
+
+        var chip = fixture.Panel.GlitchBurstChip(GlitchBurstEffect.Static);
+        chip.IsChecked = true;
+        chip.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, chip));
+
+        Assert.Equal(
+            new[] { GlitchBurstEffect.RgbSplit, GlitchBurstEffect.Slice, GlitchBurstEffect.Static },
+            fixture.Config.Current.Animation.GlitchBurstEffects);
+    });
+
+    [StaFact]
+    public void GlitchAllOff_DisablesIntensityAndIntervalRows() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(c =>
+        {
+            c.Animation.GlitchBurstEffects = [];
+            c.Animation.GlitchPersistentEffects = [];
+        });
+
+        Assert.False(fixture.Panel.GlitchIntensityRow.IsEnabled);
+        Assert.False(fixture.Panel.GlitchIntervalRow.IsEnabled);
+
+        fixture.Session.Update(c => c.Animation.GlitchBurstEffects = [GlitchBurstEffect.Slice]);
+
+        Assert.True(fixture.Panel.GlitchIntensityRow.IsEnabled);
+        Assert.True(fixture.Panel.GlitchIntervalRow.IsEnabled);
+    });
+
     /// <summary>
     /// A real <see cref="ConfigService"/> in a temp directory, a
     /// <see cref="SettingsSession"/> on the test host's dispatcher, and an

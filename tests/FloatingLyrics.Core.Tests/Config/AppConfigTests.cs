@@ -570,4 +570,68 @@ public class AppConfigTests
         Assert.True(clone.Animation.MusicReactiveEnabled);
         Assert.Equal(0.22, clone.Animation.MusicReactiveIntensity);
     }
+
+    [Fact]
+    public void Defaults_HaveNoGlitchComponents()
+    {
+        var c = AppConfig.CreateDefault();
+        Assert.Empty(c.Animation.GlitchBurstEffects);
+        Assert.Empty(c.Animation.GlitchPersistentEffects);
+    }
+
+    [Fact]
+    public void Normalize_FiltersDedupesAndOrdersGlitchComponents()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.GlitchBurstEffects =
+            [GlitchBurstEffect.Slice, (GlitchBurstEffect)99, GlitchBurstEffect.Slice, GlitchBurstEffect.RgbSplit];
+
+        c.Normalize();
+
+        Assert.Equal(
+            new[] { GlitchBurstEffect.RgbSplit, GlitchBurstEffect.Slice },
+            c.Animation.GlitchBurstEffects);
+    }
+
+    [Fact]
+    public void Normalize_MigratesLegacyGlitchSwitchesToAllComponents()
+    {
+        const string json = """
+            {"animation":{"glitchBurst":true,"glitchPersistent":true}}
+            """;
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        config.Normalize();
+
+        Assert.Equal(Enum.GetValues<GlitchBurstEffect>(), config.Animation.GlitchBurstEffects);
+        Assert.Equal(Enum.GetValues<GlitchPersistentEffect>(), config.Animation.GlitchPersistentEffects);
+        Assert.False(config.Animation.GlitchBurst);
+        Assert.False(config.Animation.GlitchPersistent);
+    }
+
+    [Fact]
+    public void Normalize_DoesNotReviveLegacySwitchesAfterTheListWasCleared()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.GlitchBurst = true;
+        c.Normalize();
+        c.Animation.GlitchBurstEffects.Clear();
+
+        c.Normalize();
+
+        Assert.Empty(c.Animation.GlitchBurstEffects);
+    }
+
+    [Fact]
+    public void Clone_DeepCopiesGlitchComponentLists()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Animation.GlitchBurstEffects = [GlitchBurstEffect.RgbSplit];
+
+        var clone = c.Clone();
+        clone.Animation.GlitchBurstEffects.Add(GlitchBurstEffect.Slice);
+
+        Assert.Single(c.Animation.GlitchBurstEffects);
+    }
 }

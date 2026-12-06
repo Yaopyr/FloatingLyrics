@@ -51,8 +51,8 @@ public sealed class LineAnimationTimeline
     private readonly AnimationSettings _settings;
     private readonly bool _motionAllowed;
     private readonly bool _glitchEnabled;
-    private readonly bool _glitchBurst;
-    private readonly bool _glitchPersistent;
+    private readonly IReadOnlyCollection<GlitchBurstEffect> _glitchBurstEffects;
+    private readonly IReadOnlyCollection<GlitchPersistentEffect> _glitchPersistentEffects;
     private readonly double _glitchIntensity;
     private readonly double _glitchIntervalSeconds;
     private readonly int _glitchSeedBase;
@@ -152,20 +152,22 @@ public sealed class LineAnimationTimeline
         // Glitch effects are opt-in and derive their seeds from the injected
         // seed instead of the shared random stream, so enabling them never
         // shifts the values drawn by the pops and the scatter/reverse exits.
+        _glitchBurstEffects = motionAllowed ? settings.GlitchBurstEffects : [];
+        _glitchPersistentEffects = motionAllowed ? settings.GlitchPersistentEffects : [];
         _glitchEnabled = motionAllowed
             && settings.GlitchIntensity > 0
-            && (settings.GlitchBurst || settings.GlitchPersistent);
-        _glitchBurst = motionAllowed && settings.GlitchBurst;
-        _glitchPersistent = motionAllowed && settings.GlitchPersistent;
+            && (_glitchBurstEffects.Count > 0 || _glitchPersistentEffects.Count > 0);
         _glitchIntensity = Math.Clamp(settings.GlitchIntensity, 0, 1);
         _glitchIntervalSeconds = Math.Clamp(settings.GlitchIntervalSeconds, 3, 15);
 
-        if (_glitchPersistent)
+        if (_glitchPersistentEffects.Count > 0)
         {
             _glitchSeedBase = DeriveGlitchSeed(seed);
         }
 
-        if (_glitchBurst)
+        // Only a selected burst component schedules bursts; a persistent-only
+        // selection must not advance the burst stream.
+        if (_glitchBurstEffects.Count > 0)
         {
             _burstSeed = DeriveBurstSeed(seed);
             _burstRandom = new Random(_burstSeed);
@@ -874,9 +876,9 @@ public sealed class LineAnimationTimeline
     /// <summary>
     /// Screen-space glitch parameters for the current frame. An exit owns the
     /// value while it runs, so its parameters stay predictable; otherwise the
-    /// ambient texture and the display bursts are combined. Everything is
-    /// <see cref="GlitchFrame.None"/> when no glitch switch is on or the clock
-    /// is paused, so the compositor skips all passes.
+    /// selected persistent components and display-burst components are
+    /// combined. Everything is <see cref="GlitchFrame.None"/> when no component
+    /// is selected or the clock is paused, so the compositor skips all passes.
     /// </summary>
     private GlitchFrame EvaluateGlitch(TimeSpan now)
     {
@@ -900,11 +902,17 @@ public sealed class LineAnimationTimeline
         var seed = 0;
         var active = false;
 
-        if (_glitchPersistent)
+        if (_glitchPersistentEffects.Count > 0)
         {
-            rgbSplit = MaxPersistentRgbSplitDip * intensity;
-            scanline = MaxPersistentScanline * intensity;
-            staticAmount = MaxPersistentStatic * intensity;
+            rgbSplit = _glitchPersistentEffects.Contains(GlitchPersistentEffect.RgbSplit)
+                ? MaxPersistentRgbSplitDip * intensity
+                : 0;
+            scanline = _glitchPersistentEffects.Contains(GlitchPersistentEffect.Scanline)
+                ? MaxPersistentScanline * intensity
+                : 0;
+            staticAmount = _glitchPersistentEffects.Contains(GlitchPersistentEffect.Static)
+                ? MaxPersistentStatic * intensity
+                : 0;
             seed = _glitchSeedBase + (int)(_glitchClock / GlitchSeedPeriodSeconds);
             active = true;
         }
@@ -912,11 +920,31 @@ public sealed class LineAnimationTimeline
         if (TryBurstEnvelope(now, out var envelope))
         {
             var step = (int)(_glitchClock / BurstStepSeconds);
-            rgbSplit += BurstRgbSplitDip * intensity * envelope;
-            sliceShift += BurstSliceShiftDip * intensity * envelope;
-            staticAmount += BurstStaticAmount * intensity * envelope;
-            lineShift += BurstLineShift(_burstSeed, step) * intensity * envelope;
-            opacity = 1 - BurstOpacityDip * intensity * envelope;
+            if (_glitchBurstEffects.Contains(GlitchBurstEffect.RgbSplit))
+            {
+                rgbSplit += BurstRgbSplitDip * intensity * envelope;
+            }
+
+            if (_glitchBurstEffects.Contains(GlitchBurstEffect.Slice))
+            {
+                sliceShift += BurstSliceShiftDip * intensity * envelope;
+            }
+
+            if (_glitchBurstEffects.Contains(GlitchBurstEffect.Static))
+            {
+                staticAmount += BurstStaticAmount * intensity * envelope;
+            }
+
+            if (_glitchBurstEffects.Contains(GlitchBurstEffect.LineShift))
+            {
+                lineShift += BurstLineShift(_burstSeed, step) * intensity * envelope;
+            }
+
+            if (_glitchBurstEffects.Contains(GlitchBurstEffect.OpacityDip))
+            {
+                opacity = 1 - BurstOpacityDip * intensity * envelope;
+            }
+
             seed = _burstSeed + step;
             active = true;
         }

@@ -495,8 +495,8 @@ public class LineLayoutTests
         ShakeAmplitude: shakeAmplitude,
         Mode: MotionMode.WholeLine,
         Exit: ExitEffect.Fade,
-        GlitchBurst: false,
-        GlitchPersistent: false,
+        GlitchBurstEffects: [],
+        GlitchPersistentEffects: [],
         GlitchIntensity: 0.5,
         GlitchIntervalSeconds: 7);
 }

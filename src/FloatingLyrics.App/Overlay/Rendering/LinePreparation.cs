@@ -62,8 +62,8 @@ internal static class LinePreparation
             animation.ShakeAmplitude,
             animation.MotionMode,
             animation.ExitEffect,
-            animation.GlitchBurst,
-            animation.GlitchPersistent,
+            animation.GlitchBurstEffects,
+            animation.GlitchPersistentEffects,
             animation.GlitchIntensity,
             animation.GlitchIntervalSeconds);
     }
