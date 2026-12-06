@@ -634,6 +634,133 @@ Confirm in the Vercel dashboard that the project's Production Branch is `master`
 
 ---
 
+### Task 7: Full-page lyric canvas hero and scroll FX foundation (Revision 2)
+
+**Files:**
+- Modify: `site/index.html`
+- Modify: `site/assets/site.css`
+- Create: `site/assets/fonts/noto-serif-sc-display.woff2`
+
+**Interfaces:**
+- Removes the old `.desktop-scene` / `.scene-wallpaper` / `.lyric-layer` demo frame from markup and CSS.
+- Produces `.lyric-field` (fixed full-viewport layer), `.lyric-fragment`, `.lyric-fx`, `.fx`, `.fx-rise`, `.fx-tilt`, `.fx-zoom`, `.fx-glitch`, `.manifesto`, `.hero-char`.
+- Produces `@font-face "Noto Serif SC"` weight 600 and updates `--font-display`; Instrument Serif remains for Latin wordmark/accent.
+- Produces `#manifesto` with three full-width lyric lines that demonstrate scroll entrance/exit.
+- Consumes the Task 1 tokens, header, and hero copy; keeps the header/nav and all six placeholder section IDs.
+
+- [ ] **Step 1: Generate the Noto Serif SC 600 display subset**
+
+Run from the repo root (after reading the final visible Chinese strings from the new hero/manifesto copy):
+```bash
+python - <<'PY'
+import re, urllib.parse, urllib.request
+from pathlib import Path
+
+text = Path('site/index.html').read_text(encoding='utf-8')
+chars = sorted({c for c in text if '一' <= c <= '鿿'})
+url = 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600&text=' + urllib.parse.quote(''.join(chars))
+UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'}
+css = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30).read().decode()
+m = re.search(r'url\((https://[^)]+)\)', css)
+if not m: raise SystemExit('woff2 url not found')
+data = urllib.request.urlopen(m.group(1), timeout=30).read()
+Path('site/assets/fonts/noto-serif-sc-display.woff2').write_bytes(data)
+print('bytes', len(data), 'sig', data[:4])
+PY
+```
+Expected: `sig b'wOF2'`; size under 800KB. If the network fails, keep the system serif fallback and record it in the report.
+
+- [ ] **Step 2: Wire the display font**
+
+Add `@font-face` for `"Noto Serif SC"` weight 600 (`font-display: swap`) and preload it on both pages. Set `--font-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;` and keep `--font-latin: "Instrument Serif", serif;` for the `.brand` and Latin accents. Display headings use weight 600; body stays on `--font-body`.
+
+- [ ] **Step 3: Replace the boxed hero with a full-bleed lyric poster**
+
+Remove the `.desktop-scene` markup and its CSS. Inside `.hero`:
+- Keep the exact eyebrow, h1 copy, lead, CTAs, and meta.
+- Split the h1 into `.hero-char` spans with incrementing `--i`; give each a deterministic 3D transform (`rotateY`, `rotateZ`, `translateY`, `scale`) and glow, but keep the sentence readable.
+- Hero is full-bleed (`min-height: calc(100svh - 80px)`), no card, no frame; a full-width aura and grain sit behind it.
+- The global lyric field (Step 4) provides the surrounding visual; the hero copy stays legible.
+- Add a small scroll cue at the bottom of the hero (`向下滚动`), decorative.
+
+- [ ] **Step 4: Add the global fixed lyric field**
+
+Insert as the first child of `<body>`, before the skip link/header:
+```html
+<div class="lyric-field" aria-hidden="true">
+  <span class="lyric-fragment" style="--x:8%;  --y:14%; --r:-9deg; --s:1.1;  --o:.34; --b:0">逐字弹出</span>
+  ...
+</div>
+```
+Use at least 12 fragments with original product phrases: `逐字弹出`, `3D 透视`, `随机落点`, `全屏置顶`, `随机字号`, `任务栏小组件`, `每一句都浮起来`, `夜色落在屏幕上`, `永不越界`, `故障切片`, `漂浮`, `发光`. Vary `--x`, `--y`, `--r`, `--s`, `--o`, `--b`; alternate colors (ivory, `--ink-soft`, `--accent-pink`, `--aura-orange`) and font families.
+
+CSS: `.lyric-field { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }`; `.lyric-fragment { position: absolute; font-family: var(--font-display); white-space: nowrap; text-shadow: 0 0 24px currentColor; animation: lyric-drift 18-30s ease-in-out infinite alternate; }`; content sections `position: relative; z-index: 1`; header `z-index: 2`. Under 820px hide at least half the fragments and lower opacity. Reduced motion stops the drift.
+
+- [ ] **Step 5: Add the scrolling manifesto band**
+
+Insert `<section id="manifesto" class="section manifesto" aria-label="歌词画布">` after the hero with three full-width lines:
+- `每一句都随机落在桌面上`
+- `逐字弹出，3D 倾斜，永不越界`
+- `全屏之上，也清晰可见`
+
+Each line is a `<p class="manifesto-line fx fx-rise">` (use a different `.fx-*` per line), with `--fx-*` values for rotation/offset/blur. This band is the visible proof of the scroll effects.
+
+- [ ] **Step 6: Add scroll-driven entrance/exit CSS**
+
+Add a `@supports (animation-timeline: view())` block:
+```css
+@supports (animation-timeline: view()) {
+  .fx {
+    animation: fx-in-out linear both;
+    animation-timeline: view();
+    animation-range: entry 0% exit 100%;
+  }
+  @keyframes fx-in-out {
+    0%   { opacity: 0; transform: translate3d(var(--fx-x, 0), var(--fx-y, 24px), 0) rotate(var(--fx-r, 0deg)) scale(var(--fx-s, .94)); filter: blur(var(--fx-b, 6px)); }
+    20%, 80% { opacity: 1; transform: none; filter: none; }
+    100% { opacity: 0; transform: translate3d(var(--fx-x2, 0), var(--fx-y2, -24px), 0) rotate(var(--fx-r2, 0deg)) scale(var(--fx-s2, 1.04)); filter: blur(var(--fx-b2, 6px)); }
+  }
+}
+```
+Add `.fx-rise`, `.fx-tilt`, `.fx-zoom`, `.fx-glitch` variants that set the `--fx-*` values; `.fx-glitch` may add a short RGB-split `text-shadow` at 22–28% and 72–78%. Without support, the content remains static and visible. The existing `prefers-reduced-motion` block must disable these animations and keep the final state visible.
+
+- [ ] **Step 7: Apply lyric styling to display text**
+
+Add `.lyric-fx` (3D tilt, glow, no frame) and apply it to the hero h1 and manifesto lines. Do not apply it to body copy, nav links, or CTAs. Remove now-unused scene CSS: `.desktop-scene`, `.scene-wallpaper`, `.lyric-layer`, `.lyric-line`, old scene keyframes.
+
+- [ ] **Step 8: Run checks**
+
+```bash
+! grep -R "desktop-scene" site
+grep -q 'class="lyric-field"' site/index.html
+grep -c 'class="lyric-fragment"' site/index.html   # >= 12
+grep -q 'id="manifesto"' site/index.html
+grep -q 'animation-timeline: view()' site/assets/site.css
+grep -q '@supports (animation-timeline: view())' site/assets/site.css
+grep -q 'prefers-reduced-motion' site/assets/site.css
+! grep -R '<script' site
+! grep -R 'fonts.googleapis\|fonts.gstatic' site
+head -c 4 site/assets/fonts/noto-serif-sc-display.woff2; echo
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:4173/
+```
+Expected: all pass; font prints `wOF2`; page returns 200.
+
+- [ ] **Step 9: Controller visual and scroll check (main session)**
+
+At 1440/1024/390: no horizontal overflow; no framed demo; lyric fragments visible behind the hero; hero copy readable; scrolling into `#manifesto` shows entrance and exit movement. Check `prefers-reduced-motion` via a temporary override and confirm static final state. Show the user a screenshot for direction approval before Task 8.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add site
+git commit -m "$(cat <<'EOF'
+feat(site): turn the page into a full-bleed lyric canvas
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+EOF
+)"
+```
+
 ## Execution Handoff
 
 The user's global instructions prefer Subagent-Driven Development. Dispatch one implementer per task with only that task's brief and the spec path; gate each task with a fresh reviewer before moving on. Task 6 is user-assisted and must be run by the controller after Task 5 is accepted.
