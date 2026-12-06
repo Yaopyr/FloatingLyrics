@@ -284,7 +284,7 @@ svg {
 }
 
 .hero-copy .lead {
-  max-width: 32ch;
+  max-width: 32em;
   margin-top: 24px;
 }
 
@@ -553,7 +553,7 @@ svg {
 }
 
 .guide-hero .lead {
-  max-width: 56ch;
+  max-width: 34em;
   margin-top: 20px;
 }
 
