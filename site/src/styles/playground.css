@@ -1,0 +1,262 @@
+/* Playground: the live stage with the product defaults on one side and the
+   control panel on the other; a single column from 1024px down. The stage
+   column sticks while the panel scrolls, so a change is always seen. */
+
+.playground {
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+}
+
+.playground-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-48);
+}
+
+.playground-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  max-width: 64ch;
+}
+
+.playground h2 {
+  font-size: var(--fs-40);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.playground-lede {
+  color: var(--text-2);
+  font-size: var(--fs-18);
+}
+
+.playground-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--space-48);
+  align-items: start;
+}
+
+.playground-stage-col {
+  position: sticky;
+  top: 88px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.playground-stage {
+  width: 100%;
+}
+
+.playground-note {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+/* Control panel */
+
+.playground-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+}
+
+.control-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.control-group + .control-group {
+  padding-top: var(--space-24);
+  border-top: 1px solid var(--line);
+}
+
+.control-group-title {
+  color: var(--text);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+/* One row: the name on the left, the control on the right. */
+.control {
+  display: grid;
+  grid-template-columns: minmax(96px, 180px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.control-label {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 1.4;
+}
+
+.control-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.control-value {
+  flex: 0 0 auto;
+  min-width: 5ch;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  text-align: right;
+}
+
+.control input[type="range"] {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.control input[type="checkbox"],
+.control-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.control input[type="color"] {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-8);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Segmented choice: one button per option, the pressed one is the value. */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.segmented-option {
+  flex: 1 1 auto;
+  padding: 6px var(--space-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--fs-14);
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.segmented-option:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+.segmented-option[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+/* Exit effects: nine boxes, any number of them may be on. */
+.control-checkgroup {
+  align-items: start;
+}
+
+.control-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--space-8) var(--space-12);
+  min-width: 0;
+}
+
+.control-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.control-button {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.control-reset {
+  width: 100%;
+  border-color: var(--line-strong);
+}
+
+.control-reset:hover {
+  border-color: var(--brand);
+}
+
+@media (max-width: 1024px) {
+  .playground {
+    padding-block: var(--space-64);
+  }
+
+  .playground-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-32);
+  }
+
+  .playground-stage-col {
+    position: static;
+  }
+}
+
+@media (max-width: 480px) {
+  .playground {
+    padding-block: var(--space-48);
+  }
+
+  .playground h2 {
+    font-size: var(--fs-28);
+  }
+
+  .playground-lede {
+    font-size: var(--fs-16);
+  }
+
+  .playground-controls {
+    padding: var(--space-16);
+  }
+
+  /* Name above the control, so a segmented choice keeps its full width. */
+  .control {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+
+  /* A checkbox needs no width: it stays beside its name. */
+  .control-checkbox {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
