@@ -67,7 +67,7 @@
   - `npm run check` → 构建后运行 `python3 tools/check.py dist/index.html`。
   - `npm test` → `node --test tests/*.test.mjs`。
   - `npm run e2e` → `python3 tests/e2e.py`（该文件由 Task 3 创建；Task 1 只在 `package.json` 中声明脚本）。
-  - 构建契约：`src/index.template.html` 中每个 include 标记独占一行，HTML 用 `<!-- @include-file:相对路径 -->`，CSS / JS 用 `/* @include-file:相对路径 */`；路径相对 `src/`。`tools/build.py` 按出现顺序把该行整行替换为目标文件原文。
+  - 构建契约：`src/index.template.html` 中每个 include 标记独占一行，HTML 用 `<!-- @include-file:相对路径 -->`，CSS / JS 用 `/* @include-file:相对路径 -->`；路径相对 `src/`。`tools/build.py` 按出现顺序把该行整行替换为目标文件原文。
   - 占位符契约：源码中写 `{{key}}`，构建时用 `src/brand.json` 的同名键替换；构建后产物中不得残留 `{{`。
   - `tools/build.py` CLI：`python3 tools/build.py [--root DIR] [--out FILE]`，默认 root 为仓库根目录，out 为 `dist/index.html`。以下情况必须以非零退出码失败并打印原因：include 目标缺失、产物残留 include 标记、产物残留 `{{`、任一被 include 的 JS 含 `</script`（不区分大小写）、`src/brand.json` 缺键。
   - `tools/check.py` CLI：`python3 tools/check.py <html路径>`，全部通过退出 0，否则逐条打印失败项并退出 1。
