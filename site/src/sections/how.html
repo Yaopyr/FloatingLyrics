@@ -1,0 +1,30 @@
+<section id="how" class="section how" aria-labelledby="how-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="how-title"><span>工作原理</span></h2>
+      <p class="section-lede"><span>从播放状态到屏幕上的一个字，中间有八步。</span></p>
+    </header>
+    <div class="flow">
+      <div class="flow-tabs" role="tablist" aria-label="工作原理的八个步骤">
+        <button class="flow-tab" type="button" role="tab" id="how-tab-1" aria-controls="how-panel-1" aria-selected="true" tabindex="0"><span class="flow-tab-index">1</span><span>读取播放状态</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-2" aria-controls="how-panel-2" aria-selected="false" tabindex="-1"><span class="flow-tab-index">2</span><span>匹配歌曲</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-3" aria-controls="how-panel-3" aria-selected="false" tabindex="-1"><span class="flow-tab-index">3</span><span>获取歌词</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-4" aria-controls="how-panel-4" aria-selected="false" tabindex="-1"><span class="flow-tab-index">4</span><span>切分与定时</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-5" aria-controls="how-panel-5" aria-selected="false" tabindex="-1"><span class="flow-tab-index">5</span><span>调度</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-6" aria-controls="how-panel-6" aria-selected="false" tabindex="-1"><span class="flow-tab-index">6</span><span>布局</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-7" aria-controls="how-panel-7" aria-selected="false" tabindex="-1"><span class="flow-tab-index">7</span><span>逐帧采样</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-8" aria-controls="how-panel-8" aria-selected="false" tabindex="-1"><span class="flow-tab-index">8</span><span>合成上屏</span></button>
+      </div>
+      <div class="flow-panels">
+        <div class="flow-panel" role="tabpanel" id="how-panel-1" aria-labelledby="how-tab-1" tabindex="0"><p><span>每 500ms 通过 Windows SMTC 轮询一次，获取曲名、歌手、播放位置与状态。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-2" aria-labelledby="how-tab-2" tabindex="0" hidden><p><span>用曲名与歌手在公开接口搜索并匹配，匹配结果缓存到本机。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-3" aria-labelledby="how-tab-3" tabindex="0" hidden><p><span>优先取逐字歌词（YRC），失败则回退到逐句歌词（LRC）；歌词缓存 30 天。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-4" aria-labelledby="how-tab-4" tabindex="0" hidden><p><span>中文按字、英文按词切分；有逐字时间用逐字时间，没有则按句时长均匀铺开。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-5" aria-labelledby="how-tab-5" tabindex="0" hidden><p><span>播放时钟以 SMTC 样本为锚点自由运行，漂移超过 1.5 秒时重新对齐。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-6" aria-labelledby="how-tab-6" tabindex="0" hidden><p><span>测量、换行（最多两行）、随机字号、随机 3D 姿态与落点，避让已显示的歌词。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-7" aria-labelledby="how-tab-7" tabindex="0" hidden><p><span>动画是时间的纯函数：入场、漂浮、抖动、退场、故障都由当前时间算出。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-8" aria-labelledby="how-tab-8" tabindex="0" hidden><p><span>逐像素 3D 投影合成到 Win32 分层窗口，不经过 WPF 视觉树。</span></p></div>
+      </div>
+    </div>
+  </div>
+</section>
