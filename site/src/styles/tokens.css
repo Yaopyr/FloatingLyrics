@@ -1,0 +1,63 @@
+/* Design tokens — spec §6, values verbatim. */
+:root {
+  /* colors */
+  --bg: #05060b;
+  --bg-2: #0a0c14;
+  --surface: #10131d;
+  --surface-2: #161a27;
+  --line: rgba(255,255,255,.08);
+  --line-strong: rgba(255,255,255,.16);
+  --text: #eef1f8;
+  --text-2: #aab2c5;
+  /* --text-3 measures 4.43:1 on --bg-2 and 4.21:1 on --surface, both under the
+     4.5:1 that body text needs: it is for decoration, disabled states and
+     large type only, never for body text on those two surfaces. tests/e2e.py
+     audits the contrast of every text node of the built page. */
+  --text-3: #6f7890;
+
+  /* neon accents, taken from the product "neon" palette */
+  --cyan: #4FE3FF;
+  --pink: #FF5CD6;
+  --violet: #B57CFF;
+  --green: #66FFB2;
+  --yellow: #FFE45C;
+  --brand: var(--cyan);
+
+  /* fonts: system first, mirror fallback */
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-lyric: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+
+  /* font sizes */
+  --fs-12: 12px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-18: 18px;
+  --fs-22: 22px;
+  --fs-28: 28px;
+  --fs-40: 40px;
+  --fs-title: clamp(36px, 5vw, 64px);
+
+  /* spacing */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --space-96: 96px;
+
+  /* radii */
+  --radius-8: 8px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+  --radius-24: 24px;
+  --radius-999: 999px;
+
+  /* container */
+  --container-max: 1200px;
+  --container-pad: clamp(16px, 4vw, 32px);
+}
