@@ -1,0 +1,158 @@
+/* Hero: the first screen — the copy block on the left, the live lyric stage
+   on the right; a single column from 1024px down. */
+
+.hero {
+  padding-block: var(--space-96) var(--space-64);
+  background:
+    radial-gradient(900px 520px at 10% 0%, rgba(79, 227, 255, 0.10), transparent 62%),
+    radial-gradient(760px 480px at 92% 10%, rgba(181, 124, 255, 0.10), transparent 60%);
+}
+
+.hero-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--space-48);
+  align-items: center;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  min-width: 0;
+}
+
+.hero-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.hero-version {
+  padding: 2px var(--space-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+
+.hero h1 {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.hero-lede {
+  max-width: 52ch;
+  color: var(--text-2);
+  font-size: var(--fs-18);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
+.hero-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-16) var(--space-24);
+  list-style: none;
+}
+
+.hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.hero-stat-value {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-28);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.hero-stat-label {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.hero-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.hero-stage {
+  width: 100%;
+}
+
+.hero-stage-note {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+/* Pause / resume control for the hero stage. The stage animates on its own,
+   so this is the pause entry point; hidden when motion is reduced, because
+   the stage is a static layout then. */
+.hero-stage-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--space-12);
+  padding: 2px var(--space-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.hero-stage-toggle:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-stage-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .hero {
+    padding-block: var(--space-64) var(--space-48);
+  }
+
+  .hero-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-32);
+  }
+}
+
+@media (max-width: 480px) {
+  .hero {
+    padding-block: var(--space-48) var(--space-32);
+  }
+
+  .hero-lede {
+    font-size: var(--fs-16);
+  }
+
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
