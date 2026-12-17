@@ -1,0 +1,19 @@
+<section id="faq" class="section faq" aria-labelledby="faq-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="faq-title"><span>常见问题</span></h2>
+    </header>
+    <div class="faq-list">
+      <details class="faq-item"><summary class="faq-summary"><span>需要管理员权限或安装 .NET 吗？</span></summary><div class="faq-answer"><p><span>都不需要。发布产物是单个自包含 exe，.NET 运行时与全部依赖已内置。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>为什么不直接读取网易云客户端？</span></summary><div class="faq-answer"><p><span>通过 Windows 系统媒体控制（SMTC）读取播放状态，不注入客户端、不读进程内存、不接管播放控制。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>支持其他播放器吗？</span></summary><div class="faq-answer"><p><span>默认只跟随网易云音乐会话；可在设置中开启「跟随任意播放器」。任务栏小组件只跟随网易云音乐。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>为什么 exe 有 190 多 MB？</span></summary><div class="faq-answer"><p><span>单文件内含 .NET 运行时与全部依赖。发布版关闭单文件压缩，是因为实测开启压缩会多占约 55MB 私有内存。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>歌词不同步怎么办？</span></summary><div class="faq-answer"><p><span>默认按采样时刻自动同步歌词进度；如有偏差，可在设置里微调同步偏移（±5 秒）。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>全屏看视频或玩游戏时歌词会消失吗？</span></summary><div class="faq-answer"><p><span>无边框或窗口化全屏下歌词保持可见，并每秒重新压回置顶层。独占全屏（DirectX exclusive fullscreen）无法被普通窗口覆盖。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>我的配置存在哪里？</span></summary><div class="faq-answer"><p><span>配置保存在 %APPDATA%\FloatingLyrics\config.json，日志在同目录的 logs\ 下，全部只留在本机。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>为什么有些歌没有逐字效果？</span></summary><div class="faq-answer"><p><span>部分歌曲的逐字歌词需要登录才能获取；匿名获取不到时，会按句时长均匀分配每个字的出现时间。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>首次启动失败，提示错误码 5？</span></summary><div class="faq-answer"><p><span>程序被以低完整性（Low Integrity）方式运行，无法创建 %TEMP%\.net 解压目录。把 exe 放到普通目录运行，或将其加入安全软件信任区。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>任务栏小组件不显示？</span></summary><div class="faq-answer"><p><span>小组件只支持主显示器的水平任务栏；开始菜单或快速设置打开时会被系统层级遮挡，面板关闭后立即恢复。</span></p></div></details>
+    </div>
+  </div>
+</section>
