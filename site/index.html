@@ -3,302 +3,4935 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FloatingLyrics — 让歌词浮在桌面上</title>
-  <meta name="description" content="网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落。Windows 桌面歌词层，绿色单文件，无账号、无遥测。">
-  <meta property="og:type" content="website">
-  <meta property="og:locale" content="zh_CN">
-  <meta property="og:title" content="FloatingLyrics — 让歌词浮在桌面上">
-  <meta property="og:description" content="网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落。Windows 桌面歌词层，绿色单文件，无账号、无遥测。">
-  <link rel="canonical" href="https://floatinglyrics.vercel.app/">
-  <meta property="og:url" content="https://floatinglyrics.vercel.app/">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/fonts/instrument-serif-latin-400.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="assets/fonts/noto-serif-sc-display.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/site.css">
+  <title>FloatingLyrics — 把正在播放的歌词，漂浮在桌面上</title>
+  <meta name="description" content="FloatingLyrics 通过 Windows 系统媒体控制读取网易云音乐的播放状态，把逐字弹出、带 3D 透视的歌词随机落在桌面工作区。单文件、免安装、无账号、无遥测。">
+  <link rel="preconnect" href="https://miaoda.feishu.cn">
+  <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC&family=JetBrains+Mono&display=swap" media="print" onload="this.media='all'">
+  <style>
+/* Design tokens — spec §6, values verbatim. */
+:root {
+  /* colors */
+  --bg: #05060b;
+  --bg-2: #0a0c14;
+  --surface: #10131d;
+  --surface-2: #161a27;
+  --line: rgba(255,255,255,.08);
+  --line-strong: rgba(255,255,255,.16);
+  --text: #eef1f8;
+  --text-2: #aab2c5;
+  /* --text-3 measures 4.43:1 on --bg-2 and 4.21:1 on --surface, both under the
+     4.5:1 that body text needs: it is for decoration, disabled states and
+     large type only, never for body text on those two surfaces. tests/e2e.py
+     audits the contrast of every text node of the built page. */
+  --text-3: #6f7890;
+
+  /* neon accents, taken from the product "neon" palette */
+  --cyan: #4FE3FF;
+  --pink: #FF5CD6;
+  --violet: #B57CFF;
+  --green: #66FFB2;
+  --yellow: #FFE45C;
+  --brand: var(--cyan);
+
+  /* fonts: system first, mirror fallback */
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-lyric: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+
+  /* font sizes */
+  --fs-12: 12px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-18: 18px;
+  --fs-22: 22px;
+  --fs-28: 28px;
+  --fs-40: 40px;
+  --fs-title: clamp(36px, 5vw, 64px);
+
+  /* spacing */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --space-96: 96px;
+
+  /* radii */
+  --radius-8: 8px;
+  --radius-12: 12px;
+  --radius-16: 16px;
+  --radius-24: 24px;
+  --radius-999: 999px;
+
+  /* container */
+  --container-max: 1200px;
+  --container-pad: clamp(16px, 4vw, 32px);
+}
+/* Base layer: reset, page shell, shared primitives, footer. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  /* keep anchor targets clear of the sticky header */
+  scroll-padding-top: 88px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-16);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: var(--radius-8);
+}
+
+.container {
+  width: 100%;
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding-inline: var(--container-pad);
+}
+
+.section {
+  padding-block: var(--space-96);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-24);
+  border: 1px solid transparent;
+  border-radius: var(--radius-999);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-16);
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.btn:hover {
+  text-decoration: none;
+}
+
+.btn-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--bg);
+}
+
+.btn-primary:hover {
+  background: var(--text);
+  border-color: var(--text);
+}
+
+/* Reveal: visible by default; initReveal() opts in to the hidden state. */
+[data-reveal] {
+  opacity: 1;
+  transform: none;
+}
+
+.reveal-ready [data-reveal] {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.reveal-ready [data-reveal].is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* Footer */
+.footer {
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+  padding-block: var(--space-48);
+}
+
+.footer-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.footer-note {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  max-width: 72ch;
+}
+
+.footer-license {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24);
+  list-style: none;
+  font-size: var(--fs-14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* Sticky top navigation: horizontal links on desktop, dropdown panel below 768px. */
+
+.nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(5, 6, 11, 0.72);
+  border-bottom: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.nav-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  min-height: 64px;
+}
+
+.nav-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The brand is a link to #top; keep it free of the generic link underline. */
+.nav-brand:hover {
+  text-decoration: none;
+}
+
+.nav-brand img {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-8);
+}
+
+.nav-version {
+  padding: 2px var(--space-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: var(--space-8) var(--space-16);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-14);
+  cursor: pointer;
+}
+
+.nav-menu {
+  display: flex;
+  align-items: center;
+  gap: var(--space-24);
+  margin-left: auto;
+}
+
+.nav-menu a {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.nav-menu a:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.nav-menu .btn-primary,
+.nav-menu .btn-primary:hover {
+  color: var(--bg);
+}
+
+@media (max-width: 768px) {
+  .nav-toggle {
+    display: inline-flex;
+  }
+
+  .nav-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-4);
+    margin-left: 0;
+    padding: var(--space-16) var(--container-pad) var(--space-24);
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line-strong);
+  }
+
+  .nav-menu.is-open {
+    display: flex;
+  }
+
+  .nav-menu a {
+    padding: var(--space-8) 0;
+    font-size: var(--fs-16);
+  }
+
+  .nav-menu .btn {
+    margin-top: var(--space-8);
+    padding: var(--space-12) var(--space-24);
+  }
+}
+/* 后续任务在此追加 CSS include */
+/* Lyric stage: a 1280x720 virtual display scaled into its container.
+   Every coordinate and font size inside is a virtual pixel; the container
+   only changes --stage-scale, never the layout. */
+
+.fl-stage {
+  --stage-scale: 1;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-16);
+  background: var(--bg-2);
+}
+
+/* Wallpaper of the simulated desktop. */
+.fl-stage-desktop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  transform: scale(var(--stage-scale));
+  transform-origin: 0 0;
+  font-family: var(--font-lyric);
+  background:
+    radial-gradient(900px 520px at 16% 20%, rgba(79, 227, 255, 0.16), transparent 62%),
+    radial-gradient(760px 480px at 84% 72%, rgba(255, 92, 214, 0.14), transparent 62%),
+    radial-gradient(620px 420px at 72% 16%, rgba(181, 124, 255, 0.12), transparent 60%),
+    linear-gradient(160deg, #0b1020 0%, #070913 55%, #05060b 100%);
+}
+
+.fl-stage-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* Off-screen probe that tells the measurer which font the stage renders. */
+.fl-measure {
+  position: absolute;
+  top: -9999px;
+  left: -9999px;
+  visibility: hidden;
+  font-family: var(--font-lyric);
+  font-weight: 600;
+  white-space: pre;
+}
+
+/* One lyric line: absolute, carries the 3D pose of the whole block. */
+.fl-line {
+  position: absolute;
+  will-change: transform, opacity;
+}
+
+.fl-row {
+  position: absolute;
+  white-space: pre;
+}
+
+.fl-unit {
+  display: inline-block;
+  vertical-align: baseline;
+  white-space: pre;
+  font-family: var(--font-lyric);
+  font-weight: 600;
+  line-height: 1;
+  transform-origin: 50% 60%;
+  will-change: transform, opacity;
+  paint-order: stroke fill;
+}
+
+.fl-translation {
+  position: absolute;
+  left: 0;
+  text-align: center;
+  white-space: pre;
+  font-family: var(--font-lyric);
+  font-weight: 500;
+  opacity: 0.86;
+}
+
+/* Glitch static: a noise mask whose opacity comes from the engine. */
+.fl-line::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  pointer-events: none;
+  opacity: var(--fl-static, 0);
+  mix-blend-mode: screen;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.42) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(64deg, rgba(120, 255, 255, 0.32) 0 2px, transparent 2px 7px);
+}
+
+/* Simulated taskbar with the media widget on its right side. */
+.fl-stage-taskbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding-inline: 16px;
+  background: rgba(6, 8, 15, 0.86);
+  border-top: 1px solid var(--line-strong);
+  font-family: var(--font-sans);
+}
+
+.fl-widget {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding-inline: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-12);
+  background: var(--surface-2);
+}
+
+.fl-widget-cover {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-8);
+  background: linear-gradient(135deg, var(--cyan), var(--violet) 55%, var(--pink));
+}
+
+.fl-widget-meta {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.fl-widget-title {
+  color: var(--text);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.fl-widget-artist {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.fl-widget-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.fl-widget-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.fl-widget-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fl-widget-progress {
+  width: 120px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-999);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.fl-widget-progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+}
+/* Hero: the first screen — the copy block on the left, the live lyric stage
+   on the right; a single column from 1024px down. */
+
+.hero {
+  padding-block: var(--space-96) var(--space-64);
+  background:
+    radial-gradient(900px 520px at 10% 0%, rgba(79, 227, 255, 0.10), transparent 62%),
+    radial-gradient(760px 480px at 92% 10%, rgba(181, 124, 255, 0.10), transparent 60%);
+}
+
+.hero-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--space-48);
+  align-items: center;
+}
+
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  min-width: 0;
+}
+
+.hero-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.hero-version {
+  padding: 2px var(--space-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+
+.hero h1 {
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.hero-lede {
+  max-width: 52ch;
+  color: var(--text-2);
+  font-size: var(--fs-18);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+}
+
+.hero-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-16) var(--space-24);
+  list-style: none;
+}
+
+.hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.hero-stat-value {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-28);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.hero-stat-label {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.hero-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.hero-stage {
+  width: 100%;
+}
+
+.hero-stage-note {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+/* Pause / resume control for the hero stage. The stage animates on its own,
+   so this is the pause entry point; hidden when motion is reduced, because
+   the stage is a static layout then. */
+.hero-stage-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--space-12);
+  padding: 2px var(--space-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.hero-stage-toggle:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-stage-toggle {
+    display: none;
+  }
+}
+
+@media (max-width: 1024px) {
+  .hero {
+    padding-block: var(--space-64) var(--space-48);
+  }
+
+  .hero-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-32);
+  }
+}
+
+@media (max-width: 480px) {
+  .hero {
+    padding-block: var(--space-48) var(--space-32);
+  }
+
+  .hero-lede {
+    font-size: var(--fs-16);
+  }
+
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+/* Playground: the live stage with the product defaults on one side and the
+   control panel on the other; a single column from 1024px down. The stage
+   column sticks while the panel scrolls, so a change is always seen. */
+
+.playground {
+  border-top: 1px solid var(--line);
+  background: var(--bg-2);
+}
+
+.playground-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-48);
+}
+
+.playground-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  max-width: 64ch;
+}
+
+.playground h2 {
+  font-size: var(--fs-40);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.playground-lede {
+  color: var(--text-2);
+  font-size: var(--fs-18);
+}
+
+.playground-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--space-48);
+  align-items: start;
+}
+
+.playground-stage-col {
+  position: sticky;
+  top: 88px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.playground-stage {
+  width: 100%;
+}
+
+.playground-note {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+/* Control panel */
+
+.playground-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+}
+
+.control-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.control-group + .control-group {
+  padding-top: var(--space-24);
+  border-top: 1px solid var(--line);
+}
+
+.control-group-title {
+  color: var(--text);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+/* One row: the name on the left, the control on the right. */
+.control {
+  display: grid;
+  grid-template-columns: minmax(96px, 180px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.control-label {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 1.4;
+}
+
+.control-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.control-value {
+  flex: 0 0 auto;
+  min-width: 5ch;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  text-align: right;
+}
+
+.control input[type="range"] {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.control input[type="checkbox"],
+.control-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+.control input[type="color"] {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-8);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Segmented choice: one button per option, the pressed one is the value. */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.segmented-option {
+  flex: 1 1 auto;
+  padding: 6px var(--space-12);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-8);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--fs-14);
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.segmented-option:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+.segmented-option[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+/* Exit effects: nine boxes, any number of them may be on. */
+.control-checkgroup {
+  align-items: start;
+}
+
+.control-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: var(--space-8) var(--space-12);
+  min-width: 0;
+}
+
+.control-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.control-button {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.control-reset {
+  width: 100%;
+  border-color: var(--line-strong);
+}
+
+.control-reset:hover {
+  border-color: var(--brand);
+}
+
+@media (max-width: 1024px) {
+  .playground {
+    padding-block: var(--space-64);
+  }
+
+  .playground-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-32);
+  }
+
+  .playground-stage-col {
+    position: static;
+  }
+}
+
+@media (max-width: 480px) {
+  .playground {
+    padding-block: var(--space-48);
+  }
+
+  .playground h2 {
+    font-size: var(--fs-28);
+  }
+
+  .playground-lede {
+    font-size: var(--fs-16);
+  }
+
+  .playground-controls {
+    padding: var(--space-16);
+  }
+
+  /* Name above the control, so a segmented choice keeps its full width. */
+  .control {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+
+  /* A checkbox needs no width: it stays beside its name. */
+  .control-checkbox {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+/* Content sections: features, how, performance, start, privacy, faq,
+   changelog. Shared heading block, card surfaces and the small pieces the
+   three ui.js initialisers drive (tab list, details state, scroll spy). */
+
+/* Native [hidden] has to win over the display values set below. */
+[hidden] {
+  display: none !important;
+}
+
+/* ---- shared section shell ---- */
+
+.features,
+.how,
+.performance,
+.start,
+.privacy,
+.faq,
+.changelog-section {
+  border-top: 1px solid var(--line);
+}
+
+.how,
+.start,
+.faq {
+  background: var(--bg-2);
+}
+
+.section-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  max-width: 64ch;
+  margin-bottom: var(--space-48);
+}
+
+.section-head h2 {
+  font-size: var(--fs-40);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.section-lede {
+  color: var(--text-2);
+  font-size: var(--fs-18);
+}
+
+/* ---- cards shared by features, privacy and the engineering notes ---- */
+
+.feature-grid,
+.privacy-grid,
+.perf-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-16);
+}
+
+.feature-card,
+.privacy-card,
+.perf-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+}
+
+.feature-card h3,
+.privacy-card h3,
+.perf-note h3 {
+  font-size: var(--fs-18);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.feature-card p,
+.privacy-card p,
+.perf-note p {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+/* ---- #how: eight steps as a tab list ---- */
+
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.flow-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-8);
+}
+
+.flow-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-12);
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: var(--fs-14);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.flow-tab:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+.flow-tab[aria-selected="true"] {
+  border-color: var(--brand);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.flow-tab-index {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 2px var(--space-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  text-align: center;
+}
+
+.flow-panel {
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+}
+
+.flow-panel p {
+  max-width: 72ch;
+  color: var(--text-2);
+  font-size: var(--fs-18);
+}
+
+/* ---- #performance ---- */
+
+.perf-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+}
+
+.perf-top {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: var(--space-16);
+  align-items: stretch;
+}
+
+.perf-figure-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-32);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-24);
+  background: var(--surface);
+}
+
+.perf-figure {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.perf-figure-note {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.perf-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-16);
+}
+
+.perf-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+}
+
+.perf-card h3 {
+  font-size: var(--fs-16);
+  font-weight: 600;
+}
+
+.perf-card-label,
+.perf-card-note {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.perf-card-note {
+  font-size: var(--fs-12);
+}
+
+.perf-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.perf-bar {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+
+.perf-bar-name {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.perf-track {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-999);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.perf-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-999);
+}
+
+.perf-fill-before {
+  width: 100%;
+  background: var(--text-2);
+}
+
+.perf-fill-after {
+  background: var(--brand);
+}
+
+.perf-card-render .perf-fill-after {
+  width: 26.7%;
+}
+
+.perf-card-memory .perf-fill-after {
+  width: 47.5%;
+}
+
+.perf-tradeoff {
+  padding: var(--space-24);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-16);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+/* ---- #start ---- */
+
+.start-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-16);
+  list-style: none;
+  margin-bottom: var(--space-48);
+}
+
+.start-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+}
+
+.start-step-index {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 2px var(--space-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-999);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  text-align: center;
+}
+
+.start-step-text {
+  color: var(--text);
+  font-size: var(--fs-16);
+}
+
+.start-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-32);
+  align-items: start;
+}
+
+.download-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-16);
+  min-width: 0;
+  padding: var(--space-32);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-24);
+  background: var(--surface);
+}
+
+.download-spec {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-14);
+}
+
+.download-note {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.download-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24);
+  font-size: var(--fs-14);
+}
+
+.start-lists {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+  min-width: 0;
+}
+
+.start-list h3 {
+  margin-bottom: var(--space-12);
+  font-size: var(--fs-18);
+  font-weight: 600;
+}
+
+.start-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  list-style: none;
+}
+
+.start-list li {
+  position: relative;
+  padding-left: var(--space-16);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.start-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.7em;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-999);
+  background: var(--brand);
+}
+
+/* ---- #faq: native details panels ---- */
+
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  max-width: 880px;
+}
+
+.faq-item {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.faq-item[data-open="true"] {
+  border-color: var(--line-strong);
+}
+
+.faq-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  padding: var(--space-16) var(--space-24);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.faq-summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-summary::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid var(--text-2);
+  border-bottom: 2px solid var(--text-2);
+  transform: rotate(45deg);
+  transition: transform 0.2s ease;
+}
+
+.faq-item[open] .faq-summary::after {
+  transform: rotate(-135deg);
+}
+
+.faq-answer {
+  padding: 0 var(--space-24) var(--space-24);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+/* ---- #changelog ---- */
+
+.changelog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  max-width: 880px;
+  list-style: none;
+}
+
+.changelog-item {
+  display: grid;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  gap: var(--space-8) var(--space-24);
+  min-width: 0;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+}
+
+.changelog-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.changelog-version {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-22);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.changelog-date {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+
+.changelog-text {
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+
+.changelog-more {
+  margin-top: var(--space-24);
+  font-size: var(--fs-14);
+}
+
+/* ---- scroll spy state, written by FL.ui.initScrollSpy() ---- */
+
+.nav-menu a.is-active,
+.nav-menu a[aria-current="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---- responsive ---- */
+
+@media (min-width: 1025px) {
+  /* Four columns keep the eight steps in two even rows. */
+  .flow-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .features,
+  .how,
+  .performance,
+  .start,
+  .privacy,
+  .faq,
+  .changelog-section {
+    padding-block: var(--space-64);
+  }
+
+  .perf-top,
+  .start-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .changelog-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .features,
+  .how,
+  .performance,
+  .start,
+  .privacy,
+  .faq,
+  .changelog-section {
+    padding-block: var(--space-48);
+  }
+
+  .section-head {
+    margin-bottom: var(--space-32);
+  }
+
+  .section-head h2 {
+    font-size: var(--fs-28);
+  }
+
+  .section-lede,
+  .flow-panel p {
+    font-size: var(--fs-16);
+  }
+
+  .feature-card,
+  .privacy-card,
+  .perf-note,
+  .perf-card,
+  .perf-figure-card,
+  .start-step,
+  .download-card,
+  .changelog-item,
+  .playground-controls {
+    padding: var(--space-16);
+  }
+
+  .control {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+
+  .control-checkbox {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@media (min-width: 2560px) {
+  /* The container stays 1200px wide and centred; the columns inside keep the
+     proportions they have at that width instead of stretching across the
+     screen. */
+  .container {
+    max-width: var(--container-max);
+    margin-inline: auto;
+  }
+
+  .hero-inner {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  }
+
+  .playground-body {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+
+  .flow-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+  </style>
 </head>
 <body>
-  <a class="skip-link" href="#main">跳到主要内容</a>
-
-  <div class="lyric-field" aria-hidden="true">
-    <span class="lyric-fragment" style="--x:5%;  --y:12%; --r:-9deg;  --s:1.15; --o:.34; --b:0"><span class="char" style="--i:0">逐</span><span class="char" style="--i:1">字</span><span class="char" style="--i:2">弹</span><span class="char" style="--i:3">出</span></span>
-    <span class="lyric-fragment" style="--x:78%; --y:9%;  --r:7deg;   --s:.95;  --o:.22; --b:1px"><span class="char" style="--i:0">3D</span> <span class="char" style="--i:1">透</span><span class="char" style="--i:2">视</span></span>
-    <span class="lyric-fragment" style="--x:70%; --y:26%; --r:-5deg;  --s:1.35; --o:.18; --b:2px"><span class="char" style="--i:0">随</span><span class="char" style="--i:1">机</span><span class="char" style="--i:2">落</span><span class="char" style="--i:3">点</span></span>
-    <span class="lyric-fragment" style="--x:4%;  --y:30%; --r:6deg;   --s:.9;   --o:.26; --b:0"><span class="char" style="--i:0">全</span><span class="char" style="--i:1">屏</span><span class="char" style="--i:2">置</span><span class="char" style="--i:3">顶</span></span>
-    <span class="lyric-fragment" style="--x:76%; --y:44%; --r:-12deg; --s:1.1;  --o:.2;  --b:1px"><span class="char" style="--i:0">随</span><span class="char" style="--i:1">机</span><span class="char" style="--i:2">字</span><span class="char" style="--i:3">号</span></span>
-    <span class="lyric-fragment" style="--x:2%;  --y:46%; --r:-4deg;  --s:.85;  --o:.3;  --b:0"><span class="char" style="--i:0">任</span><span class="char" style="--i:1">务</span><span class="char" style="--i:2">栏</span><span class="char" style="--i:3">小</span><span class="char" style="--i:4">组</span><span class="char" style="--i:5">件</span></span>
-    <span class="lyric-fragment" style="--x:6%;  --y:64%; --r:9deg;   --s:1.25; --o:.16; --b:2px"><span class="char" style="--i:0">每</span><span class="char" style="--i:1">一</span><span class="char" style="--i:2">句</span><span class="char" style="--i:3">都</span><span class="char" style="--i:4">浮</span><span class="char" style="--i:5">起</span><span class="char" style="--i:6">来</span></span>
-    <span class="lyric-fragment" style="--x:70%; --y:72%; --r:-7deg;  --s:1.05; --o:.3;  --b:0"><span class="char" style="--i:0">夜</span><span class="char" style="--i:1">色</span><span class="char" style="--i:2">落</span><span class="char" style="--i:3">在</span><span class="char" style="--i:4">屏</span><span class="char" style="--i:5">幕</span><span class="char" style="--i:6">上</span></span>
-    <span class="lyric-fragment" style="--x:78%; --y:84%; --r:5deg;   --s:.95;  --o:.24; --b:1px"><span class="char" style="--i:0">永</span><span class="char" style="--i:1">不</span><span class="char" style="--i:2">越</span><span class="char" style="--i:3">界</span></span>
-    <span class="lyric-fragment" style="--x:5%;  --y:82%; --r:-8deg;  --s:1.05; --o:.18; --b:2px"><span class="char" style="--i:0">故</span><span class="char" style="--i:1">障</span><span class="char" style="--i:2">切</span><span class="char" style="--i:3">片</span></span>
-    <span class="lyric-fragment" style="--x:42%; --y:6%;  --r:11deg;  --s:1;    --o:.2;  --b:3px"><span class="char" style="--i:0">漂</span><span class="char" style="--i:1">浮</span></span>
-    <span class="lyric-fragment" style="--x:28%; --y:90%; --r:-6deg;  --s:.9;   --o:.32; --b:0"><span class="char" style="--i:0">发</span><span class="char" style="--i:1">光</span></span>
+<header id="nav" class="nav">
+  <div class="container nav-inner">
+    <a class="nav-brand" href="#top">
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/ScgqbGIZyoi6LBxRfHDcewFGnFf" alt="FloatingLyrics 图标" width="32" height="32">
+      <span>FloatingLyrics</span>
+      <span class="nav-version">v2.3.1</span>
+    </a>
+    <button id="nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-menu"><span>菜单</span></button>
+    <nav id="nav-menu" class="nav-menu" aria-label="主导航">
+      <a href="#playground"><span>演示</span></a>
+      <a href="#features"><span>功能</span></a>
+      <a href="#how"><span>原理</span></a>
+      <a href="#performance"><span>性能</span></a>
+      <a href="#start"><span>下载</span></a>
+      <a href="#faq"><span>常见问题</span></a>
+      <a href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener"><span>GitHub</span></a>
+      <a class="btn btn-primary" href="https://github.com/Yaopyr/FloatingLyrics/releases/download/v2.3.1/FloatingLyrics.exe"><span>下载 v2.3.1</span></a>
+    </nav>
   </div>
-
-  <header class="site-header">
-    <div class="site-header-inner">
-      <a class="brand" href="index.html">FloatingLyrics</a>
-      <nav class="site-nav" aria-label="主导航">
-        <a href="#features">功能</a>
-        <a href="#demo">演示</a>
-        <a href="guide.html">使用说明</a>
-        <a href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener">GitHub</a>
-      </nav>
-      <a class="btn btn-primary btn-sm" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe" target="_blank" rel="noopener">下载</a>
+</header>
+<main id="main">
+<!-- 后续任务在此追加 section include -->
+<section id="top" class="hero">
+  <div class="container hero-inner">
+    <div class="hero-copy">
+      <p class="hero-eyebrow"><span>Windows 桌面歌词层</span><span class="hero-version">v2.3.1</span></p>
+      <h1><span>把正在播放的歌词，漂浮在桌面上</span></h1>
+      <p class="hero-lede"><span>FloatingLyrics 通过 Windows 系统媒体控制读取网易云音乐的播放状态，把逐字弹出、带 3D 透视的歌词随机落在桌面工作区。不注入客户端、不需要管理员权限、不接管播放。</span></p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/Yaopyr/FloatingLyrics/releases/download/v2.3.1/FloatingLyrics.exe"><span>下载 v2.3.1</span></a>
+        <a class="btn" href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener"><span>在 GitHub 查看源码</span></a>
+      </div>
+      <ul class="hero-stats">
+        <li class="hero-stat"><span class="hero-stat-value">37.5 MB</span><span class="hero-stat-label">播放时平均内存（2.3.0 实测）</span></li>
+        <li class="hero-stat"><span class="hero-stat-value">0</span><span class="hero-stat-label">登录账号 · 遥测上报</span></li>
+        <li class="hero-stat"><span class="hero-stat-value">66 项</span><span class="hero-stat-label">可调设置，全部实时预览</span></li>
+        <li class="hero-stat"><span class="hero-stat-value">MIT</span><span class="hero-stat-label">开源许可</span></li>
+      </ul>
     </div>
-  </header>
-
-  <main id="main">
-    <div class="scene-track">
-    <section class="hero scene" aria-label="介绍">
-      <div class="hero-decor" aria-hidden="true">
-        <span class="aura aura-pink"></span>
-        <span class="aura aura-orange"></span>
-        <span class="aura aura-magenta"></span>
-        <span class="grain"></span>
-      </div>
-
-      <div class="hero-copy">
-        <p class="eyebrow">WINDOWS 桌面歌词 · 跟随网易云音乐</p>
-        <h1 class="lyric-fx" style="--n: 8"><span class="hero-char" style="--i:0; --ry:-10deg; --rz:-3deg; --ty:0.06em; --sc:0.97"><span class="char">让</span></span><span class="hero-char" style="--i:1; --ry:-5deg; --rz:-1deg; --ty:-0.03em; --sc:1.04"><span class="char">歌</span></span><span class="hero-char" style="--i:2; --ry:8deg; --rz:2deg; --ty:0.03em; --sc:0.99"><span class="char">词</span></span><br><span class="hero-char" style="--i:3; --ry:-8deg; --rz:-2deg; --ty:-0.02em; --sc:1.03"><span class="char">浮</span></span><span class="hero-char" style="--i:4; --ry:5deg; --rz:1.5deg; --ty:0.05em; --sc:0.96"><span class="char">在</span></span><span class="hero-char" style="--i:5; --ry:-6deg; --rz:-2.5deg; --ty:-0.04em; --sc:1.05"><span class="char">桌</span></span><span class="hero-char" style="--i:6; --ry:10deg; --rz:2.5deg; --ty:0.02em; --sc:0.98"><span class="char">面</span></span><span class="hero-char" style="--i:7; --ry:-7deg; --rz:-1.5deg; --ty:-0.01em; --sc:1.02"><span class="char">上</span></span></h1>
-        <p class="lead">网易云音乐正在播放的歌词，逐字弹出、3D 倾斜、随机落在桌面任意角落；全屏之上也清晰可见，不抢焦点。</p>
-        <div class="hero-actions">
-          <a class="btn btn-primary btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe" target="_blank" rel="noopener">下载最新版</a>
-          <a class="btn btn-ghost btn-lg" href="guide.html">查看使用说明</a>
-        </div>
-        <p class="hero-meta">Windows 10 19041+ / 11 · x64 · 绿色单文件</p>
-      </div>
-
-      <p class="scroll-cue" aria-hidden="true">向下滚动</p>
-    </section>
+    <div class="hero-stage-wrap">
+      <div class="hero-stage" id="hero-stage"></div>
+      <p class="hero-stage-note"><span>演示画面：随机霓虹色 + 光晕 + 音乐律动。浏览器内近似模拟，不是应用截图。</span></p>
     </div>
-
-    <div class="scene-track">
-    <section id="manifesto" class="section manifesto scene" aria-label="歌词画布">
-      <p class="manifesto-line seq seq-pop lyric-fx" style="--n: 11"><span class="seq-char" style="--i:0"><span class="char">每</span></span><span class="seq-char" style="--i:1"><span class="char">一</span></span><span class="seq-char" style="--i:2"><span class="char">句</span></span><span class="seq-char" style="--i:3"><span class="char">都</span></span><span class="seq-char" style="--i:4"><span class="char">随</span></span><span class="seq-char" style="--i:5"><span class="char">机</span></span><span class="seq-char" style="--i:6"><span class="char">落</span></span><span class="seq-char" style="--i:7"><span class="char">在</span></span><span class="seq-char" style="--i:8"><span class="char">桌</span></span><span class="seq-char" style="--i:9"><span class="char">面</span></span><span class="seq-char" style="--i:10"><span class="char">上</span></span></p>
-      <p class="manifesto-line seq seq-tilt lyric-fx" style="--n: 13"><span class="seq-char" style="--i:0"><span class="char">逐</span></span><span class="seq-char" style="--i:1"><span class="char">字</span></span><span class="seq-char" style="--i:2"><span class="char">弹</span></span><span class="seq-char" style="--i:3"><span class="char">出</span></span><span class="seq-char" style="--i:4"><span class="char">，</span></span><span class="seq-char" style="--i:5"><span class="char">3D</span></span> <span class="seq-char" style="--i:6"><span class="char">倾</span></span><span class="seq-char" style="--i:7"><span class="char">斜</span></span><span class="seq-char" style="--i:8"><span class="char">，</span></span><span class="seq-char" style="--i:9"><span class="char">永</span></span><span class="seq-char" style="--i:10"><span class="char">不</span></span><span class="seq-char" style="--i:11"><span class="char">越</span></span><span class="seq-char" style="--i:12"><span class="char">界</span></span></p>
-      <p class="manifesto-line seq seq-glitch lyric-fx" style="--n: 10"><span class="seq-char" style="--i:0"><span class="char">全</span></span><span class="seq-char" style="--i:1"><span class="char">屏</span></span><span class="seq-char" style="--i:2"><span class="char">之</span></span><span class="seq-char" style="--i:3"><span class="char">上</span></span><span class="seq-char" style="--i:4"><span class="char">，</span></span><span class="seq-char" style="--i:5"><span class="char">也</span></span><span class="seq-char" style="--i:6"><span class="char">清</span></span><span class="seq-char" style="--i:7"><span class="char">晰</span></span><span class="seq-char" style="--i:8"><span class="char">可</span></span><span class="seq-char" style="--i:9"><span class="char">见</span></span></p>
-    </section>
+  </div>
+</section>
+<section id="playground" class="section playground" aria-labelledby="playground-title">
+  <div class="container playground-inner">
+    <header class="playground-head">
+      <h2 id="playground-title"><span>自己试：改什么，就看到什么</span></h2>
+      <p class="playground-lede"><span>演示台从产品的默认配置开始：白字、蓝描边、逐字弹出、3D 透视。下面的开关对应真实设置项，改动立即反映到舞台。</span></p>
+    </header>
+    <div class="playground-body">
+      <div class="playground-stage-col">
+        <div class="playground-stage" id="playground-stage"></div>
+        <p class="playground-note"><span>任务栏小组件只跟随网易云音乐会话；歌词层本身不接管播放、暂停、切歌或进度拖动。</span></p>
+        <p class="playground-note"><span>演示台为便于观看做了四处调整：字号按 2 倍取值、边距 24、间距 16、最大宽度比例 0.6，字体用系统中文字体（产品默认 Yu Gothic）；其余默认值与产品一致。</span></p>
+      </div>
+      <div class="playground-controls" id="playground-controls"></div>
     </div>
-
-    <section id="features" class="section" aria-label="功能">
-      <div class="container">
-        <div class="section-head fx fx-rise">
-          <h2 class="lyric-fx">桌面上的每一句，<br>都可以不一样</h2>
-          <p class="lead">八项能力，都只为让歌词浮在桌面上。</p>
-        </div>
-        <div class="feature-grid">
-          <article class="feature-card fx fx-rise">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12.5h5"/></svg>
-            <h3 class="feature-title lyric-fx-sm">逐字弹出</h3>
-            <p class="feature-text">中文按字、英文按词切分；有逐字歌词时按逐字时间，没有时按句时长均匀铺开。</p>
-          </article>
-          <article class="feature-card fx fx-tilt">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5"/></svg>
-            <h3 class="feature-title lyric-fx-sm">随机落点</h3>
-            <p class="feature-text">每句独立随机出现在当前显示器工作区，自动避让已显示的歌词，永不越界。</p>
-          </article>
-          <article class="feature-card fx fx-zoom">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 3v9M12 12l8-4.5M12 12L4 7.5M12 21v-9"/></svg>
-            <h3 class="feature-title lyric-fx-sm">3D 透视</h3>
-            <p class="feature-text">每句随机产生轻微三维倾斜与近大远小，并有随机透视中心。</p>
-          </article>
-          <article class="feature-card fx fx-glitch">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 10h10M4 15h16M4 20h7"/></svg>
-            <h3 class="feature-title lyric-fx-sm">随机字号与换行</h3>
-            <p class="feature-text">支持整句或逐字随机字号；长句最多两行，保持字号并随机错开。</p>
-          </article>
-          <article class="feature-card fx fx-tilt">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l1.8 4.7L16.5 9.5l-4.7 1.8L10 16l-1.8-4.7L3.5 9.5l4.7-1.8z"/><path d="M18 15v5M15.5 17.5h5"/></svg>
-            <h3 class="feature-title lyric-fx-sm">可组合动效</h3>
-            <p class="feature-text">入场、退场、故障效果多选，每次随机；显示期故障抽动与常驻质感可单独开关。</p>
-          </article>
-          <article class="feature-card fx fx-zoom">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16h18"/><path d="M6 18.5h4M13 18.5h5"/></svg>
-            <h3 class="feature-title lyric-fx-sm">任务栏小组件</h3>
-            <p class="feature-text">封面、上一曲/播放/下一曲、只读进度；不抢焦点、不进 Alt+Tab。</p>
-          </article>
-          <article class="feature-card fx fx-rise">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="11" height="8" rx="1.5"/><path d="M6 17h5M8.5 13v4"/><rect x="14" y="8" width="7" height="6" rx="1.5"/></svg>
-            <h3 class="feature-title lyric-fx-sm">多显示器与全屏</h3>
-            <p class="feature-text">按显示器工作区和 DPI 放置；无边框/窗口化全屏之上保持置顶。</p>
-          </article>
-          <article class="feature-card fx fx-glitch">
-            <svg class="feature-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h5M13 7h7M4 17h9M17 17h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
-            <h3 class="feature-title lyric-fx-sm">即时设置</h3>
-            <p class="feature-text">Fluent 风格设置窗，修改即时保存并实时预览；关闭后内存回落。</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <div class="scene-track">
-    <section id="demo" class="section scene" aria-label="演示">
-      <div class="container">
-        <div class="section-head fx fx-tilt">
-          <h2 class="lyric-fx">不止一句歌词</h2>
-          <p class="lead">入场、退场、故障，每一次都不一样。</p>
-        </div>
-        <div class="demo-strip">
-          <div class="demo-row fx fx-zoom">
-            <div class="demo-meta">
-              <p class="demo-label">逐字弹出</p>
-              <p>中文按字、英文按词，逐个亮起。</p>
-            </div>
-            <p class="demo-line lyric-fx"><span class="demo-char" style="--i:0">夜</span><span class="demo-char" style="--i:1">色</span><span class="demo-char" style="--i:2">落</span><span class="demo-char" style="--i:3">在</span><span class="demo-char" style="--i:4">屏</span><span class="demo-char" style="--i:5">幕</span><span class="demo-char" style="--i:6">上</span></p>
-          </div>
-          <div class="demo-row fx fx-tilt">
-            <div class="demo-meta">
-              <p class="demo-label">3D 透视</p>
-              <p>轻微倾斜，近大远小。</p>
-            </div>
-            <p class="demo-line lyric-fx"><span class="demo-char" style="--i:0">每</span><span class="demo-char" style="--i:1">一</span><span class="demo-char" style="--i:2">句</span><span class="demo-char" style="--i:3">都</span><span class="demo-char" style="--i:4">浮</span><span class="demo-char" style="--i:5">起</span><span class="demo-char" style="--i:6">来</span></p>
-          </div>
-          <div class="demo-row fx fx-glitch">
-            <div class="demo-meta">
-              <p class="demo-label">故障退场</p>
-              <p>切片、RGB 分离，然后消失。</p>
-            </div>
-            <p class="demo-line lyric-fx"><span class="demo-char" style="--i:0">逐</span><span class="demo-char" style="--i:1">字</span> <span class="demo-char" style="--i:2">·</span> <span class="demo-char" style="--i:3">3D</span> <span class="demo-char" style="--i:4">·</span> <span class="demo-char" style="--i:5">随</span><span class="demo-char" style="--i:6">机</span><span class="demo-char" style="--i:7">落</span><span class="demo-char" style="--i:8">点</span></p>
-          </div>
-        </div>
-      </div>
-    </section>
+  </div>
+</section>
+<section id="features" class="section features" aria-labelledby="features-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="features-title"><span>功能全景</span></h2>
+      <p class="section-lede"><span>从一句歌词的弹出，到它离开屏幕，每一环都可调。</span></p>
+    </header>
+    <div class="feature-grid">
+      <article class="feature-card"><h3><span>跟随网易云播放</span></h3><p><span>通过 Windows SMTC 自动识别当前歌曲，无需手动搜索；默认按采样时刻自动同步歌词进度。</span></p></article>
+      <article class="feature-card"><h3><span>逐字弹出</span></h3><p><span>中文按字、英文按词切分；有逐字歌词时按逐字时间，没有时按句时长均匀铺开。</span></p></article>
+      <article class="feature-card"><h3><span>随机落点</span></h3><p><span>每句整句随机出现在当前显示器工作区，自动避让已显示歌词，永不越界。</span></p></article>
+      <article class="feature-card"><h3><span>3D 透视</span></h3><p><span>每句随机产生轻微的三维倾斜与近大远小；倾斜围绕一个随机点，而不是固定绕内容中心。</span></p></article>
+      <article class="feature-card"><h3><span>随机字号</span></h3><p><span>关闭、整句随机或逐字随机；逐字模式下每个字在设定范围内拥有独立字号。</span></p></article>
+      <article class="feature-card"><h3><span>长句自动换行</span></h3><p><span>超过最大宽度的歌词换成多行并保持字号，最多两行，分行尽量均衡并随机左右错开。</span></p></article>
+      <article class="feature-card"><h3><span>内置取色器</span></h3><p><span>字体颜色与描边颜色可用色相 / 饱和度 / 明度选择，预设色板与十六进制输入仍然保留。</span></p></article>
+      <article class="feature-card"><h3><span>漂浮与抖动</span></h3><p><span>整句漂浮晃动或单字独立漂浮晃动，可在设置中切换。</span></p></article>
+      <article class="feature-card"><h3><span>可组合入场动画</span></h3><p><span>弹性缩放、旋转翻转、随机方向飞入、随机彩色与光晕。</span></p></article>
+      <article class="feature-card"><h3><span>可选退场动画</span></h3><p><span>淡出、逐字散开、整行上浮、缩小、逐字反向、化作尘埃、故障色差、故障切片、故障雪花。</span></p></article>
+      <article class="feature-card"><h3><span>故障特效</span></h3><p><span>显示期偶尔抽动与常驻故障质感，按组件多选，默认关闭。</span></p></article>
+      <article class="feature-card"><h3><span>音乐律动</span></h3><p><span>歌词随系统正在播放的声音起伏：出字瞬间的能量决定字的大小，整句随重拍脉冲。默认关闭。</span></p></article>
+      <article class="feature-card"><h3><span>任务栏小组件</span></h3><p><span>封面、上一曲、播放 / 暂停、下一曲与只读进度；不抢焦点、不进 Alt+Tab。</span></p></article>
+      <article class="feature-card"><h3><span>舞台式设置</span></h3><p><span>窗口内常驻舞台画布实时渲染歌词，外观 / 动效 / 系统三段检查器，改什么就看到什么。</span></p></article>
+      <article class="feature-card"><h3><span>多显示器与 DPI</span></h3><p><span>按显示器工作区和 DPI 放置歌词，拓扑变化后自动重建。</span></p></article>
+      <article class="feature-card"><h3><span>全屏置顶</span></h3><p><span>无边框或窗口化全屏的视频、游戏之上歌词保持可见，全屏期间每秒重新压回置顶层。</span></p></article>
+      <article class="feature-card"><h3><span>检查更新</span></h3><p><span>每天最多检查一次 GitHub Releases；发现新版通过系统通知提示。</span></p></article>
+      <article class="feature-card"><h3><span>绿色便携</span></h3><p><span>单个自包含 exe，无需安装 .NET 运行时；配置与日志只写本机。</span></p></article>
     </div>
-
-    <section id="settings" class="section" aria-label="设置">
-      <div class="container">
-        <div class="settings-split">
-          <div class="settings-copy fx fx-rise">
-            <h2 class="lyric-fx">把每一句歌词调成你的样子</h2>
-            <p>外观、动效、布局、系统四组设置，修改即时保存并实时预览。字体、字号、随机方式、3D 透视、故障特效都可以单独调。</p>
-            <a class="btn btn-ghost" href="guide.html#settings">查看设置说明 →</a>
-          </div>
-          <div class="settings-mock fx fx-zoom" aria-hidden="true">
-            <div class="mock-titlebar">FloatingLyrics 设置</div>
-            <div class="mock-sidebar">
-              <span>外观</span>
-              <span>动效</span>
-              <span>布局</span>
-              <span>系统</span>
+  </div>
+</section>
+<section id="how" class="section how" aria-labelledby="how-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="how-title"><span>工作原理</span></h2>
+      <p class="section-lede"><span>从播放状态到屏幕上的一个字，中间有八步。</span></p>
+    </header>
+    <div class="flow">
+      <div class="flow-tabs" role="tablist" aria-label="工作原理的八个步骤">
+        <button class="flow-tab" type="button" role="tab" id="how-tab-1" aria-controls="how-panel-1" aria-selected="true" tabindex="0"><span class="flow-tab-index">1</span><span>读取播放状态</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-2" aria-controls="how-panel-2" aria-selected="false" tabindex="-1"><span class="flow-tab-index">2</span><span>匹配歌曲</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-3" aria-controls="how-panel-3" aria-selected="false" tabindex="-1"><span class="flow-tab-index">3</span><span>获取歌词</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-4" aria-controls="how-panel-4" aria-selected="false" tabindex="-1"><span class="flow-tab-index">4</span><span>切分与定时</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-5" aria-controls="how-panel-5" aria-selected="false" tabindex="-1"><span class="flow-tab-index">5</span><span>调度</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-6" aria-controls="how-panel-6" aria-selected="false" tabindex="-1"><span class="flow-tab-index">6</span><span>布局</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-7" aria-controls="how-panel-7" aria-selected="false" tabindex="-1"><span class="flow-tab-index">7</span><span>逐帧采样</span></button>
+        <button class="flow-tab" type="button" role="tab" id="how-tab-8" aria-controls="how-panel-8" aria-selected="false" tabindex="-1"><span class="flow-tab-index">8</span><span>合成上屏</span></button>
+      </div>
+      <div class="flow-panels">
+        <div class="flow-panel" role="tabpanel" id="how-panel-1" aria-labelledby="how-tab-1" tabindex="0"><p><span>每 500ms 通过 Windows SMTC 轮询一次，获取曲名、歌手、播放位置与状态。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-2" aria-labelledby="how-tab-2" tabindex="0" hidden><p><span>用曲名与歌手在公开接口搜索并匹配，匹配结果缓存到本机。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-3" aria-labelledby="how-tab-3" tabindex="0" hidden><p><span>优先取逐字歌词（YRC），失败则回退到逐句歌词（LRC）；歌词缓存 30 天。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-4" aria-labelledby="how-tab-4" tabindex="0" hidden><p><span>中文按字、英文按词切分；有逐字时间用逐字时间，没有则按句时长均匀铺开。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-5" aria-labelledby="how-tab-5" tabindex="0" hidden><p><span>播放时钟以 SMTC 样本为锚点自由运行，漂移超过 1.5 秒时重新对齐。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-6" aria-labelledby="how-tab-6" tabindex="0" hidden><p><span>测量、换行（最多两行）、随机字号、随机 3D 姿态与落点，避让已显示的歌词。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-7" aria-labelledby="how-tab-7" tabindex="0" hidden><p><span>动画是时间的纯函数：入场、漂浮、抖动、退场、故障都由当前时间算出。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-8" aria-labelledby="how-tab-8" tabindex="0" hidden><p><span>逐像素 3D 投影合成到 Win32 分层窗口，不经过 WPF 视觉树。</span></p></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="performance" class="section performance" aria-labelledby="performance-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="performance-title"><span>性能与内存</span></h2>
+      <p class="section-lede"><span>歌词层是常驻后台的装饰，内存必须克制。</span></p>
+    </header>
+    <div class="perf-layout">
+      <div class="perf-top">
+        <div class="perf-figure-card" data-reveal>
+          <p class="perf-figure"><span>37.5 MB</span></p>
+          <p class="perf-figure-note"><span>播放时平均私有工作集（2.3.0 实测，最大约 54MB）</span></p>
+        </div>
+        <div class="perf-compare">
+          <article class="perf-card perf-card-render">
+            <h3><span>渲染层重写 · 1.4</span></h3>
+            <p class="perf-card-label"><span>3D 透视歌词播放时</span></p>
+            <div class="perf-bars">
+              <div class="perf-bar"><span class="perf-bar-name">1.3.x 约 300MB</span><span class="perf-track" aria-hidden="true"><span class="perf-fill perf-fill-before"></span></span></div>
+              <div class="perf-bar"><span class="perf-bar-name">1.4 约 80MB</span><span class="perf-track" aria-hidden="true"><span class="perf-fill perf-fill-after"></span></span></div>
             </div>
-            <div class="mock-panel">
-              <div class="mock-row"><span>字体</span><span>Microsoft YaHei</span></div>
-              <div class="mock-row"><span>字号</span><span class="mock-slider"></span><span>56 px</span></div>
-              <div class="mock-row"><span>大小随机方式</span><span class="mock-segmented"><span>关闭</span><span>整句随机</span><span>逐字随机</span></span></div>
-              <div class="mock-row"><span>3D 透视</span><span class="mock-toggle"></span></div>
-              <div class="mock-row"><span>故障特效</span><span class="mock-toggle"></span></div>
-              <div class="mock-row"><span>同步偏移</span><span>0 ms</span></div>
+          </article>
+          <article class="perf-card perf-card-memory">
+            <h3><span>内存优化 · 2.3.0</span></h3>
+            <p class="perf-card-label"><span>设置窗口关闭、正常播放时</span></p>
+            <div class="perf-bars">
+              <div class="perf-bar"><span class="perf-bar-name">优化前 约 79MB</span><span class="perf-track" aria-hidden="true"><span class="perf-fill perf-fill-before"></span></span></div>
+              <div class="perf-bar"><span class="perf-bar-name">2.3.0 平均约 37.5MB</span><span class="perf-track" aria-hidden="true"><span class="perf-fill perf-fill-after"></span></span></div>
             </div>
-          </div>
+            <p class="perf-card-note"><span>30 分钟长跑无增长</span></p>
+          </article>
         </div>
       </div>
-    </section>
-    <section id="download" class="section" aria-label="下载">
-      <span class="aura aura-pink" aria-hidden="true"></span>
-      <span class="aura aura-orange" aria-hidden="true"></span>
-      <div class="container">
-        <div class="download-panel fx fx-rise" style="--fx-r: 0deg; --fx-r2: 0deg">
-          <div class="section-head">
-            <h2 class="lyric-fx">一个 exe，双击就能用</h2>
-            <p class="lead">自包含，无需安装 .NET 运行时。不登录、无遥测，配置与日志只保存在本机。</p>
-          </div>
-          <div class="download-list">
-            <a class="btn btn-primary btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases/latest/download/FloatingLyrics.exe" target="_blank" rel="noopener">下载最新版</a>
-            <a class="btn btn-ghost btn-lg" href="https://github.com/Yaopyr/FloatingLyrics/releases" target="_blank" rel="noopener">全部版本</a>
-          </div>
-          <p class="download-meta">Windows 10 19041+ / Windows 11 · x64 · 约 193MB · 单文件 · MIT</p>
-          <p class="download-note">exe 尚未代码签名，首次运行 Windows 可能显示 SmartScreen 提示：点「更多信息 → 仍要运行」。</p>
-          <p class="mobile-hint">仅支持 Windows，建议在电脑上打开本页下载。</p>
-        </div>
+      <div class="perf-notes">
+        <article class="perf-note"><h3><span>不走 WPF 视觉树</span></h3><p><span>歌词直接合成到 Win32 分层窗口的 32bpp DIB，字形来自烘焙的像素缓存。</span></p></article>
+        <article class="perf-note"><h3><span>帧调度按需运行</span></h3><p><span>共享 16ms 帧时钟（60 FPS 封顶），只在有活动动画时合成新帧；动画是时间的纯函数，输入相同则跳过合成。</span></p></article>
+        <article class="perf-note"><h3><span>后台回收</span></h3><p><span>设置关闭、切歌、空闲时回收内存；检测到掉帧时自动退化为只做 GC。</span></p></article>
       </div>
-    </section>
-
-    <section id="privacy" class="section" aria-label="隐私与免责">
-      <div class="container">
-        <div class="section-head fx fx-rise">
-          <h2 class="lyric-fx">隐私与免责</h2>
-        </div>
-        <ul class="privacy-list fx fx-tilt">
-          <li>不要求登录，不保存账号 Cookie。</li>
-          <li>只访问网易云公开接口用于搜索歌曲和获取歌词。</li>
-          <li>配置与日志只保存在本机 <code>%APPDATA%\FloatingLyrics\</code>。</li>
-          <li>检查更新只访问 GitHub Releases API，不上传本机信息。</li>
-          <li>不上传遥测、不收集使用数据。</li>
-        </ul>
-        <p class="disclaimer">FloatingLyrics 是非官方项目，与网易云音乐没有关联。歌词来自公开接口，仅供个人学习与桌面美化使用。</p>
+      <p class="perf-tradeoff"><span>发布版关闭单文件压缩：exe 约 190MB。实测开启压缩会多占约 55MB 私有内存，这是有意的内存取舍。</span></p>
+    </div>
+  </div>
+</section>
+<section id="start" class="section start" aria-labelledby="start-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="start-title"><span>快速开始</span></h2>
+      <p class="section-lede"><span>三步，歌词就出现在桌面上。</span></p>
+    </header>
+    <ol class="start-steps">
+      <li class="start-step"><span class="start-step-index">1</span><span class="start-step-text">启动网易云音乐客户端并播放歌曲。</span></li>
+      <li class="start-step"><span class="start-step-index">2</span><span class="start-step-text">运行 FloatingLyrics.exe，托盘会出现程序图标。</span></li>
+      <li class="start-step"><span class="start-step-index">3</span><span class="start-step-text">歌词会自动出现在桌面上；在设置里调整字体、颜色、动效、3D 透视和布局。</span></li>
+    </ol>
+    <div class="start-body">
+      <div class="download-card" data-reveal>
+        <a class="btn btn-primary" href="https://github.com/Yaopyr/FloatingLyrics/releases/download/v2.3.1/FloatingLyrics.exe"><span>下载 FloatingLyrics 2.3.1</span></a>
+        <p class="download-spec"><span>FloatingLyrics.exe · 193 MB · Windows 10 19041+ / Windows 11 · x64</span></p>
+        <p class="download-note"><span>单文件，无需安装 .NET 运行时。首次启动会把原生运行时解压到 %TEMP%\.net，之后复用。</span></p>
+        <p class="download-links"><a href="https://github.com/Yaopyr/FloatingLyrics/releases" target="_blank" rel="noopener"><span>全部版本</span></a><a href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener"><span>查看源码</span></a></p>
       </div>
-    </section>
-
-    <section id="faq" class="section" aria-label="常见问题">
-      <div class="container">
-        <div class="section-head fx fx-rise">
-          <h2 class="lyric-fx">常见问题</h2>
-        </div>
-        <div class="faq-list">
-          <details class="faq-item">
-            <summary class="faq-summary">歌词不同步怎么办？</summary>
-            <p>设置窗口的「播放诊断」里微调「同步偏移」；确认网易云音乐客户端正在播放。</p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-summary">为什么有的歌没有逐字歌词？</summary>
-            <p>部分逐字歌词需要登录才能获取；匿名拿不到时会按句时长均匀分配。</p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-summary">独占全屏的游戏里能看到吗？</summary>
-            <p>不能；只支持无边框/窗口化全屏。</p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-summary">任务栏小组件为什么不显示？</summary>
-            <p>只支持主显示器水平任务栏，且只跟随网易云音乐会话。</p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-summary">会接管播放控制吗？</summary>
-            <p>不会；歌词层只读，小组件通过 SMTC 转发控制。</p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-summary">会收集我的数据吗？</summary>
-            <p>不登录、不上传遥测；配置与日志只保存在本机 <code>%APPDATA%\FloatingLyrics\</code>。</p>
-          </details>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container">
-      <div class="footer-grid">
-        <div class="footer-col">
-          <a class="brand" href="index.html">FloatingLyrics</a>
-          <p>让歌词浮在桌面上。</p>
-        </div>
-        <div class="footer-col">
-          <h3>产品</h3>
+      <div class="start-lists">
+        <div class="start-list">
+          <h3><span>系统要求</span></h3>
           <ul>
-            <li><a href="index.html#features">功能</a></li>
-            <li><a href="index.html#demo">演示</a></li>
-            <li><a href="index.html#download">下载</a></li>
+            <li><span>Windows 10 19041+ 或 Windows 11，x64。</span></li>
+            <li><span>官方网易云音乐客户端（用于播放和提供 SMTC 会话）。</span></li>
+            <li><span>从源码构建需要 .NET 10 SDK。</span></li>
           </ul>
         </div>
-        <div class="footer-col">
-          <h3>使用</h3>
+        <div class="start-list">
+          <h3><span>已知限制</span></h3>
           <ul>
-            <li><a href="guide.html">使用说明</a></li>
-            <li><a href="index.html#faq">常见问题</a></li>
-          </ul>
-        </div>
-        <div class="footer-col">
-          <h3>项目</h3>
-          <ul>
-            <li><a href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener">GitHub</a></li>
-            <li><a href="https://github.com/Yaopyr/FloatingLyrics/releases" target="_blank" rel="noopener">Releases</a></li>
-            <li><a href="https://github.com/Yaopyr/FloatingLyrics/issues" target="_blank" rel="noopener">Issues</a></li>
-            <li><a href="https://github.com/Yaopyr/FloatingLyrics/blob/master/LICENSE" target="_blank" rel="noopener">MIT License</a></li>
+            <li><span>全屏置顶仅支持无边框 / 窗口化全屏；独占全屏无法被普通窗口覆盖。</span></li>
+            <li><span>任务栏小组件只支持主显示器的水平任务栏。</span></li>
+            <li><span>部分歌曲的逐字歌词需要登录才能获取；匿名获取不到时按句时长均匀分配每个字的出现时间。</span></li>
+            <li><span>歌词是桌面装饰层，不接管播放、暂停、切歌或进度拖动。</span></li>
+            <li><span>仅支持 Windows。</span></li>
+            <li><span>若程序被安全软件以低完整性运行，首次启动无法创建 %TEMP%\.net 解压目录并退出；请把 exe 放在普通目录，或加入安全软件信任区。</span></li>
           </ul>
         </div>
       </div>
-      <p class="footer-legal">© 2026 FloatingLyrics · 非官方项目，与网易云音乐没有关联。</p>
     </div>
-  </footer>
+  </div>
+</section>
+<section id="privacy" class="section privacy" aria-labelledby="privacy-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="privacy-title"><span>隐私</span></h2>
+      <p class="section-lede"><span>无账号、无遥测，配置只留在本机。</span></p>
+    </header>
+    <div class="privacy-grid">
+      <article class="privacy-card"><h3><span>不登录</span></h3><p><span>不要求登录，不保存账号 Cookie，不读取网易云客户端进程内存。</span></p></article>
+      <article class="privacy-card"><h3><span>只访问公开接口</span></h3><p><span>仅访问网易云公开接口（music.163.com）用于搜索歌曲和获取歌词。</span></p></article>
+      <article class="privacy-card"><h3><span>更新检查不上传</span></h3><p><span>检查更新时只访问 GitHub Releases API，不上传任何本机信息。</span></p></article>
+      <article class="privacy-card"><h3><span>数据留在本机</span></h3><p><span>不上传遥测、不收集使用数据；配置与日志只保存在本机 %APPDATA%\FloatingLyrics\。</span></p></article>
+    </div>
+  </div>
+</section>
+<section id="faq" class="section faq" aria-labelledby="faq-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="faq-title"><span>常见问题</span></h2>
+    </header>
+    <div class="faq-list">
+      <details class="faq-item"><summary class="faq-summary"><span>需要管理员权限或安装 .NET 吗？</span></summary><div class="faq-answer"><p><span>都不需要。发布产物是单个自包含 exe，.NET 运行时与全部依赖已内置。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>为什么不直接读取网易云客户端？</span></summary><div class="faq-answer"><p><span>通过 Windows 系统媒体控制（SMTC）读取播放状态，不注入客户端、不读进程内存、不接管播放控制。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>支持其他播放器吗？</span></summary><div class="faq-answer"><p><span>默认只跟随网易云音乐会话；可在设置中开启「跟随任意播放器」。任务栏小组件只跟随网易云音乐。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>为什么 exe 有 190 多 MB？</span></summary><div class="faq-answer"><p><span>单文件内含 .NET 运行时与全部依赖。发布版关闭单文件压缩，是因为实测开启压缩会多占约 55MB 私有内存。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>歌词不同步怎么办？</span></summary><div class="faq-answer"><p><span>默认按采样时刻自动同步歌词进度；如有偏差，可在设置里微调同步偏移（±5 秒）。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>全屏看视频或玩游戏时歌词会消失吗？</span></summary><div class="faq-answer"><p><span>无边框或窗口化全屏下歌词保持可见，并每秒重新压回置顶层。独占全屏（DirectX exclusive fullscreen）无法被普通窗口覆盖。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>我的配置存在哪里？</span></summary><div class="faq-answer"><p><span>配置保存在 %APPDATA%\FloatingLyrics\config.json，日志在同目录的 logs\ 下，全部只留在本机。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>为什么有些歌没有逐字效果？</span></summary><div class="faq-answer"><p><span>部分歌曲的逐字歌词需要登录才能获取；匿名获取不到时，会按句时长均匀分配每个字的出现时间。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>首次启动失败，提示错误码 5？</span></summary><div class="faq-answer"><p><span>程序被以低完整性（Low Integrity）方式运行，无法创建 %TEMP%\.net 解压目录。把 exe 放到普通目录运行，或将其加入安全软件信任区。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>任务栏小组件不显示？</span></summary><div class="faq-answer"><p><span>小组件只支持主显示器的水平任务栏；开始菜单或快速设置打开时会被系统层级遮挡，面板关闭后立即恢复。</span></p></div></details>
+    </div>
+  </div>
+</section>
+<section id="changelog" class="section changelog-section" aria-labelledby="changelog-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="changelog-title"><span>更新日志</span></h2>
+      <p class="section-lede"><span>最近六个版本。</span></p>
+    </header>
+    <ol class="changelog">
+      <li class="changelog-item">
+        <div class="changelog-meta"><span class="changelog-version">2.3.1</span><span class="changelog-date">2026-12-06</span></div>
+        <p class="changelog-text"><span>设置修复与体验调整：修复设置窗口最小化后无法从任务栏恢复；保存失败时明确提示原因；新增「检查更新」按钮与结果反馈；故障特效支持按组件多选；删除无效设置项。</span></p>
+      </li>
+      <li class="changelog-item">
+        <div class="changelog-meta"><span class="changelog-version">2.3.0</span><span class="changelog-date">2026-12-06</span></div>
+        <p class="changelog-text"><span>性能与内存优化：播放时私有工作集平均从约 79MB 降至约 37.5MB（最大约 54MB），30 分钟长跑无增长；发布产物加入 SignPath.io 开源项目签名计划的代码签名。</span></p>
+      </li>
+      <li class="changelog-item">
+        <div class="changelog-meta"><span class="changelog-version">2.1.1</span><span class="changelog-date">2026-12-05</span></div>
+        <p class="changelog-text"><span>发布产物改为真正的单文件：只有一个 FloatingLyrics.exe，.NET 运行时和全部依赖都已内置。</span></p>
+      </li>
+      <li class="changelog-item">
+        <div class="changelog-meta"><span class="changelog-version">2.1.0</span><span class="changelog-date">2026-12-05</span></div>
+        <p class="changelog-text"><span>设置窗口重构为「舞台画布 + 检查器」：窗口内实时预览与桌面一致的歌词；顶栏新增歌曲胶囊与诊断浮层；新增自定义色板编辑器；改用 HandyControl，主题跟随系统。</span></p>
+      </li>
+      <li class="changelog-item">
+        <div class="changelog-meta"><span class="changelog-version">2.0.0</span><span class="changelog-date">2026-12-04</span></div>
+        <p class="changelog-text"><span>新增音乐律动与故障特效：退场新增故障色差、故障切片、故障雪花，另加显示期故障抽动与常驻故障质感。</span></p>
+      </li>
+      <li class="changelog-item">
+        <div class="changelog-meta"><span class="changelog-version">1.4</span><span class="changelog-date">渲染层重写</span></div>
+        <p class="changelog-text"><span>歌词不再走 WPF 视觉树，直接合成到 Win32 分层窗口；3D 透视歌词播放时内存约 80MB（1.3.x 约 300MB）。</span></p>
+      </li>
+    </ol>
+    <p class="changelog-more"><a href="https://github.com/Yaopyr/FloatingLyrics/releases" target="_blank" rel="noopener"><span>在 GitHub 查看全部版本</span></a></p>
+  </div>
+</section>
+</main>
+<footer id="footer" class="footer">
+  <div class="container footer-inner">
+    <p class="footer-note"><span>非官方项目，与网易云音乐没有关联。歌词来自公开接口，仅供个人学习与桌面美化使用。</span></p>
+    <p class="footer-note"><span>演示歌词为原创示例；演示画面是浏览器内的近似模拟，不是应用截图。</span></p>
+    <p class="footer-license"><span>MIT License · Copyright (c) 2026 Yaopyr</span></p>
+    <ul class="footer-links">
+      <li><a href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener"><span>仓库</span></a></li>
+      <li><a href="https://github.com/Yaopyr/FloatingLyrics/releases" target="_blank" rel="noopener"><span>全部版本</span></a></li>
+      <li><a href="https://github.com/Yaopyr/FloatingLyrics/issues" target="_blank" rel="noopener"><span>问题反馈</span></a></li>
+    </ul>
+  </div>
+</footer>
+<script>
+/* Shared UI helpers: DOM-ready queue, navigation menu, scroll reveal. */
+(function (global) {
+  'use strict';
+
+  var FL = global.FL = global.FL || {};
+  var ui = FL.ui = FL.ui || {};
+
+  var isReady = false;
+  var queue = [];
+
+  function flush() {
+    isReady = true;
+    var pending = queue;
+    queue = [];
+    for (var i = 0; i < pending.length; i += 1) {
+      pending[i]();
+    }
+  }
+
+  /** Run fn once the DOM is ready; runs immediately when already ready. */
+  ui.ready = function (fn) {
+    if (typeof fn !== 'function') {
+      return;
+    }
+    if (isReady) {
+      fn();
+      return;
+    }
+    queue.push(fn);
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', flush);
+  } else {
+    flush();
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(global.matchMedia) && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  /** Toggle the collapsed navigation panel on small viewports. */
+  ui.initNav = function () {
+    var toggle = document.getElementById('nav-toggle');
+    var menu = document.getElementById('nav-menu');
+    if (!toggle || !menu) {
+      return;
+    }
+
+    function setOpen(open) {
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      menu.classList.toggle('is-open', open);
+    }
+
+    function isOpen() {
+      return toggle.getAttribute('aria-expanded') === 'true';
+    }
+
+    toggle.addEventListener('click', function () {
+      setOpen(!isOpen());
+    });
+
+    menu.addEventListener('click', function (event) {
+      var target = event.target;
+      var link = target && target.closest ? target.closest('a[href^="#"]') : null;
+      if (link) {
+        setOpen(false);
+      }
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && isOpen()) {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+
+    if (global.matchMedia) {
+      var desktop = global.matchMedia('(min-width: 769px)');
+      var onBreakpoint = function (event) {
+        if (event.matches) {
+          setOpen(false);
+        }
+      };
+      if (desktop.addEventListener) {
+        desktop.addEventListener('change', onBreakpoint);
+      } else if (desktop.addListener) {
+        desktop.addListener(onBreakpoint);
+      }
+    }
+  };
+
+  /** Fade [data-reveal] blocks in as they enter the viewport. */
+  ui.initReveal = function () {
+    var nodes = Array.prototype.slice.call(document.querySelectorAll('[data-reveal]'));
+    if (!nodes.length) {
+      return;
+    }
+
+    if (prefersReducedMotion() || !global.IntersectionObserver) {
+      for (var i = 0; i < nodes.length; i += 1) {
+        nodes[i].classList.add('is-visible');
+      }
+      return;
+    }
+
+    document.documentElement.classList.add('reveal-ready');
+
+    // No negative bottom rootMargin and a zero threshold: a short block that
+    // ends up flush with the viewport bottom (or a block taller than the
+    // viewport) must still be revealed instead of staying invisible forever.
+    var observer = new global.IntersectionObserver(function (entries) {
+      for (var j = 0; j < entries.length; j += 1) {
+        if (entries[j].isIntersecting) {
+          entries[j].target.classList.add('is-visible');
+          observer.unobserve(entries[j].target);
+        }
+      }
+    }, { rootMargin: '0px', threshold: 0 });
+
+    for (var k = 0; k < nodes.length; k += 1) {
+      observer.observe(nodes[k]);
+    }
+  };
+
+  /** #how: the eight steps as a tab list. A click or an arrow key selects a
+      step, which shows its panel; the other panels stay hidden. */
+  ui.initFlow = function () {
+    var host = document.getElementById('how');
+    if (!host) {
+      return;
+    }
+
+    var tabs = Array.prototype.slice.call(host.querySelectorAll('[role="tab"]'));
+    var panels = Array.prototype.slice.call(host.querySelectorAll('[role="tabpanel"]'));
+    if (!tabs.length || tabs.length !== panels.length) {
+      return;
+    }
+
+    function select(index, moveFocus) {
+      var target = (index + tabs.length) % tabs.length;
+      for (var i = 0; i < tabs.length; i += 1) {
+        var active = i === target;
+        tabs[i].setAttribute('aria-selected', active ? 'true' : 'false');
+        tabs[i].setAttribute('tabindex', active ? '0' : '-1');
+        panels[i].hidden = !active;
+      }
+      if (moveFocus) {
+        tabs[target].focus();
+      }
+    }
+
+    function onKeydown(index, event) {
+      var key = event.key;
+      var next = null;
+      if (key === 'ArrowRight' || key === 'ArrowDown') {
+        next = index + 1;
+      } else if (key === 'ArrowLeft' || key === 'ArrowUp') {
+        next = index - 1;
+      } else if (key === 'Home') {
+        next = 0;
+      } else if (key === 'End') {
+        next = tabs.length - 1;
+      }
+      if (next === null) {
+        return;
+      }
+      event.preventDefault();
+      select(next, true);
+    }
+
+    var selected = 0;
+    for (var i = 0; i < tabs.length; i += 1) {
+      if (tabs[i].getAttribute('aria-selected') === 'true') {
+        selected = i;
+      }
+      bindIndex(i);
+    }
+
+    function bindIndex(index) {
+      tabs[index].addEventListener('click', function () {
+        select(index, false);
+      });
+      tabs[index].addEventListener('keydown', function (event) {
+        onKeydown(index, event);
+      });
+    }
+
+    select(selected, false);
+  };
+
+  /** #faq: the panels are native <details>, so they open without JS; the
+      enhancement only mirrors the open state onto data-open for the styles. */
+  ui.initFaq = function () {
+    var host = document.getElementById('faq');
+    if (!host) {
+      return;
+    }
+
+    var items = Array.prototype.slice.call(host.querySelectorAll('details'));
+    if (!items.length) {
+      return;
+    }
+
+    function sync(item) {
+      item.setAttribute('data-open', item.open ? 'true' : 'false');
+    }
+
+    host.classList.add('is-enhanced');
+    for (var i = 0; i < items.length; i += 1) {
+      sync(items[i]);
+      items[i].addEventListener('toggle', function (event) {
+        sync(event.currentTarget);
+      });
+    }
+  };
+
+  /** Mark the navigation link of the section currently in view. Only the
+      anchors the menu already has are tracked. */
+  ui.initScrollSpy = function () {
+    var menu = document.getElementById('nav-menu');
+    if (!menu) {
+      return;
+    }
+
+    var links = Array.prototype.slice.call(menu.querySelectorAll('a[href^="#"]'));
+    var targets = [];
+    for (var i = 0; i < links.length; i += 1) {
+      var href = links[i].getAttribute('href') || '';
+      var section = href.length > 1 ? document.getElementById(href.slice(1)) : null;
+      if (section) {
+        targets.push({ link: links[i], section: section });
+      }
+    }
+    if (!targets.length) {
+      return;
+    }
+
+    targets.sort(function (a, b) {
+      return a.section.offsetTop - b.section.offsetTop;
+    });
+
+    var pending = false;
+
+    function update() {
+      pending = false;
+      var nav = document.getElementById('nav');
+      var offset = nav && nav.offsetHeight ? nav.offsetHeight + 32 : 96;
+      var current = null;
+      for (var j = 0; j < targets.length; j += 1) {
+        if (targets[j].section.getBoundingClientRect().top <= offset) {
+          current = targets[j];
+        }
+      }
+      for (var k = 0; k < targets.length; k += 1) {
+        var active = targets[k] === current;
+        targets[k].link.classList.toggle('is-active', active);
+        if (active) {
+          targets[k].link.setAttribute('aria-current', 'true');
+        } else {
+          targets[k].link.removeAttribute('aria-current');
+        }
+      }
+    }
+
+    function onScroll() {
+      if (pending) {
+        return;
+      }
+      pending = true;
+      if (global.requestAnimationFrame) {
+        global.requestAnimationFrame(update);
+      } else {
+        update();
+      }
+    }
+
+    global.addEventListener('scroll', onScroll, { passive: true });
+    global.addEventListener('resize', onScroll);
+    update();
+  };
+
+  ui.ready(function () {
+    ui.initNav();
+    ui.initReveal();
+    ui.initFlow();
+    ui.initFaq();
+    ui.initScrollSpy();
+  });
+}(globalThis));
+/* 后续任务在此追加 JS include */
+/* Lyric engine: pure, DOM-free logic behind the lyric stage.
+ *
+ * Every function here is deterministic: randomness comes only from the seeded
+ * rng handed in by the caller, and nothing reads the clock or the document.
+ * The stage renderer consumes buildLine / sampleLine / placeLine; the control
+ * panel only reads FL.data.
+ *
+ * Measure contract: `measure(text, sizePx)` returns the advance width of a
+ * string in virtual pixels. The size is the unit font size, so wrapRows and
+ * buildLine can lay out units of different sizes. When no measurer is given
+ * (or it returns a non-number) an estimator is used instead.
+ */
+(function (global) {
+  'use strict';
+
+  var FL = global.FL = global.FL || {};
+
+  var VIRTUAL_WIDTH = 1280;
+  var VIRTUAL_HEIGHT = 720;
+  var MIN_FONT_PX = 8;
+  var MAX_FONT_PX = 200;
+  var DEFAULT_BASE_PX = 56;
+  var DEFAULT_MEASURE_PX = 56;
+  var MAX_ROW_OFFSET_PX = 32;
+  var MIN_ROW_OFFSET_GAP_PX = 24;
+  var NEAR_PERSPECTIVE_PX = 900;
+  var FAR_PERSPECTIVE_PX = 1e6;
+  var ENTRANCE_MS = 420;
+  var EXIT_MS = 600;
+  var GLOW_DECAY_MS = 600;
+  var GLOW_REST = 0.35;
+  var FLY_DISTANCE_PX = 72;
+  var FLIP_DEGREES = 90;
+  var LINE_HEIGHT_RATIO = 1.3;
+  var TRANSLATION_SIZE_RATIO = 0.45;
+  var TRANSLATION_HEIGHT_RATIO = 1.4;
+  var DEFAULT_BEAT_MS = 625;
+  var DEFAULT_BPM = 96;
+  var DEFAULT_LINE_GAP_MS = 400;
+  var BEATS_PER_LINE = 4;
+  var PLACEMENT_ATTEMPTS = 40;
+  var EPSILON = 1e-6;
+  var BURST_KINDS = ['rgb', 'slice', 'static'];
+
+  var CJK_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]/;
+  var WORD_START_RE = /[A-Za-z0-9]/;
+  var WORD_PART_RE = /[A-Za-z0-9'\u2019\u002D\u2010\u2011]/;
+
+  function isFiniteNumber(value) {
+    return typeof value === 'number' && isFinite(value);
+  }
+
+  function numberOr(value, fallback) {
+    return isFiniteNumber(value) ? value : fallback;
+  }
+
+  function positive(value, fallback) {
+    return isFiniteNumber(value) && value > 0 ? value : fallback;
+  }
+
+  function clamp(value, low, high) {
+    return value < low ? low : (value > high ? high : value);
+  }
+
+  function clamp01(value) {
+    return clamp(value, 0, 1);
+  }
+
+  function clampFont(value) {
+    return clamp(value, MIN_FONT_PX, MAX_FONT_PX);
+  }
+
+  function rngOr(rng) {
+    return typeof rng === 'function' ? rng : createRng(0);
+  }
+
+  function easeOutCubic(p) {
+    var inverse = 1 - p;
+    return 1 - inverse * inverse * inverse;
+  }
+
+  /* Overshoots past 1 before settling: the elastic entrance bounce. */
+  function easeOutBack(p) {
+    var c1 = 1.70158;
+    var c3 = c1 + 1;
+    return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Randomness                                                       */
+  /* ---------------------------------------------------------------- */
+
+  /** mulberry32: a small seeded generator returning floats in [0, 1). */
+  function createRng(seed) {
+    var state = (Number(seed) || 0) >>> 0;
+    return function () {
+      state = (state + 0x6D2B79F5) >>> 0;
+      var t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Splitting and timing                                             */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Split a lyric line into animated units, mirroring LyricUnitSplitter:
+   * CJK one character per unit, latin letters and digits glued into words
+   * (apostrophes and hyphens stay inside the word), any other punctuation as
+   * its own unit. Whitespace never becomes a unit; it only sets spaceBefore,
+   * and a latin word glued directly to a CJK unit counts as spaced too.
+   */
+  function splitUnits(text) {
+    var source = typeof text === 'string' ? text : '';
+    var chars = Array.from(source);
+    var units = [];
+    var pendingSpace = false;
+    var previousWasCjk = false;
+    var index = 0;
+
+    while (index < chars.length) {
+      var ch = chars[index];
+      if (/\s/.test(ch)) {
+        pendingSpace = true;
+        index += 1;
+        continue;
+      }
+
+      if (WORD_START_RE.test(ch)) {
+        var word = ch;
+        var next = index + 1;
+        while (next < chars.length && WORD_PART_RE.test(chars[next])) {
+          word += chars[next];
+          next += 1;
+        }
+        units.push({ text: word, spaceBefore: pendingSpace || previousWasCjk });
+        pendingSpace = false;
+        previousWasCjk = false;
+        index = next;
+        continue;
+      }
+
+      var isCjk = CJK_RE.test(ch);
+      units.push({ text: ch, spaceBefore: pendingSpace });
+      pendingSpace = false;
+      previousWasCjk = isCjk;
+      index += 1;
+    }
+
+    return units;
+  }
+
+  /**
+   * Spread units evenly over the line window, the fallback used when no
+   * per-character timing is available. Unit i appears at start + i * step with
+   * step = (end - start) / count, so the first unit never starts before the
+   * line and the last one always starts inside it.
+   */
+  function distributeTiming(units, startMs, endMs) {
+    var list = Array.isArray(units) ? units : [];
+    var start = numberOr(startMs, 0);
+    var span = numberOr(endMs, start) - start;
+    var step = list.length ? span / list.length : 0;
+    return list.map(function (unit, i) {
+      return {
+        text: unit && typeof unit.text === 'string' ? unit.text : '',
+        spaceBefore: Boolean(unit && unit.spaceBefore),
+        appearAt: start + step * i,
+      };
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Layout                                                           */
+  /* ---------------------------------------------------------------- */
+
+  function estimateWidth(text, sizePx) {
+    var total = 0;
+    for (var i = 0; i < text.length; i += 1) {
+      total += CJK_RE.test(text.charAt(i)) ? sizePx : sizePx * 0.55;
+    }
+    return total;
+  }
+
+  function measureText(measure, text, sizePx) {
+    var width = typeof measure === 'function' ? measure(text, sizePx) : NaN;
+    if (!isFiniteNumber(width) || width < 0) {
+      return estimateWidth(text, sizePx);
+    }
+    return width;
+  }
+
+  /** Width of one unit, including the gap in front of a spaced unit. */
+  function unitWidth(measure, unit) {
+    var source = unit || {};
+    var text = typeof source.text === 'string' ? source.text : '';
+    var sizePx = isFiniteNumber(source.sizePx) ? source.sizePx : DEFAULT_MEASURE_PX;
+    var width = measureText(measure, text, sizePx);
+    if (source.spaceBefore) {
+      width += measureText(measure, ' ', sizePx);
+    }
+    return width;
+  }
+
+  function sumRange(widths, from, to) {
+    var total = 0;
+    for (var i = from; i < to; i += 1) {
+      total += widths[i];
+    }
+    return total;
+  }
+
+  /**
+   * Lay units out in one row, or in two balanced rows when the line is wider
+   * than maxWidthPx. Rows hold unit indices in their original order; a unit is
+   * never split, and the result never exceeds two rows.
+   */
+  function wrapRows(units, maxWidthPx, measure) {
+    var list = Array.isArray(units) ? units : [];
+    var count = list.length;
+    if (!count) {
+      return [];
+    }
+
+    var limit = numberOr(maxWidthPx, 0);
+    var widths = list.map(function (unit) {
+      return unitWidth(measure, unit);
+    });
+    var total = sumRange(widths, 0, count);
+    var indices = list.map(function (unit, i) {
+      return i;
+    });
+
+    if (count === 1 || total <= limit) {
+      return [indices];
+    }
+
+    var best = 1;
+    var bestDiff = Infinity;
+    for (var split = 1; split < count; split += 1) {
+      var diff = Math.abs(sumRange(widths, 0, split) - sumRange(widths, split, count));
+      if (diff < bestDiff - EPSILON) {
+        bestDiff = diff;
+        best = split;
+      }
+    }
+    return [indices.slice(0, best), indices.slice(best)];
+  }
+
+  /**
+   * Random left/right offset per row, capped at 32px. Two rows always differ
+   * by at least 24px so a wrapped line never looks like one block.
+   */
+  function rowOffsets(rowCount, rng) {
+    var count = Math.max(0, Math.floor(numberOr(rowCount, 0)));
+    var random = rngOr(rng);
+    var offsets = [];
+
+    for (var i = 0; i < count; i += 1) {
+      var value = (random() * 2 - 1) * MAX_ROW_OFFSET_PX;
+      if (i > 0) {
+        var previous = offsets[i - 1];
+        var guard = 0;
+        while (Math.abs(value - previous) < MIN_ROW_OFFSET_GAP_PX && guard < 16) {
+          value = (random() * 2 - 1) * MAX_ROW_OFFSET_PX;
+          guard += 1;
+        }
+        if (Math.abs(value - previous) < MIN_ROW_OFFSET_GAP_PX) {
+          value = previous >= 0 ? -MAX_ROW_OFFSET_PX : MAX_ROW_OFFSET_PX;
+        }
+      }
+      offsets.push(value);
+    }
+    return offsets;
+  }
+
+  /** Random yaw / pitch / roll around a random perspective centre. */
+  function pose3d(rng, opts) {
+    var random = rngOr(rng);
+    var options = opts || {};
+    return {
+      yaw: (random() * 2 - 1) * Math.abs(numberOr(options.yawMax, 0)),
+      pitch: (random() * 2 - 1) * Math.abs(numberOr(options.pitchMax, 0)),
+      roll: (random() * 2 - 1) * Math.abs(numberOr(options.rollMax, 0)),
+      pivotX: random(),
+      pivotY: random(),
+    };
+  }
+
+  /** CSS perspective distance for a strength in [0, 1]; 1 gives 900px. */
+  function perspectiveDistance(strength) {
+    var amount = clamp(numberOr(strength, 0), 0, 1);
+    if (amount <= 0) {
+      return FAR_PERSPECTIVE_PX;
+    }
+    return Math.min(FAR_PERSPECTIVE_PX, NEAR_PERSPECTIVE_PX / amount);
+  }
+
+  /**
+   * Random font sizes: off keeps the base size, wholeLine gives the whole line
+   * one varied size, perCharacter varies every unit on its own. Results are
+   * clamped to the 8..200px range.
+   */
+  function fontSizes(basePx, mode, variation, rng, unitCount) {
+    var base = numberOr(basePx, DEFAULT_BASE_PX);
+    var amount = Math.abs(numberOr(variation, 0));
+    var count = Math.max(0, Math.floor(numberOr(unitCount, 0)));
+    var random = rngOr(rng);
+    var unitPx = [];
+    var linePx = clampFont(base);
+    var i;
+
+    if (mode === 'wholeLine') {
+      linePx = clampFont(base * (1 + (random() * 2 - 1) * amount));
+      for (i = 0; i < count; i += 1) {
+        unitPx.push(linePx);
+      }
+    } else if (mode === 'perCharacter') {
+      for (i = 0; i < count; i += 1) {
+        unitPx.push(clampFont(base * (1 + (random() * 2 - 1) * amount)));
+      }
+    } else {
+      for (i = 0; i < count; i += 1) {
+        unitPx.push(linePx);
+      }
+    }
+
+    return { linePx: linePx, unitPx: unitPx };
+  }
+
+  function intersects(a, b) {
+    return a.x < b.x + b.width && a.x + a.width > b.x &&
+      a.y < b.y + b.height && a.y + a.height > b.y;
+  }
+
+  function collides(rect, rects) {
+    for (var i = 0; i < rects.length; i += 1) {
+      var other = rects[i];
+      if (!other) {
+        continue;
+      }
+      var box = {
+        x: numberOr(other.x, 0),
+        y: numberOr(other.y, 0),
+        width: numberOr(other.width, 0),
+        height: numberOr(other.height, 0),
+      };
+      if (intersects(rect, box)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Random spot for a line inside the work area: inside the margins and, once
+   * grown by `gap` on every side, clear of every occupied rectangle. Returns
+   * null when the line cannot fit or no attempt finds a free spot.
+   */
+  function placeLine(size, occupied, bounds, opts, rng) {
+    var box = bounds || {};
+    var options = opts || {};
+    var margin = Math.max(0, numberOr(options.margin, 0));
+    var gap = Math.max(0, numberOr(options.gap, 0));
+    var attempts = Math.max(1, Math.floor(numberOr(options.attempts, PLACEMENT_ATTEMPTS)));
+    var random = rngOr(rng);
+    var width = numberOr(size && size.width, 0);
+    var height = numberOr(size && size.height, 0);
+    var rects = Array.isArray(occupied) ? occupied : [];
+
+    var minX = margin;
+    var minY = margin;
+    var maxX = numberOr(box.width, 0) - margin - width;
+    var maxY = numberOr(box.height, 0) - margin - height;
+    if (maxX < minX || maxY < minY) {
+      return null;
+    }
+
+    for (var attempt = 0; attempt < attempts; attempt += 1) {
+      var x = clamp(minX + random() * (maxX - minX), minX, maxX);
+      var y = clamp(minY + random() * (maxY - minY), minY, maxY);
+      if (x + width > numberOr(box.width, 0) - margin || y + height > numberOr(box.height, 0) - margin) {
+        continue;
+      }
+      var grown = { x: x - gap, y: y - gap, width: width + gap * 2, height: height + gap * 2 };
+      if (collides(grown, rects)) {
+        continue;
+      }
+      return { x: x, y: y };
+    }
+    return null;
+  }
+
+  /** One of the selected exit effects, or 'fade' when nothing is selected. */
+  function pickExitEffect(selected, rng) {
+    var list = Array.isArray(selected)
+      ? selected.filter(function (id) { return typeof id === 'string' && id.length > 0; })
+      : [];
+    if (!list.length) {
+      return 'fade';
+    }
+    var random = rngOr(rng);
+    return list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+  }
+
+  /** Delay and duration of the next glitch twitch for a given interval. */
+  function glitchBurst(rng, intervalSeconds) {
+    var random = rngOr(rng);
+    var seconds = positive(intervalSeconds, 7);
+    return {
+      delayMs: seconds * 1000 * (0.6 + random() * 0.8),
+      durationMs: 120 + random() * 80,
+    };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Line model                                                       */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Playback window of a lyric line: four beats per line, then the track gap
+   * before the next one starts. Stage and engine share this so both agree on
+   * when a line begins.
+   *
+   * The track is NOT part of FL.data.defaults, so the caller has to hand it in
+   * on purpose. A stage that keeps the track in its own options must either
+   * merge it into the config it passes to buildLine (`config.track`), or pass
+   * explicit `source.startMs / source.endMs`. Without either, the built-in
+   * 96 BPM / 400ms gap defaults apply, which only match FL.data.demoTrack by
+   * coincidence: a different bpm would silently fall back to them.
+   */
+  function lineSchedule(index, track) {
+    var bpm = positive(track && track.bpm, DEFAULT_BPM);
+    var gapMs = Math.max(0, numberOr(track && track.lineGapMs, DEFAULT_LINE_GAP_MS));
+    var durationMs = Math.round(60000 / bpm * BEATS_PER_LINE);
+    var position = Math.max(0, Math.floor(numberOr(index, 0)));
+    var startMs = position * (durationMs + gapMs);
+    return { startMs: startMs, endMs: startMs + durationMs, durationMs: durationMs, gapMs: gapMs };
+  }
+
+  /** Explicit timing on the source wins; otherwise the schedule of the track. */
+  function resolveTiming(source, index, config) {
+    if (source && isFiniteNumber(source.startMs) && isFiniteNumber(source.endMs)) {
+      return { startMs: source.startMs, endMs: source.endMs };
+    }
+    return lineSchedule(index, config && config.track);
+  }
+
+  /** Beat length: config.beatMs, else the track bpm, else the 625ms default. */
+  function resolveBeatMs(config) {
+    if (config && isFiniteNumber(config.beatMs) && config.beatMs > 0) {
+      return config.beatMs;
+    }
+    var track = config && config.track;
+    if (track && isFiniteNumber(track.bpm) && track.bpm > 0) {
+      return 60000 / track.bpm;
+    }
+    return DEFAULT_BEAT_MS;
+  }
+
+  /**
+   * Build the model of one lyric line: units with their timing, size, jitter
+   * and energy, the row layout, the 3D pose and the exit effect. All geometry
+   * is in virtual pixels of the 1280x720 display.
+   */
+  function buildLine(source, index, config, rng, measure) {
+    var cfg = config || {};
+    var random = rngOr(rng);
+    var text = source && typeof source.text === 'string' ? source.text : '';
+    var translation = source && typeof source.translation === 'string' && source.translation.length
+      ? source.translation
+      : null;
+    var timing = resolveTiming(source, index, cfg);
+    var basePx = numberOr(cfg.fontSize, DEFAULT_BASE_PX);
+    var jitterPx = Math.abs(numberOr(cfg.jitterPixels, 0));
+    var jitterDeg = Math.abs(numberOr(cfg.jitterDegrees, 0));
+
+    var split = splitUnits(text);
+    var timed = distributeTiming(split, timing.startMs, timing.endMs);
+    var sizes = fontSizes(basePx, cfg.fontSizeVariationMode, cfg.fontSizeVariation, random, timed.length);
+
+    var units = timed.map(function (unit, i) {
+      var angle = random() * Math.PI * 2;
+      return {
+        text: unit.text,
+        spaceBefore: unit.spaceBefore,
+        appearAt: unit.appearAt,
+        sizePx: sizes.unitPx[i],
+        jitterX: (random() * 2 - 1) * jitterPx,
+        jitterY: (random() * 2 - 1) * jitterPx,
+        jitterDeg: (random() * 2 - 1) * jitterDeg,
+        energy: random(),
+        dirX: Math.cos(angle),
+        dirY: Math.sin(angle),
+        row: 0,
+      };
+    });
+
+    var stageWidth = numberOr(cfg.stageWidth, VIRTUAL_WIDTH);
+    var stageHeight = numberOr(cfg.stageHeight, VIRTUAL_HEIGHT);
+    var maxWidthPx = stageWidth * numberOr(cfg.maxWidthRatio, 0.6);
+    var rows = wrapRows(units, maxWidthPx, measure);
+    var rowWidths = [];
+    var rowHeights = [];
+    var height = 0;
+
+    rows.forEach(function (row, rowIndex) {
+      var width = 0;
+      var tallest = 0;
+      row.forEach(function (unitIndex) {
+        var unit = units[unitIndex];
+        unit.row = rowIndex;
+        width += unitWidth(measure, unit);
+        tallest = Math.max(tallest, unit.sizePx);
+      });
+      var rowHeight = tallest * LINE_HEIGHT_RATIO;
+      rowWidths.push(width);
+      rowHeights.push(rowHeight);
+      height += rowHeight;
+    });
+
+    var width = rowWidths.length ? Math.max.apply(null, rowWidths) : 0;
+    var showTranslation = Boolean(cfg.showTranslation) && translation !== null;
+    var translationPx = showTranslation ? clampFont(basePx * TRANSLATION_SIZE_RATIO) : 0;
+    var translationWidth = showTranslation ? measureText(measure, translation, translationPx) : 0;
+    if (showTranslation) {
+      height += translationPx * TRANSLATION_HEIGHT_RATIO;
+      // The translation is one more row of the same block, so the block is as
+      // wide as its widest row. placeLine constrains that width, which keeps
+      // the translation inside the margins instead of letting it hang over
+      // the right edge of the virtual display.
+      width = Math.max(width, translationWidth);
+    }
+
+    return {
+      index: index,
+      startMs: timing.startMs,
+      endMs: timing.endMs,
+      text: text,
+      translation: translation,
+      units: units,
+      rows: rows,
+      rowWidths: rowWidths,
+      rowHeights: rowHeights,
+      offsets: rowOffsets(rows.length, random),
+      pose: pose3d(random, {
+        yawMax: numberOr(cfg.perspectiveYawMax, 0),
+        pitchMax: numberOr(cfg.perspectivePitchMax, 0),
+        rollMax: numberOr(cfg.perspectiveRollMax, 0),
+      }),
+      exitEffect: pickExitEffect(cfg.exitEffects, random),
+      exitStartMs: null,
+      bursts: [],
+      width: width,
+      height: height,
+      linePx: sizes.linePx,
+      translationPx: translationPx,
+      translationWidth: translationWidth,
+      beatMs: resolveBeatMs(cfg),
+      maxWidthPx: maxWidthPx,
+      stageWidth: stageWidth,
+      stageHeight: stageHeight,
+    };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Frame sampling                                                   */
+  /* ---------------------------------------------------------------- */
+
+  /** Fast attack, slow release: the pulse a line gets on every beat. */
+  function beatEnvelope(time, beatMs) {
+    var phase = ((time % beatMs) + beatMs) % beatMs / beatMs;
+    var attack = 0.08;
+    if (phase < attack) {
+      return phase / attack;
+    }
+    var release = (phase - attack) / (1 - attack);
+    return Math.pow(1 - release, 2);
+  }
+
+  /**
+   * Burst window that contains `time`, or null. The window of a burst is
+   * [line.startMs + delayMs, + durationMs). A burst without an explicit `kind`
+   * takes BURST_KINDS[index % 3]: rgb, then slice, then static, then rgb again.
+   */
+  function activeBurst(line, time) {
+    var bursts = line && line.bursts;
+    if (!Array.isArray(bursts) || !bursts.length) {
+      return null;
+    }
+    var lineStart = numberOr(line.startMs, 0);
+    for (var i = 0; i < bursts.length; i += 1) {
+      var burst = bursts[i];
+      if (!burst) {
+        continue;
+      }
+      var from = lineStart + numberOr(burst.delayMs, 0);
+      var to = from + Math.max(0, numberOr(burst.durationMs, 0));
+      if (time >= from && time < to) {
+        return {
+          kind: typeof burst.kind === 'string' ? burst.kind : BURST_KINDS[i % BURST_KINDS.length],
+          progress: clamp01((time - from) / Math.max(1, to - from)),
+        };
+      }
+    }
+    return null;
+  }
+
+  /** Slice intensity of the glitchSlice exit: jumps in, then grows. */
+  function sliceLevel(progress) {
+    return Math.min(1, 0.3 + 0.7 * progress);
+  }
+
+  /**
+   * Sample one frame of a line at playback position tMs. Pure: the same line,
+   * time and config always produce the same frame, and nothing is mutated.
+   */
+  function sampleLine(line, tMs, config) {
+    var cfg = config || {};
+    var source = line || {};
+    var units = Array.isArray(source.units) ? source.units : [];
+    var entrance = cfg.entrance || {};
+    var time = numberOr(tMs, 0);
+    var speed = positive(cfg.speedMultiplier, 1);
+    var entranceMs = ENTRANCE_MS / speed;
+    var exitMs = EXIT_MS / speed;
+
+    var opacity = numberOr(cfg.opacity, 1);
+    var lineScale = 1;
+    var lineX = 0;
+    var lineY = 0;
+    var rgbSplit = 0;
+    var slice = 0;
+    var staticLevel = 0;
+
+    var amplitude = Math.abs(numberOr(cfg.floatAmplitude, 0));
+    var floatOmega = 2 * Math.PI * positive(cfg.floatSpeed, 1) / 1000;
+    var perCharacter = cfg.motionMode !== 'wholeLine';
+    if (amplitude > 0 && !perCharacter) {
+      lineX += Math.sin(floatOmega * time) * amplitude;
+      lineY += Math.cos(floatOmega * time) * amplitude;
+    }
+
+    var hasExit = isFiniteNumber(source.exitStartMs);
+    var exitProgress = hasExit ? clamp01((time - source.exitStartMs) / exitMs) : 0;
+    var exiting = hasExit && exitProgress > 0;
+    var effect = typeof source.exitEffect === 'string' ? source.exitEffect : 'fade';
+
+    var reactive = Boolean(cfg.musicReactive);
+    var intensity = Math.abs(numberOr(cfg.musicReactiveIntensity, 0));
+    if (reactive) {
+      lineScale += intensity * 0.6 * beatEnvelope(time, positive(source.beatMs, DEFAULT_BEAT_MS));
+    }
+
+    var count = units.length;
+    var stagger = 0.6;
+    var samples = [];
+
+    for (var i = 0; i < count; i += 1) {
+      var unit = units[i] || {};
+      var appearAt = numberOr(unit.appearAt, 0);
+      var progress = clamp01((time - appearAt) / entranceMs);
+      var visible = time >= appearAt;
+
+      var unitOpacity = visible ? progress : 0;
+      var scale = entrance.elastic ? easeOutBack(progress) : 1;
+      var rotateX = entrance.rotate ? (1 - easeOutCubic(progress)) * FLIP_DEGREES : 0;
+      var fly = entrance.flyIn ? (1 - easeOutCubic(progress)) * FLY_DISTANCE_PX : 0;
+      var dirX = numberOr(unit.dirX, 0);
+      var dirY = numberOr(unit.dirY, 0);
+      var x = numberOr(unit.jitterX, 0) + dirX * fly;
+      var y = numberOr(unit.jitterY, 0) + dirY * fly;
+      var rotate = numberOr(unit.jitterDeg, 0);
+      var blur = 0;
+      var glow = 0;
+
+      if (entrance.colorGlow) {
+        var since = time - appearAt;
+        if (since >= 0) {
+          glow = since >= GLOW_DECAY_MS
+            ? GLOW_REST
+            : GLOW_REST + (1 - GLOW_REST) * (1 - since / GLOW_DECAY_MS);
+        }
+      }
+
+      if (amplitude > 0 && perCharacter) {
+        x += Math.sin(floatOmega * time + i * 1.7) * amplitude;
+        y += Math.cos(floatOmega * time + i * 2.3) * amplitude;
+      }
+
+      if (reactive) {
+        scale *= 1 + (numberOr(unit.energy, 0.5) - 0.5) * 2 * intensity;
+      }
+
+      if (exiting) {
+        if (effect === 'scatter') {
+          x += dirX * exitProgress * 140;
+          y += dirY * exitProgress * 140;
+          rotate += exitProgress * 45 * (dirX >= 0 ? 1 : -1);
+          unitOpacity *= 1 - exitProgress;
+        } else if (effect === 'reversePerCharacter') {
+          var share = count > 1 ? i / (count - 1) : 0;
+          var back = clamp01(exitProgress * (1 + stagger) - share * stagger);
+          scale *= 1 - back;
+          rotateX += back * FLIP_DEGREES;
+          unitOpacity *= 1 - back;
+        } else if (effect === 'dust') {
+          var settle = exitProgress * exitProgress;
+          x += dirX * settle * 60;
+          y += dirY * settle * 60 - settle * 40;
+          scale *= 1 - 0.5 * exitProgress;
+          blur = exitProgress * 6;
+          unitOpacity *= 1 - exitProgress;
+        } else if (effect === 'glitchSlice') {
+          x += ((i % 3) - 1) * sliceLevel(exitProgress) * 18;
+        } else if (effect === 'glitchStatic') {
+          blur = exitProgress * 2;
+        }
+      }
+
+      samples.push({
+        scale: scale,
+        rotate: rotate,
+        rotateX: rotateX,
+        x: x,
+        y: y,
+        opacity: unitOpacity,
+        blur: blur,
+        glow: glow,
+      });
+    }
+
+    if (exiting) {
+      opacity *= 1 - exitProgress;
+      if (effect === 'floatUp') {
+        lineY -= exitProgress * 90;
+      } else if (effect === 'shrink') {
+        lineScale *= 1 - 0.6 * exitProgress;
+      } else if (effect === 'glitchRgbSplit') {
+        rgbSplit = Math.max(rgbSplit, Math.min(1, 0.4 + 0.6 * exitProgress));
+      } else if (effect === 'glitchSlice') {
+        slice = Math.max(slice, sliceLevel(exitProgress));
+      } else if (effect === 'glitchStatic') {
+        staticLevel = Math.max(staticLevel, Math.min(1, 0.35 + 0.65 * exitProgress));
+      }
+    }
+
+    var glitch = clamp01(numberOr(cfg.glitchIntensity, 0.5));
+    if (cfg.glitchPersistent) {
+      // Persistent glitch texture: a constant static baseline of half the
+      // configured intensity, on every frame. The stage renders it from
+      // line.static and must not add a second texture layer of its own.
+      staticLevel = Math.max(staticLevel, glitch * 0.5);
+    }
+    var burst = activeBurst(source, time);
+    if (burst) {
+      // A burst raises its own channel to the full configured intensity; a
+      // static burst additionally dims the line by 40% of that intensity.
+      if (burst.kind === 'rgb') {
+        rgbSplit = Math.max(rgbSplit, glitch);
+      } else if (burst.kind === 'slice') {
+        slice = Math.max(slice, glitch);
+      } else {
+        staticLevel = Math.max(staticLevel, glitch);
+        opacity *= 1 - 0.4 * glitch;
+      }
+    }
+
+    return {
+      line: {
+        opacity: opacity,
+        scale: lineScale,
+        x: lineX,
+        y: lineY,
+        rgbSplit: rgbSplit,
+        slice: slice,
+        static: staticLevel,
+      },
+      units: samples,
+    };
+  }
+
+  FL.engine = {
+    createRng: createRng,
+    splitUnits: splitUnits,
+    distributeTiming: distributeTiming,
+    wrapRows: wrapRows,
+    rowOffsets: rowOffsets,
+    pose3d: pose3d,
+    perspectiveDistance: perspectiveDistance,
+    fontSizes: fontSizes,
+    placeLine: placeLine,
+    pickExitEffect: pickExitEffect,
+    glitchBurst: glitchBurst,
+    buildLine: buildLine,
+    sampleLine: sampleLine,
+    lineSchedule: lineSchedule,
+  };
+}(globalThis));
+/* Demo data for the lyric stage: original sample lyrics, the product default
+ * configuration, the showcase preset, palettes, exit effects and the demo
+ * track. Constants only; nothing here touches the DOM. */
+(function (global) {
+  'use strict';
+
+  var FL = global.FL = global.FL || {};
+
+  FL.data = {
+    lyrics: [
+      { text: '夜色落在屏幕的边缘', translation: 'The night settles at the edge of the screen' },
+      { text: '每一个字都悄悄亮起', translation: 'Every word lights up quietly' },
+      { text: '光在空气里慢慢漂浮', translation: 'Light drifts slowly through the air' },
+      { text: '你听见了吗 the night is glowing', translation: 'Can you hear it? The night is glowing' },
+      { text: '让歌词替我说完这一句很长很长的心事', translation: 'Let the lyrics finish this long, long thought' },
+      { text: "Don't stop the music, don't stop", translation: '别停下音乐，别停下' },
+      { text: '把此刻唱给桌面听', translation: 'Sing this moment to the desktop' },
+      { text: '直到最后一个字散成星光', translation: 'Until the last word scatters into starlight' }
+    ],
+
+    defaults: {
+      fontSize: 56,
+      colorMode: 'single',
+      singleColor: '#FFFFFF',
+      palette: 'neon',
+      outlineEnabled: true,
+      outlineColor: '#0000FF',
+      outlineThickness: 0.52,
+      glowStrength: 0,
+      fontSizeVariationMode: 'wholeLine',
+      fontSizeVariation: 0.2,
+      opacity: 1,
+      speedMultiplier: 1.2,
+      jitterPixels: 3,
+      jitterDegrees: 5,
+      perspective3D: true,
+      perspectiveYawMax: 30,
+      perspectivePitchMax: 20,
+      perspectiveRollMax: 15,
+      perspectiveStrength: 1,
+      floatAmplitude: 5,
+      floatSpeed: 1.2,
+      motionMode: 'perCharacter',
+      entrance: { elastic: true, rotate: true, flyIn: true, colorGlow: true },
+      exitEffects: ['scatter', 'reversePerCharacter', 'dust'],
+      musicReactive: false,
+      musicReactiveIntensity: 0.1,
+      glitchBurst: false,
+      glitchIntervalSeconds: 7,
+      glitchPersistent: false,
+      glitchIntensity: 0.5,
+      maxVisibleLines: 2,
+      margin: 24,
+      gap: 16,
+      maxWidthRatio: 0.6,
+      showTranslation: false
+    },
+
+    showcase: {
+      colorMode: 'random',
+      palette: 'neon',
+      glowStrength: 0.6,
+      fontSizeVariationMode: 'perCharacter',
+      musicReactive: true,
+      musicReactiveIntensity: 0.18,
+      maxVisibleLines: 3
+    },
+
+    palettes: {
+      neon: ['#4FE3FF', '#FF5CD6', '#B57CFF', '#66FFB2', '#FFE45C'],
+      candy: ['#FF8FC7', '#FFC470', '#9BE564', '#6BD5FF', '#C49BFF'],
+      cool: ['#6EC6FF', '#7FE7C4', '#9C9BFF', '#B2F0FF', '#8AB4F8'],
+      warm: ['#FFB067', '#FF7A7A', '#FFD166', '#FF9E80', '#FFC2A1']
+    },
+
+    exitEffects: [
+      { id: 'fade', label: '淡出' },
+      { id: 'scatter', label: '逐字散开' },
+      { id: 'floatUp', label: '整行上浮' },
+      { id: 'shrink', label: '缩小' },
+      { id: 'reversePerCharacter', label: '逐字反向' },
+      { id: 'dust', label: '化作尘埃' },
+      { id: 'glitchRgbSplit', label: '故障色差' },
+      { id: 'glitchSlice', label: '故障切片' },
+      { id: 'glitchStatic', label: '故障雪花' }
+    ],
+
+    demoTrack: { title: '示例曲目', artist: 'FloatingLyrics 演示', bpm: 96, lineGapMs: 400, holdMs: 600 }
+  };
+}(globalThis));
+/* Lyric stage: the controller (configuration, timeline, line lifecycle) and
+ * the DOM renderer that draws the floating lines on a virtual 1280x720
+ * display.
+ *
+ * The controller is DOM free on purpose: createStage(null, options) runs the
+ * same timeline headless, which is what the unit tests drive. With a real
+ * container the view adds the scaled desktop, the lyric layer and, when
+ * asked for, the simulated taskbar widget.
+ *
+ * All geometry is in virtual pixels; the view scales the desktop with
+ * --stage-scale so nothing has to be recomputed on resize.
+ */
+(function (global) {
+  'use strict';
+
+  var FL = global.FL = global.FL || {};
+  var stage = FL.stage = FL.stage || {};
+
+  var VIRTUAL_WIDTH = 1280;
+  var VIRTUAL_HEIGHT = 720;
+  var TASKBAR_HEIGHT = 44;
+  var MIN_FRAME_MS = 16;        /* 60 FPS cap */
+  var MAX_STEP_MS = 250;        /* clamp a frame that came back from a stall */
+  var LOOP_GAP_MS = 2000;       /* silence before the lyrics start over */
+  var EXIT_MS = 600;            /* must match EXIT_MS in lyric-engine.js */
+  var ENTRANCE_MS = 420;        /* must match ENTRANCE_MS in lyric-engine.js */
+  var PLACEMENT_ATTEMPTS = 40;
+  var PLACEMENT_ATTEMPTS_WIDE = 160;
+  var RGB_SPLIT_PX = 6;
+  var SLICE_SHIFT_PX = 10;
+  var GLOW_RADIUS_PX = 26;
+  var GLOW_FLASH_PX = 22;
+  var STATIC_FLICKER_HZ = 45;
+  var OUTLINE_DIVISOR = 28;
+
+  /* Every numeric field the stage clamps, as [min, max]. */
+  var LIMITS = {
+    fontSize: [36, 120],
+    glowStrength: [0, 1],
+    fontSizeVariation: [0, 0.3],
+    perspectiveStrength: [0, 1],
+    floatAmplitude: [0, 16],
+    glitchIntervalSeconds: [3, 15],
+    musicReactiveIntensity: [0, 0.3],
+    maxVisibleLines: [1, 5]
+  };
+  var INTEGER_KEYS = ['maxVisibleLines'];
+
+  /* Fields that change the geometry of a line: changing one rebuilds the
+   * lines that are on screen so they are laid out and placed again. */
+  var LAYOUT_KEYS = [
+    'fontSize',
+    'fontSizeVariationMode',
+    'fontSizeVariation',
+    'showTranslation',
+    'maxWidthRatio',
+    'margin',
+    'gap'
+  ];
+
+  stage.instances = [];
+
+  /* ---------------------------------------------------------------- */
+  /* Small helpers                                                    */
+  /* ---------------------------------------------------------------- */
+
+  function isFiniteNumber(value) {
+    return typeof value === 'number' && isFinite(value);
+  }
+
+  function numberOr(value, fallback) {
+    return isFiniteNumber(value) ? value : fallback;
+  }
+
+  function positive(value, fallback) {
+    return isFiniteNumber(value) && value > 0 ? value : fallback;
+  }
+
+  function clamp(value, low, high) {
+    return value < low ? low : (value > high ? high : value);
+  }
+
+  function num(value) {
+    return String(Math.round(numberOr(value, 0) * 100) / 100);
+  }
+
+  function isElement(node) {
+    return Boolean(node) && typeof node === 'object' && typeof node.appendChild === 'function';
+  }
+
+  function normalizeExitEffects(value) {
+    var list = Array.isArray(value) ? value.filter(function (id) {
+      return typeof id === 'string' && id.length > 0;
+    }) : [];
+    return list.length ? list.slice() : ['fade'];
+  }
+
+  function dataDefaults() {
+    return FL.data && FL.data.defaults ? FL.data.defaults : {};
+  }
+
+  /** Copy a configuration, including the nested entrance object. */
+  function cloneConfig(config) {
+    var out = {};
+    Object.keys(config).forEach(function (key) {
+      out[key] = config[key];
+    });
+    out.entrance = Object.assign({}, config.entrance || {});
+    out.exitEffects = normalizeExitEffects(config.exitEffects);
+    return out;
+  }
+
+  /**
+   * Clamp a configuration object into the documented ranges. Pure: the input
+   * is never touched, a new object comes back, and an empty (or unusable)
+   * exit effect list falls back to ['fade'].
+   */
+  stage.clampConfig = function (config) {
+    var source = config && typeof config === 'object' ? config : {};
+    var out = {};
+    Object.keys(source).forEach(function (key) {
+      out[key] = source[key];
+    });
+    Object.keys(LIMITS).forEach(function (key) {
+      if (isFiniteNumber(out[key])) {
+        out[key] = clamp(out[key], LIMITS[key][0], LIMITS[key][1]);
+      }
+    });
+    INTEGER_KEYS.forEach(function (key) {
+      if (isFiniteNumber(out[key])) {
+        out[key] = Math.round(out[key]);
+      }
+    });
+    out.exitEffects = normalizeExitEffects(out.exitEffects);
+    return out;
+  };
+
+  /** Replace a non-numeric limit field with the product default. */
+  function sanitizeNumbers(config, fallback) {
+    Object.keys(LIMITS).forEach(function (key) {
+      if (!isFiniteNumber(config[key])) {
+        config[key] = isFiniteNumber(fallback[key]) ? fallback[key] : LIMITS[key][0];
+      }
+    });
+  }
+
+  /** A full, clamped configuration from whatever the caller handed in. */
+  function normalizeConfig(input) {
+    var defaults = dataDefaults();
+    var source = input && typeof input === 'object' ? input : {};
+    var merged = Object.assign({}, defaults, source);
+    merged.entrance = Object.assign({}, defaults.entrance, source.entrance || {});
+    sanitizeNumbers(merged, defaults);
+    return stage.clampConfig(merged);
+  }
+
+  /** Merge a partial update; dotted keys and the entrance object are merged. */
+  function mergeConfig(base, partial) {
+    var next = cloneConfig(base);
+    Object.keys(partial).forEach(function (key) {
+      var value = partial[key];
+      if (key.indexOf('.') > 0) {
+        var parts = key.split('.');
+        var cursor = next;
+        for (var i = 0; i < parts.length - 1; i += 1) {
+          var part = parts[i];
+          if (!cursor[part] || typeof cursor[part] !== 'object') {
+            cursor[part] = {};
+          }
+          cursor = cursor[part];
+        }
+        cursor[parts[parts.length - 1]] = value;
+        return;
+      }
+      if (key === 'entrance' && value && typeof value === 'object') {
+        next.entrance = Object.assign({}, next.entrance, value);
+        return;
+      }
+      if (key === 'exitEffects') {
+        next.exitEffects = normalizeExitEffects(value);
+        return;
+      }
+      next[key] = value;
+    });
+    return next;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Colours                                                          */
+  /* ---------------------------------------------------------------- */
+
+  function parseHex(value) {
+    var text = typeof value === 'string' ? value.replace('#', '') : '';
+    if (text.length === 3) {
+      text = text.charAt(0) + text.charAt(0) + text.charAt(1) + text.charAt(1) +
+        text.charAt(2) + text.charAt(2);
+    }
+    if (text.length !== 6) {
+      return null;
+    }
+    var parsed = parseInt(text, 16);
+    return isFinite(parsed) ? [(parsed >> 16) & 255, (parsed >> 8) & 255, parsed & 255] : null;
+  }
+
+  function toRgb(parts) {
+    return 'rgb(' + Math.round(parts[0]) + ',' + Math.round(parts[1]) + ',' + Math.round(parts[2]) + ')';
+  }
+
+  function blend(from, to, ratio) {
+    var a = parseHex(from);
+    var b = parseHex(to);
+    if (!a || !b) {
+      return from;
+    }
+    var t = clamp(ratio, 0, 1);
+    return toRgb([
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t
+    ]);
+  }
+
+  function paletteOf(config) {
+    var palettes = FL.data && FL.data.palettes ? FL.data.palettes : {};
+    var list = palettes[config.palette];
+    return Array.isArray(list) && list.length ? list : (palettes.neon || ['#FFFFFF']);
+  }
+
+  /** One colour per unit for the current colour mode. */
+  function unitColors(config, count, colorSeed) {
+    var palette = paletteOf(config);
+    var colors = [];
+    var i;
+    if (config.colorMode === 'single') {
+      for (i = 0; i < count; i += 1) {
+        colors.push(config.singleColor);
+      }
+      return colors;
+    }
+    if (config.colorMode === 'gradient') {
+      var stops = Math.max(1, palette.length - 1);
+      for (i = 0; i < count; i += 1) {
+        var t = count > 1 ? i / (count - 1) : 0;
+        var scaled = t * stops;
+        var index = Math.min(stops - 1, Math.floor(scaled));
+        colors.push(blend(palette[index], palette[index + 1], scaled - index));
+      }
+      return colors;
+    }
+    /* random: one palette colour per line */
+    var pick = palette[Math.min(palette.length - 1, Math.floor(colorSeed * palette.length))];
+    for (i = 0; i < count; i += 1) {
+      colors.push(pick);
+    }
+    return colors;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Stage controller                                                 */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Create a stage.
+   *
+   * @param {Element|null} container host element; null runs headless
+   * @param {Object} options { config, lyrics, track, seed, taskbar }
+   * @returns {Object} controller
+   */
+  stage.createStage = function (container, options) {
+    var opts = options || {};
+    var engine = FL.engine;
+    var lyrics = Array.isArray(opts.lyrics) ? opts.lyrics : [];
+    var track = opts.track && typeof opts.track === 'object' ? opts.track : {};
+    var withTaskbar = Boolean(opts.taskbar);
+    var rng = engine.createRng(numberOr(opts.seed, 1));
+    var baseConfig = normalizeConfig(opts.config);
+    var config = cloneConfig(baseConfig);
+    var records = [];
+    var handlers = { line: [], state: [], config: [] };
+    var positionMs = 0;
+    var playing = false;
+    var nextIndex = 0;
+    var nextBurstAtMs = 0;
+    var nextBurstDurationMs = 120;
+    var destroyed = false;
+    var view = null;
+    var measure = null;
+    var frameHandle = 0;
+    var lastFrameAt = 0;
+    var onScreen = true;
+
+    function hasDocument() {
+      return isElement(container) && Boolean(container.ownerDocument || global.document);
+    }
+
+    /* The reduced-motion media query wins over autoplay: the stage then
+     * lays the lines out once and never starts the frame loop. */
+    var reducedMotion = false;
+    if (hasDocument()) {
+      var hostDoc = container.ownerDocument || global.document;
+      var hostWin = hostDoc.defaultView || global;
+      reducedMotion = Boolean(hostWin.matchMedia &&
+        hostWin.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function emit(event, payload) {
+      var list = handlers[event] ? handlers[event].slice() : [];
+      for (var i = 0; i < list.length; i += 1) {
+        try {
+          list[i](payload);
+        } catch (error) {
+          /* a listener must never break the stage */
+        }
+      }
+    }
+
+    function scheduleOf(index) {
+      return engine.lineSchedule(index, track);
+    }
+
+    function holdMs() {
+      return Math.max(0, numberOr(track.holdMs, 0));
+    }
+
+    function totalDuration() {
+      if (!lyrics.length) {
+        return 0;
+      }
+      return scheduleOf(lyrics.length - 1).endMs + holdMs() + LOOP_GAP_MS;
+    }
+
+    function exitDuration() {
+      return EXIT_MS / positive(config.speedMultiplier, 1);
+    }
+
+    /* The engine only reads the track from config.track, so the stage hands
+     * it in together with the virtual display size. */
+    function engineConfig() {
+      return Object.assign({}, config, {
+        track: track,
+        stageWidth: VIRTUAL_WIDTH,
+        stageHeight: VIRTUAL_HEIGHT
+      });
+    }
+
+    function workArea() {
+      return {
+        width: VIRTUAL_WIDTH,
+        height: VIRTUAL_HEIGHT - (withTaskbar ? TASKBAR_HEIGHT : 0)
+      };
+    }
+
+    /* -------------------------------------------------------------- */
+    /* Line lifecycle                                                 */
+    /* -------------------------------------------------------------- */
+
+    function occupiedRects() {
+      return records.map(function (record) {
+        return { x: record.x, y: record.y, width: record.width, height: record.height };
+      });
+    }
+
+    function fallbackSpot(size, box) {
+      return {
+        x: Math.max(0, (box.width - size.width) / 2),
+        y: Math.max(0, (box.height - size.height) / 2)
+      };
+    }
+
+    /**
+     * A free spot for a line. placeLine may return null (a very wide block
+     * with the translation on, a crowded stage), so the stage widens the
+     * search step by step and finally centres the line instead of throwing.
+     */
+    function findSpot(size, occupied) {
+      var box = workArea();
+      var margin = Math.max(0, numberOr(config.margin, 0));
+      var gap = Math.max(0, numberOr(config.gap, 0));
+      var attempts = [
+        { margin: margin, gap: gap, attempts: PLACEMENT_ATTEMPTS },
+        { margin: margin, gap: 0, attempts: PLACEMENT_ATTEMPTS_WIDE },
+        { margin: 0, gap: 0, attempts: PLACEMENT_ATTEMPTS_WIDE }
+      ];
+      for (var i = 0; i < attempts.length; i += 1) {
+        var spot = engine.placeLine(size, occupied, box, attempts[i], rng);
+        if (spot) {
+          return spot;
+        }
+      }
+      var free = engine.placeLine(size, [], box, attempts[2], rng);
+      return free || fallbackSpot(size, box);
+    }
+
+    /* Glitch bursts run on the playback clock, not per line: the demo lines
+     * live about 3 seconds while the default interval is 7, so a per-line
+     * schedule would never fire. nextBurstAtMs is the next twitch; every line
+     * that is on screen at that moment shows it. */
+    function resetBurstClock() {
+      var burst = engine.glitchBurst(rng, config.glitchIntervalSeconds);
+      nextBurstAtMs = positionMs + positive(burst.delayMs, 1000);
+      nextBurstDurationMs = positive(burst.durationMs, 120);
+    }
+
+    function hasBurstAt(record, atMs) {
+      var bursts = record.bursts || (record.bursts = []);
+      for (var i = 0; i < bursts.length; i += 1) {
+        if (Math.abs(record.startMs + bursts[i].delayMs - atMs) < 1e-6) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /** Hang the burst at atMs on a line; delayMs is relative to line.startMs. */
+    function attachBurst(record, atMs) {
+      if (atMs < record.startMs) {
+        return;
+      }
+      if (!record.bursts) {
+        record.bursts = [];
+      }
+      if (hasBurstAt(record, atMs)) {
+        return;
+      }
+      record.bursts.push({
+        delayMs: atMs - record.startMs,
+        durationMs: nextBurstDurationMs
+      });
+    }
+
+    /** A line that has just been built takes the pending burst if it fits. */
+    function attachPendingBurst(record) {
+      record.bursts = [];
+      if (!config.glitchBurst || reducedMotion) {
+        return;
+      }
+      if (nextBurstAtMs >= record.startMs && nextBurstAtMs < record.endMs + holdMs()) {
+        attachBurst(record, nextBurstAtMs);
+      }
+    }
+
+    /** The playhead reached the next twitch: hand it to every line on screen. */
+    function pumpBursts() {
+      if (!config.glitchBurst || reducedMotion) {
+        return;
+      }
+      var guard = 0;
+      while (positionMs >= nextBurstAtMs && guard < 8) {
+        for (var i = 0; i < records.length; i += 1) {
+          attachBurst(records[i], nextBurstAtMs);
+        }
+        var burst = engine.glitchBurst(rng, config.glitchIntervalSeconds);
+        nextBurstAtMs += positive(burst.delayMs, 1000);
+        nextBurstDurationMs = positive(burst.durationMs, 120);
+        guard += 1;
+      }
+    }
+
+    function clearBursts() {
+      records.forEach(function (record) {
+        record.bursts = [];
+      });
+    }
+
+    function spawnLine(index) {
+      var model = engine.buildLine(lyrics[index], index, engineConfig(), rng, measure);
+      var spot = findSpot({ width: model.width, height: model.height }, occupiedRects());
+      model.x = spot.x;
+      model.y = spot.y;
+      model.colorSeed = rng();
+      records.push(model);
+      attachPendingBurst(model);
+      if (view) {
+        view.addLine(model, config);
+      }
+      emit('line', {
+        index: index,
+        text: model.text,
+        startMs: model.startMs,
+        endMs: model.endMs
+      });
+      return model;
+    }
+
+    function removeRecord(index) {
+      var record = records[index];
+      if (!record) {
+        return;
+      }
+      records.splice(index, 1);
+      if (view) {
+        view.removeLine(record);
+      }
+    }
+
+    function clearRecords() {
+      while (records.length) {
+        removeRecord(records.length - 1);
+      }
+    }
+
+    function beginExit(record, at) {
+      if (isFiniteNumber(record.exitStartMs)) {
+        return;
+      }
+      record.exitStartMs = at;
+      /* The effect is picked when the line leaves, so a change of the exit
+       * effects setting is honoured by lines that are already on screen. */
+      record.exitEffect = engine.pickExitEffect(config.exitEffects, rng);
+    }
+
+    function dropFinishedExits() {
+      var limit = exitDuration();
+      for (var i = records.length - 1; i >= 0; i -= 1) {
+        var record = records[i];
+        if (isFiniteNumber(record.exitStartMs) && positionMs - record.exitStartMs >= limit) {
+          removeRecord(i);
+        }
+      }
+    }
+
+    function visibleRecords() {
+      return records.filter(function (record) {
+        return !isFiniteNumber(record.exitStartMs);
+      });
+    }
+
+    function enforceMaxVisible() {
+      var live = visibleRecords();
+      var extra = live.length - config.maxVisibleLines;
+      for (var i = 0; i < extra; i += 1) {
+        beginExit(live[i], positionMs);
+      }
+    }
+
+    /* Hard cap so the stage can never hold more nodes than the visible lines
+     * plus the one that is on its way out. */
+    function enforceNodeCap() {
+      var cap = config.maxVisibleLines + 1;
+      while (records.length > cap) {
+        var victim = -1;
+        for (var i = 0; i < records.length; i += 1) {
+          if (isFiniteNumber(records[i].exitStartMs)) {
+            victim = i;
+            break;
+          }
+        }
+        removeRecord(victim < 0 ? 0 : victim);
+      }
+    }
+
+    /** Bring the stage in line with the playhead: spawn, expire, cap. */
+    function sync() {
+      dropFinishedExits();
+      while (nextIndex < lyrics.length && scheduleOf(nextIndex).startMs <= positionMs) {
+        spawnLine(nextIndex);
+        nextIndex += 1;
+      }
+      pumpBursts();
+      for (var i = 0; i < records.length; i += 1) {
+        var record = records[i];
+        if (!isFiniteNumber(record.exitStartMs) && positionMs >= record.endMs + holdMs()) {
+          beginExit(record, record.endMs + holdMs());
+        }
+      }
+      enforceMaxVisible();
+      dropFinishedExits();
+      enforceNodeCap();
+    }
+
+    function startedIndex() {
+      var started = -1;
+      for (var i = 0; i < lyrics.length; i += 1) {
+        if (scheduleOf(i).startMs <= positionMs) {
+          started = i;
+        } else {
+          break;
+        }
+      }
+      return started;
+    }
+
+    /** Drop everything and lay out the lines that belong at the playhead. */
+    function respawnFromPosition() {
+      clearRecords();
+      var started = startedIndex();
+      nextIndex = started + 1;
+      var first = Math.max(0, started - config.maxVisibleLines + 1);
+      for (var i = first; i <= started; i += 1) {
+        spawnLine(i);
+      }
+      sync();
+    }
+
+    /** Reduced motion: the first lines, laid out once, no animation. */
+    function layoutStatic() {
+      clearRecords();
+      nextIndex = 0;
+      positionMs = 0;
+      var count = Math.min(config.maxVisibleLines, lyrics.length);
+      for (var i = 0; i < count; i += 1) {
+        spawnLine(i);
+      }
+    }
+
+    /**
+     * Reduced motion: keep the playhead and lay out the lines that belong to
+     * it. Nothing animates, so a line that is already on its way out cannot
+     * play its exit and would linger fully visible: it is dropped at once.
+     */
+    function layoutAtPlayhead() {
+      respawnFromPosition();
+      for (var i = records.length - 1; i >= 0; i -= 1) {
+        if (isFiniteNumber(records[i].exitStartMs)) {
+          removeRecord(i);
+        }
+      }
+    }
+
+    function settledTime(record) {
+      var units = record.units || [];
+      var last = units.length ? units[units.length - 1].appearAt : record.startMs;
+      var entrance = ENTRANCE_MS / positive(config.speedMultiplier, 1);
+      return Math.min(last + entrance + 10, record.endMs);
+    }
+
+    function render() {
+      if (!view) {
+        return;
+      }
+      var cfg = engineConfig();
+      for (var i = 0; i < records.length; i += 1) {
+        var record = records[i];
+        var time = reducedMotion ? settledTime(record) : positionMs;
+        view.updateLine(record, engine.sampleLine(record, time, cfg), config, time);
+      }
+      view.setProgress(positionMs, totalDuration());
+    }
+
+    /* -------------------------------------------------------------- */
+    /* Frame loop                                                     */
+    /* -------------------------------------------------------------- */
+
+    function requestFrame() {
+      if (!frameHandle && global.requestAnimationFrame) {
+        frameHandle = global.requestAnimationFrame(onFrame);
+      }
+    }
+
+    function stopLoop() {
+      if (frameHandle && global.cancelAnimationFrame) {
+        global.cancelAnimationFrame(frameHandle);
+      }
+      frameHandle = 0;
+      lastFrameAt = 0;
+    }
+
+    function startLoop() {
+      lastFrameAt = 0;
+      if (playing && onScreen && !reducedMotion && !destroyed) {
+        requestFrame();
+      }
+    }
+
+    function onFrame(now) {
+      frameHandle = 0;
+      if (destroyed || !playing || !onScreen || reducedMotion) {
+        return;
+      }
+      var since = now - lastFrameAt;
+      if (lastFrameAt && since < MIN_FRAME_MS) {
+        requestFrame();
+        return;
+      }
+      var step = lastFrameAt ? Math.min(MAX_STEP_MS, since) : 0;
+      lastFrameAt = now;
+      try {
+        advance(step);
+      } finally {
+        /* Keep the loop alive even if one frame could not be rendered. */
+        requestFrame();
+      }
+    }
+
+    /* -------------------------------------------------------------- */
+    /* Controller                                                     */
+    /* -------------------------------------------------------------- */
+
+    function setPlaying(value) {
+      if (playing === value) {
+        return;
+      }
+      playing = value;
+      if (view) {
+        view.setPlaying(playing);
+      }
+      emit('state', { playing: playing });
+      if (playing) {
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    }
+
+    function applyConfig(next) {
+      var before = config;
+      config = stage.clampConfig(next);
+      var rebuild = LAYOUT_KEYS.some(function (key) {
+        return before[key] !== config[key];
+      });
+      if (!config.glitchBurst) {
+        clearBursts();
+      } else if (before.glitchBurst !== config.glitchBurst ||
+        before.glitchIntervalSeconds !== config.glitchIntervalSeconds) {
+        /* The clock restarts from the playhead; bursts already handed out stay. */
+        resetBurstClock();
+      }
+      if (reducedMotion) {
+        layoutAtPlayhead();
+      } else if (rebuild) {
+        respawnFromPosition();
+      } else if (config.maxVisibleLines !== before.maxVisibleLines) {
+        sync();
+      }
+      if (view) {
+        view.applyConfig(config, records);
+      }
+      render();
+      emit('config', cloneConfig(config));
+    }
+
+    function setConfig(partial) {
+      if (destroyed || !partial || typeof partial !== 'object') {
+        return;
+      }
+      var merged = mergeConfig(config, partial);
+      sanitizeNumbers(merged, dataDefaults());
+      applyConfig(merged);
+    }
+
+    function resetConfig() {
+      if (destroyed) {
+        return;
+      }
+      applyConfig(cloneConfig(baseConfig));
+    }
+
+    function getConfig() {
+      return cloneConfig(config);
+    }
+
+    function seek(ms) {
+      if (destroyed) {
+        return;
+      }
+      positionMs = clamp(numberOr(ms, 0), 0, totalDuration());
+      resetBurstClock();
+      if (reducedMotion) {
+        layoutAtPlayhead();
+      } else {
+        respawnFromPosition();
+      }
+      render();
+    }
+
+    function advance(ms) {
+      if (destroyed) {
+        return;
+      }
+      positionMs += Math.max(0, numberOr(ms, 0));
+      var total = totalDuration();
+      if (total > 0 && positionMs >= total) {
+        positionMs = positionMs % total;
+        resetBurstClock();
+        if (reducedMotion) {
+          layoutAtPlayhead();
+        } else {
+          respawnFromPosition();
+        }
+      } else {
+        sync();
+      }
+      render();
+    }
+
+    function step(index) {
+      if (destroyed || !lyrics.length) {
+        return;
+      }
+      var target = clamp(index, 0, lyrics.length - 1);
+      seek(scheduleOf(target).startMs);
+    }
+
+    function currentIndex() {
+      var started = startedIndex();
+      return started < 0 ? 0 : started;
+    }
+
+    function getState() {
+      return {
+        playing: playing,
+        positionMs: positionMs,
+        visibleLines: records.length
+      };
+    }
+
+    function on(event, handler) {
+      if (!handlers[event] || typeof handler !== 'function') {
+        return function () {};
+      }
+      handlers[event].push(handler);
+      return function () {
+        var list = handlers[event];
+        var index = list.indexOf(handler);
+        if (index >= 0) {
+          list.splice(index, 1);
+        }
+      };
+    }
+
+    function destroy() {
+      if (destroyed) {
+        return;
+      }
+      destroyed = true;
+      stopLoop();
+      clearRecords();
+      if (view) {
+        view.destroy();
+        view = null;
+      }
+      Object.keys(handlers).forEach(function (event) {
+        handlers[event] = [];
+      });
+      var index = stage.instances.indexOf(controller);
+      if (index >= 0) {
+        stage.instances.splice(index, 1);
+      }
+    }
+
+    function setOnScreen(value) {
+      onScreen = Boolean(value);
+      if (onScreen) {
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    }
+
+    /** Re-lay out everything at the playhead (used after web fonts load). */
+    function refresh() {
+      if (destroyed) {
+        return;
+      }
+      if (reducedMotion) {
+        layoutAtPlayhead();
+      } else {
+        respawnFromPosition();
+      }
+      render();
+    }
+
+    var controller = {
+      container: isElement(container) ? container : null,
+      setConfig: setConfig,
+      resetConfig: resetConfig,
+      getConfig: getConfig,
+      play: function () { setPlaying(true); },
+      pause: function () { setPlaying(false); },
+      toggle: function () { setPlaying(!playing); },
+      next: function () { step(currentIndex() + 1); },
+      prev: function () { step(currentIndex() - 1); },
+      seek: seek,
+      advance: advance,
+      getState: getState,
+      getIndex: currentIndex,
+      getLines: function () { return records.slice(); },
+      setOnScreen: setOnScreen,
+      refresh: refresh,
+      on: on,
+      destroy: destroy
+    };
+
+    if (hasDocument()) {
+      view = createView(container, controller, {
+        track: track,
+        taskbar: withTaskbar
+      });
+      measure = view.measure;
+    }
+
+    stage.instances.push(controller);
+
+    if (lyrics.length) {
+      resetBurstClock();
+      if (reducedMotion) {
+        layoutStatic();
+        render();
+      } else {
+        sync();
+        render();
+        playing = opts.autoplay !== false;
+        if (view) {
+          view.setPlaying(playing);
+        }
+        if (playing) {
+          startLoop();
+        }
+      }
+    }
+
+    return controller;
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* DOM view                                                         */
+  /* ---------------------------------------------------------------- */
+
+  function createView(container, controller, options) {
+    var doc = container.ownerDocument || global.document;
+    var win = doc.defaultView || global;
+    var taskbar = Boolean(options.taskbar);
+    var track = options.track || {};
+    var widthCache = {};
+    var fontFamily = '';
+    var context = null;
+    var probe = null;
+    var observers = [];
+
+    var stageEl = doc.createElement('div');
+    stageEl.className = 'fl-stage';
+    var desktop = doc.createElement('div');
+    desktop.className = 'fl-stage-desktop';
+    var layer = doc.createElement('div');
+    layer.className = 'fl-stage-layer';
+    desktop.appendChild(layer);
+    stageEl.appendChild(desktop);
+
+    function el(tag, className) {
+      var node = doc.createElement(tag);
+      node.className = className;
+      return node;
+    }
+
+    function readFontFamily() {
+      if (!probe) {
+        return '';
+      }
+      try {
+        return win.getComputedStyle(probe).fontFamily || '';
+      } catch (error) {
+        return '';
+      }
+    }
+
+    function measure(text, sizePx) {
+      var key = sizePx + '|' + text;
+      if (Object.prototype.hasOwnProperty.call(widthCache, key)) {
+        return widthCache[key];
+      }
+      if (!context) {
+        var canvas = doc.createElement('canvas');
+        context = canvas.getContext ? canvas.getContext('2d') : null;
+      }
+      var width = NaN;
+      if (context) {
+        context.font = '600 ' + sizePx + 'px ' + (fontFamily || 'sans-serif');
+        width = context.measureText(text).width;
+      }
+      if (!isFiniteNumber(width)) {
+        /* the engine falls back to its own estimator */
+        return NaN;
+      }
+      widthCache[key] = width;
+      return width;
+    }
+
+    function applyScale(width) {
+      if (!(width > 0)) {
+        return;
+      }
+      stageEl.style.setProperty('--stage-scale', String(width / VIRTUAL_WIDTH));
+    }
+
+    function setStyle(node, property, value) {
+      var cache = node.__flStyle || (node.__flStyle = {});
+      if (cache[property] === value) {
+        return;
+      }
+      cache[property] = value;
+      node.style[property] = value;
+    }
+
+    function strokeFor(unit, config) {
+      if (!config.outlineEnabled) {
+        return '0px transparent';
+      }
+      var width = unit.sizePx * numberOr(config.outlineThickness, 0) / OUTLINE_DIVISOR;
+      return width > 0 ? num(width) + 'px ' + config.outlineColor : '0px transparent';
+    }
+
+    function styleLine(record, config) {
+      var colors = unitColors(config, record.units.length, record.colorSeed || 0);
+      record.colors = colors;
+      for (var i = 0; i < record.unitEls.length; i += 1) {
+        var unit = record.units[i];
+        var node = record.unitEls[i];
+        node.style.color = colors[i];
+        node.style.setProperty('-webkit-text-stroke', strokeFor(unit, config));
+      }
+      if (record.translationEl) {
+        record.translationEl.style.color = colors.length ? colors[0] : config.singleColor;
+      }
+    }
+
+    function addLine(record, config) {
+      var lineEl = el('div', 'fl-line');
+      lineEl.style.left = num(record.x) + 'px';
+      lineEl.style.top = num(record.y) + 'px';
+      lineEl.style.width = num(record.width) + 'px';
+      lineEl.style.height = num(record.height) + 'px';
+      lineEl.style.transformOrigin = num(record.pose.pivotX * 100) + '% ' +
+        num(record.pose.pivotY * 100) + '%';
+
+      record.unitEls = [];
+      var top = 0;
+      record.rows.forEach(function (row, rowIndex) {
+        var rowEl = el('div', 'fl-row');
+        rowEl.style.top = num(top) + 'px';
+        rowEl.style.left = num((record.width - record.rowWidths[rowIndex]) / 2 +
+          numberOr(record.offsets[rowIndex], 0)) + 'px';
+        rowEl.style.height = num(record.rowHeights[rowIndex]) + 'px';
+        rowEl.style.lineHeight = num(record.rowHeights[rowIndex]) + 'px';
+        row.forEach(function (unitIndex) {
+          var unit = record.units[unitIndex];
+          var node = el('span', 'fl-unit');
+          node.textContent = unit.text;
+          node.style.fontSize = num(unit.sizePx) + 'px';
+          if (unit.spaceBefore) {
+            var space = measure(' ', unit.sizePx);
+            node.style.marginLeft = num(isFiniteNumber(space) ? space : unit.sizePx * 0.3) + 'px';
+          }
+          rowEl.appendChild(node);
+          record.unitEls[unitIndex] = node;
+        });
+        lineEl.appendChild(rowEl);
+        top += record.rowHeights[rowIndex];
+      });
+
+      record.translationEl = null;
+      if (record.translation && record.translationPx > 0) {
+        var translation = el('div', 'fl-translation');
+        translation.textContent = record.translation;
+        translation.style.top = num(top) + 'px';
+        translation.style.width = num(record.width) + 'px';
+        translation.style.height = num(record.translationPx * 1.4) + 'px';
+        translation.style.lineHeight = num(record.translationPx * 1.4) + 'px';
+        translation.style.fontSize = num(record.translationPx) + 'px';
+        lineEl.appendChild(translation);
+        record.translationEl = translation;
+      }
+
+      record.el = lineEl;
+      styleLine(record, config);
+      layer.appendChild(lineEl);
+    }
+
+    function removeLine(record) {
+      if (record.el && record.el.parentNode) {
+        record.el.parentNode.removeChild(record.el);
+      }
+      record.el = null;
+      record.unitEls = [];
+      record.translationEl = null;
+    }
+
+    function shadowFor(record, index, sample, lineFrame, config) {
+      var parts = [];
+      var color = record.colors && record.colors[index] ? record.colors[index] : '#FFFFFF';
+      var strength = numberOr(config.glowStrength, 0);
+      var flash = config.entrance && config.entrance.colorGlow
+        ? Math.max(0, numberOr(sample.glow, 0) - 0.35) / 0.65
+        : 0;
+      if (strength > 0 || flash > 0) {
+        var level = sample.glow > 0 ? sample.glow : 1;
+        var radius = strength * GLOW_RADIUS_PX * (0.4 + 0.6 * level) + flash * GLOW_FLASH_PX;
+        if (radius > 0.2) {
+          parts.push('0 0 ' + num(radius) + 'px ' + color);
+        }
+      }
+      if (lineFrame.rgbSplit > 0) {
+        var shift = lineFrame.rgbSplit * RGB_SPLIT_PX;
+        parts.push(num(-shift) + 'px 0 0 rgba(255,0,90,0.9)');
+        parts.push(num(shift) + 'px 0 0 rgba(0,255,240,0.9)');
+      }
+      return parts.join(',');
+    }
+
+    function updateLine(record, frame, config, time) {
+      if (!record.el) {
+        return;
+      }
+      var lineFrame = frame.line;
+      var transform = 'translate3d(' + num(lineFrame.x) + 'px,' + num(lineFrame.y) + 'px,0)';
+      if (config.perspective3D) {
+        transform = 'perspective(' + num(FL.engine.perspectiveDistance(config.perspectiveStrength)) +
+          'px) rotateX(' + num(record.pose.pitch) + 'deg) rotateY(' + num(record.pose.yaw) +
+          'deg) rotateZ(' + num(record.pose.roll) + 'deg) ' + transform;
+      }
+      transform += ' scale(' + num(lineFrame.scale) + ')';
+      setStyle(record.el, 'transform', transform);
+      setStyle(record.el, 'opacity', num(lineFrame.opacity));
+
+      /* The engine owns the static texture level; the stage only renders it,
+       * with a flicker so the noise does not look frozen. */
+      var flicker = 0.72 + 0.28 * Math.abs(Math.sin(numberOr(time, 0) / 1000 * STATIC_FLICKER_HZ));
+      var staticLevel = lineFrame.static > 0 ? lineFrame.static * flicker : 0;
+      if (record.staticLevel !== staticLevel) {
+        record.staticLevel = staticLevel;
+        record.el.style.setProperty('--fl-static', num(staticLevel));
+      }
+
+      for (var i = 0; i < record.unitEls.length; i += 1) {
+        var sample = frame.units[i] || {};
+        var node = record.unitEls[i];
+        var x = numberOr(sample.x, 0);
+        var y = numberOr(sample.y, 0);
+        if (lineFrame.slice > 0) {
+          x += ((i % 3) - 1) * lineFrame.slice * SLICE_SHIFT_PX;
+        }
+        var unitTransform = 'translate3d(' + num(x) + 'px,' + num(y) + 'px,0)';
+        if (sample.rotateX) {
+          unitTransform += ' rotateX(' + num(sample.rotateX) + 'deg)';
+        }
+        if (sample.rotate) {
+          unitTransform += ' rotate(' + num(sample.rotate) + 'deg)';
+        }
+        unitTransform += ' scale(' + num(numberOr(sample.scale, 1)) + ')';
+        setStyle(node, 'transform', unitTransform);
+        setStyle(node, 'opacity', num(numberOr(sample.opacity, 1)));
+        setStyle(node, 'filter', sample.blur > 0.05 ? 'blur(' + num(sample.blur) + 'px)' : '');
+        setStyle(node, 'textShadow', shadowFor(record, i, sample, lineFrame, config));
+      }
+    }
+
+    function applyConfig(config, records) {
+      for (var i = 0; i < records.length; i += 1) {
+        if (records[i].el) {
+          styleLine(records[i], config);
+        }
+      }
+    }
+
+    /* ---- taskbar widget ------------------------------------------ */
+
+    var widget = null;
+
+    function icon(path) {
+      var svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      var shape = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+      shape.setAttribute('d', path);
+      shape.setAttribute('fill', 'currentColor');
+      svg.appendChild(shape);
+      return svg;
+    }
+
+    function widgetButton(label, action, path, onClick) {
+      var button = el('button', action === 'toggle' ? 'fl-widget-btn fl-widget-toggle' : 'fl-widget-btn');
+      button.type = 'button';
+      button.setAttribute('aria-label', label);
+      /* Stable hooks: the label of the play button follows the state, so
+       * tests and later code address the buttons by data-action. */
+      button.setAttribute('data-action', action);
+      button.appendChild(icon(path));
+      button.addEventListener('click', onClick);
+      return button;
+    }
+
+    function buildTaskbar() {
+      var bar = el('div', 'fl-stage-taskbar');
+      var box = el('div', 'fl-widget');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', '任务栏小组件模拟');
+
+      var cover = el('div', 'fl-widget-cover');
+      cover.setAttribute('aria-hidden', 'true');
+
+      var meta = el('div', 'fl-widget-meta');
+      var title = el('span', 'fl-widget-title');
+      title.textContent = typeof track.title === 'string' ? track.title : '';
+      var artist = el('span', 'fl-widget-artist');
+      artist.textContent = typeof track.artist === 'string' ? track.artist : '';
+      meta.appendChild(title);
+      meta.appendChild(artist);
+
+      var previous = widgetButton('上一曲', 'prev', 'M6 5h2v14H6zM20 5v14L9 12z', function () {
+        controller.prev();
+      });
+      var playButton = widgetButton('播放', 'toggle', 'M8 5v14l11-7z', function () {
+        controller.toggle();
+      });
+      var nextButton = widgetButton('下一曲', 'next', 'M16 5h2v14h-2zM4 5l11 7-11 7z', function () {
+        controller.next();
+      });
+
+      var progress = el('div', 'fl-widget-progress');
+      progress.setAttribute('role', 'progressbar');
+      progress.setAttribute('aria-label', '播放进度');
+      progress.setAttribute('aria-valuemin', '0');
+      progress.setAttribute('aria-valuemax', '100');
+      progress.setAttribute('aria-valuenow', '0');
+      var fill = el('div', 'fl-widget-progress-fill');
+      progress.appendChild(fill);
+
+      box.appendChild(cover);
+      box.appendChild(meta);
+      box.appendChild(previous);
+      box.appendChild(playButton);
+      box.appendChild(nextButton);
+      box.appendChild(progress);
+      bar.appendChild(box);
+      desktop.appendChild(bar);
+
+      widget = {
+        button: playButton,
+        fill: fill,
+        progress: progress,
+        percent: -1,
+        playing: null
+      };
+    }
+
+    function setPlaying(playing) {
+      if (!widget || widget.playing === playing) {
+        return;
+      }
+      widget.playing = playing;
+      widget.button.setAttribute('aria-label', playing ? '暂停' : '播放');
+      var glyph = widget.button.querySelector('path');
+      if (glyph) {
+        glyph.setAttribute('d', playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
+      }
+    }
+
+    function setProgress(positionMs, totalMs) {
+      if (!widget) {
+        return;
+      }
+      var ratio = totalMs > 0 ? clamp(positionMs / totalMs, 0, 1) : 0;
+      var percent = Math.round(ratio * 100);
+      if (percent === widget.percent) {
+        return;
+      }
+      widget.percent = percent;
+      widget.fill.style.width = percent + '%';
+      widget.progress.setAttribute('aria-valuenow', String(percent));
+    }
+
+    function destroy() {
+      observers.forEach(function (observer) {
+        if (observer && typeof observer.disconnect === 'function') {
+          observer.disconnect();
+        }
+      });
+      observers = [];
+      if (stageEl.parentNode) {
+        stageEl.parentNode.removeChild(stageEl);
+      }
+    }
+
+    /* ---- wiring --------------------------------------------------- */
+
+    probe = el('span', 'fl-measure');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.textContent = ' ';
+    desktop.appendChild(probe);
+
+    if (taskbar) {
+      buildTaskbar();
+    }
+
+    container.appendChild(stageEl);
+    fontFamily = readFontFamily();
+    applyScale(stageEl.clientWidth || container.clientWidth);
+
+    if (win.ResizeObserver) {
+      observers.push(new win.ResizeObserver(function (entries) {
+        for (var i = 0; i < entries.length; i += 1) {
+          applyScale(entries[i].contentRect.width);
+        }
+      }));
+      observers[observers.length - 1].observe(stageEl);
+    } else if (win.addEventListener) {
+      win.addEventListener('resize', function () {
+        applyScale(stageEl.clientWidth);
+      });
+    }
+
+    if (win.IntersectionObserver) {
+      observers.push(new win.IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i += 1) {
+          controller.setOnScreen(entries[i].isIntersecting);
+        }
+      }, { threshold: 0 }));
+      observers[observers.length - 1].observe(stageEl);
+    }
+
+    if (doc.fonts && doc.fonts.ready && typeof doc.fonts.ready.then === 'function') {
+      doc.fonts.ready.then(function () {
+        widthCache = {};
+        fontFamily = readFontFamily();
+        controller.refresh();
+      });
+    }
+
+    return {
+      measure: measure,
+      addLine: addLine,
+      removeLine: removeLine,
+      updateLine: updateLine,
+      applyConfig: applyConfig,
+      setPlaying: setPlaying,
+      setProgress: setProgress,
+      destroy: destroy
+    };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Hero bootstrap                                                   */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Pause / resume control next to the hero stage caption. The hero stage
+   * has no taskbar widget, so this is the only way to stop the animation
+   * that starts on its own. Hidden by CSS when motion is reduced.
+   */
+  function attachHeroToggle(doc, host, controller) {
+    var wrap = host.parentNode;
+    var note = wrap && wrap.querySelector ? wrap.querySelector('.hero-stage-note') : null;
+    if (!note) {
+      return;
+    }
+    var button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'hero-stage-toggle';
+    var label = doc.createElement('span');
+    button.appendChild(label);
+
+    function sync(state) {
+      label.textContent = state && state.playing ? '暂停演示' : '继续演示';
+    }
+
+    button.addEventListener('click', function () {
+      controller.toggle();
+    });
+    controller.on('state', sync);
+    sync(controller.getState());
+    note.appendChild(button);
+  }
+
+  if (FL.ui && typeof FL.ui.ready === 'function') {
+    FL.ui.ready(function () {
+      var doc = global.document;
+      var host = doc ? doc.getElementById('hero-stage') : null;
+      if (!host || !FL.data || !FL.engine) {
+        /* Silent here would drop the whole hero stage without a trace. */
+        console.error('FloatingLyrics: the hero stage needs #hero-stage, FL.data and FL.engine');
+        return;
+      }
+      var controller = stage.createStage(host, {
+        config: Object.assign({}, FL.data.defaults, FL.data.showcase),
+        lyrics: FL.data.lyrics,
+        track: FL.data.demoTrack,
+        seed: 20261215,
+        taskbar: false
+      });
+      attachHeroToggle(doc, host, controller);
+    });
+  }
+}(globalThis));
+/* Control panel of the playground: the schema that describes every control,
+ * the pure applyValue helper, and the binding that renders the controls and
+ * keeps them in step with a stage controller.
+ *
+ * Every control is a native element (button / input), so keyboard access and
+ * the focus ring come for free. A change is written to the stage through
+ * setConfig; the stage answers with a 'config' event, which is what updates
+ * the display again. The controls keep no state of their own, so what they
+ * show is always what the stage holds.
+ */
+(function (global) {
+  'use strict';
+
+  var FL = global.FL = global.FL || {};
+  var controls = FL.controls = FL.controls || {};
+
+  var ID_PREFIX = 'fl-control-';
+  var GROUP_ID_PREFIX = 'fl-control-group-';
+
+  /** The nine exit effects, as [{ value, label }] straight from the data. */
+  function exitEffectOptions() {
+    var list = FL.data && Array.isArray(FL.data.exitEffects) ? FL.data.exitEffects : [];
+    return list.map(function (item) {
+      return { value: item.id, label: item.label };
+    });
+  }
+
+  /* group / id / label / type / key, plus the values a control offers.
+   * Task 5 and Task 6 only read this list. */
+  var SCHEMA = [
+    { group: '外观', id: 'color-mode', label: '颜色模式', type: 'segmented', key: 'colorMode',
+      options: [
+        { value: 'single', label: '单色' },
+        { value: 'random', label: '随机' },
+        { value: 'gradient', label: '渐变' }
+      ] },
+    { group: '外观', id: 'palette', label: '色板', type: 'segmented', key: 'palette',
+      options: [
+        { value: 'neon', label: '霓虹' },
+        { value: 'candy', label: '糖果' },
+        { value: 'cool', label: '冷光' },
+        { value: 'warm', label: '暖阳' }
+      ] },
+    { group: '外观', id: 'font-size', label: '字号', type: 'range', key: 'fontSize',
+      min: 36, max: 120, step: 2 },
+    { group: '外观', id: 'outline', label: '描边', type: 'checkbox', key: 'outlineEnabled' },
+    { group: '外观', id: 'outline-color', label: '描边颜色', type: 'color', key: 'outlineColor' },
+    { group: '外观', id: 'glow', label: '光晕', type: 'range', key: 'glowStrength',
+      min: 0, max: 1, step: 0.05 },
+    { group: '外观', id: 'size-mode', label: '随机字号', type: 'segmented',
+      key: 'fontSizeVariationMode',
+      options: [
+        { value: 'off', label: '关' },
+        { value: 'wholeLine', label: '整句' },
+        { value: 'perCharacter', label: '逐字' }
+      ] },
+    { group: '外观', id: 'size-variation', label: '随机幅度', type: 'range', key: 'fontSizeVariation',
+      min: 0, max: 0.3, step: 0.01 },
+
+    { group: '动效', id: 'perspective', label: '3D 透视', type: 'checkbox', key: 'perspective3D' },
+    { group: '动效', id: 'perspective-strength', label: '透视强度', type: 'range',
+      key: 'perspectiveStrength', min: 0, max: 1, step: 0.05 },
+    { group: '动效', id: 'entrance-elastic', label: '弹性缩放', type: 'checkbox', key: 'entrance.elastic' },
+    { group: '动效', id: 'entrance-rotate', label: '旋转翻转', type: 'checkbox', key: 'entrance.rotate' },
+    { group: '动效', id: 'entrance-flyin', label: '随机飞入', type: 'checkbox', key: 'entrance.flyIn' },
+    { group: '动效', id: 'entrance-glow', label: '彩色光晕', type: 'checkbox', key: 'entrance.colorGlow' },
+    { group: '动效', id: 'motion-mode', label: '运动模式', type: 'segmented', key: 'motionMode',
+      options: [
+        { value: 'wholeLine', label: '整句' },
+        { value: 'perCharacter', label: '逐字' }
+      ] },
+    { group: '动效', id: 'float-amplitude', label: '漂浮幅度', type: 'range', key: 'floatAmplitude',
+      min: 0, max: 16, step: 1 },
+    { group: '动效', id: 'exit-effects', label: '退场效果', type: 'checkbox-group', key: 'exitEffects',
+      options: exitEffectOptions() },
+    { group: '动效', id: 'glitch-burst', label: '显示期故障抽动', type: 'checkbox', key: 'glitchBurst' },
+    { group: '动效', id: 'glitch-interval', label: '抽动间隔（秒）', type: 'range',
+      key: 'glitchIntervalSeconds', min: 3, max: 15, step: 1 },
+    { group: '动效', id: 'glitch-persistent', label: '常驻故障质感', type: 'checkbox', key: 'glitchPersistent' },
+    { group: '动效', id: 'music-reactive', label: '音乐律动', type: 'checkbox', key: 'musicReactive' },
+    { group: '动效', id: 'music-intensity', label: '律动强度', type: 'range', key: 'musicReactiveIntensity',
+      min: 0, max: 0.3, step: 0.01 },
+
+    { group: '系统', id: 'max-lines', label: '同屏句数', type: 'range', key: 'maxVisibleLines',
+      min: 1, max: 5, step: 1 },
+    { group: '系统', id: 'translation', label: '显示翻译', type: 'checkbox', key: 'showTranslation' },
+    { group: '系统', id: 'reset', label: '重置为默认', type: 'button' }
+  ];
+
+  controls.schema = SCHEMA;
+
+  /* ---------------------------------------------------------------- */
+  /* Pure helpers                                                     */
+  /* ---------------------------------------------------------------- */
+
+  function isFiniteNumber(value) {
+    return typeof value === 'number' && isFinite(value);
+  }
+
+  /** Deep copy of plain data, so nothing is shared with the source. */
+  function cloneValue(value) {
+    if (Array.isArray(value)) {
+      return value.map(cloneValue);
+    }
+    if (value && typeof value === 'object') {
+      var copy = {};
+      Object.keys(value).forEach(function (key) {
+        copy[key] = cloneValue(value[key]);
+      });
+      return copy;
+    }
+    return value;
+  }
+
+  /** An empty (or unusable) exit effect list falls back to ['fade']. */
+  function normalizeExitEffects(value) {
+    var list = Array.isArray(value) ? value.filter(function (id) {
+      return typeof id === 'string' && id.length > 0;
+    }) : [];
+    return list.length ? list : ['fade'];
+  }
+
+  /**
+   * A copy of `config` with `key` set to `value`. Dotted keys reach into a
+   * nested object ('entrance.elastic'). The input is never touched.
+   */
+  controls.applyValue = function (config, key, value) {
+    var next = cloneValue(config && typeof config === 'object' ? config : {});
+    var name = typeof key === 'string' ? key : '';
+    if (!name) {
+      return next;
+    }
+    var nextValue = name === 'exitEffects' ? normalizeExitEffects(value) : cloneValue(value);
+    var parts = name.split('.');
+    var cursor = next;
+    for (var i = 0; i < parts.length - 1; i += 1) {
+      var part = parts[i];
+      if (!cursor[part] || typeof cursor[part] !== 'object') {
+        cursor[part] = {};
+      }
+      cursor = cursor[part];
+    }
+    cursor[parts[parts.length - 1]] = nextValue;
+    return next;
+  };
+
+  /** Read a dotted key out of a configuration. */
+  function readValue(config, key) {
+    var parts = String(key).split('.');
+    var cursor = config;
+    for (var i = 0; i < parts.length; i += 1) {
+      if (!cursor || typeof cursor !== 'object') {
+        return undefined;
+      }
+      cursor = cursor[parts[i]];
+    }
+    return cursor;
+  }
+
+  /** 0.05 -> 2, 1 -> 0: how many decimals a step needs on screen. */
+  function decimalsOf(step) {
+    var text = String(step);
+    var dot = text.indexOf('.');
+    return dot < 0 ? 0 : text.length - dot - 1;
+  }
+
+  var HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+  var SHORT_HEX_COLOR = /^#[0-9a-fA-F]{3}$/;
+
+  /** '#abc' -> '#aabbcc'; '' when the value is not a hex colour. */
+  function expandHex(value) {
+    var text = typeof value === 'string' ? value : '';
+    if (SHORT_HEX_COLOR.test(text)) {
+      return '#' + text.charAt(1) + text.charAt(1) + text.charAt(2) + text.charAt(2) +
+        text.charAt(3) + text.charAt(3);
+    }
+    return HEX_COLOR.test(text) ? text : '';
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* DOM binding                                                      */
+  /* ---------------------------------------------------------------- */
+
+  function create(doc, tag, className) {
+    var node = doc.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    return node;
+  }
+
+  function span(doc, text, className) {
+    var node = create(doc, 'span', className);
+    node.textContent = text;
+    return node;
+  }
+
+  /**
+   * Render the controls into `container` and bind them to `stageController`.
+   *
+   * @param {Element} container host element of the panel
+   * @param {Object} stageController a controller from FL.stage.createStage
+   * @returns {Object|null} { destroy } or null when there is nothing to bind
+   */
+  controls.createControls = function (container, stageController) {
+    if (!container || !stageController || typeof stageController.setConfig !== 'function' ||
+      typeof stageController.getConfig !== 'function') {
+      return null;
+    }
+    var doc = container.ownerDocument || global.document;
+    var syncers = [];
+
+    /** Write one value to the stage; the answer arrives as a config event. */
+    function commit(key, value) {
+      stageController.setConfig(controls.applyValue(stageController.getConfig(), key, value));
+    }
+
+    /* The visible name of a control. A label with `for` names its input; a
+     * plain span names a group, which carries its own aria-label. */
+    function buildLabel(item, forId) {
+      var label = create(doc, forId ? 'label' : 'span', 'control-label');
+      if (forId) {
+        label.setAttribute('for', forId);
+      }
+      label.appendChild(span(doc, item.label));
+      return label;
+    }
+
+    function buildRange(item) {
+      var id = ID_PREFIX + item.id;
+      var row = create(doc, 'div', 'control control-range');
+      var field = create(doc, 'div', 'control-field');
+      var input = create(doc, 'input');
+      input.type = 'range';
+      input.id = id;
+      input.min = String(item.min);
+      input.max = String(item.max);
+      input.step = String(item.step);
+      input.setAttribute('data-control', item.id);
+      var readout = span(doc, '', 'control-value');
+      readout.setAttribute('aria-hidden', 'true');
+      field.appendChild(input);
+      field.appendChild(readout);
+      row.appendChild(buildLabel(item, id));
+      row.appendChild(field);
+
+      input.addEventListener('input', function () {
+        commit(item.key, Number(input.value));
+      });
+      syncers.push(function (config) {
+        var current = readValue(config, item.key);
+        if (!isFiniteNumber(current)) {
+          return;
+        }
+        input.value = String(current);
+        readout.textContent = current.toFixed(decimalsOf(item.step));
+      });
+      return row;
+    }
+
+    function buildCheckbox(item) {
+      var id = ID_PREFIX + item.id;
+      var row = create(doc, 'div', 'control control-checkbox');
+      var field = create(doc, 'div', 'control-field');
+      var input = create(doc, 'input');
+      input.type = 'checkbox';
+      input.id = id;
+      input.setAttribute('data-control', item.id);
+      field.appendChild(input);
+      row.appendChild(buildLabel(item, id));
+      row.appendChild(field);
+
+      input.addEventListener('change', function () {
+        commit(item.key, input.checked);
+      });
+      syncers.push(function (config) {
+        var current = readValue(config, item.key);
+        if (typeof current !== 'boolean') {
+          return;
+        }
+        input.checked = current;
+      });
+      return row;
+    }
+
+    function buildColor(item) {
+      var id = ID_PREFIX + item.id;
+      var row = create(doc, 'div', 'control control-color');
+      var field = create(doc, 'div', 'control-field');
+      var input = create(doc, 'input');
+      input.type = 'color';
+      input.id = id;
+      input.setAttribute('data-control', item.id);
+      var readout = span(doc, '', 'control-value');
+      readout.setAttribute('aria-hidden', 'true');
+      field.appendChild(input);
+      field.appendChild(readout);
+      row.appendChild(buildLabel(item, id));
+      row.appendChild(field);
+
+      input.addEventListener('input', function () {
+        commit(item.key, input.value);
+      });
+      syncers.push(function (config) {
+        var current = readValue(config, item.key);
+        var hex = expandHex(current);
+        if (!hex) {
+          return;
+        }
+        /* A colour input only keeps a lowercase #rrggbb value. */
+        input.value = hex.toLowerCase();
+        readout.textContent = String(current).toUpperCase();
+      });
+      return row;
+    }
+
+    function buildSegmented(item) {
+      var row = create(doc, 'div', 'control control-segmented');
+      var group = create(doc, 'div', 'segmented');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', item.label);
+      group.setAttribute('data-control', item.id);
+      var options = (item.options || []).map(function (option) {
+        var button = create(doc, 'button', 'segmented-option');
+        button.type = 'button';
+        button.setAttribute('aria-pressed', 'false');
+        button.setAttribute('data-value', option.value);
+        button.appendChild(span(doc, option.label));
+        button.addEventListener('click', function () {
+          commit(item.key, option.value);
+        });
+        group.appendChild(button);
+        return { button: button, value: option.value };
+      });
+      row.appendChild(buildLabel(item, ''));
+      row.appendChild(group);
+
+      syncers.push(function (config) {
+        var current = readValue(config, item.key);
+        options.forEach(function (entry) {
+          entry.button.setAttribute('aria-pressed', entry.value === current ? 'true' : 'false');
+        });
+      });
+      return row;
+    }
+
+    function buildCheckboxGroup(item) {
+      var list = item.options && item.options.length ? item.options : exitEffectOptions();
+      var row = create(doc, 'div', 'control control-checkgroup');
+      var group = create(doc, 'div', 'control-checks');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', item.label);
+      group.setAttribute('data-control', item.id);
+      var boxes = list.map(function (option) {
+        var label = create(doc, 'label', 'control-check');
+        var input = create(doc, 'input');
+        input.type = 'checkbox';
+        input.value = option.value;
+        label.appendChild(input);
+        label.appendChild(span(doc, option.label));
+        group.appendChild(label);
+        return { input: input, value: option.value };
+      });
+      row.appendChild(buildLabel(item, ''));
+      row.appendChild(group);
+
+      boxes.forEach(function (entry) {
+        entry.input.addEventListener('change', function () {
+          var picked = boxes.filter(function (candidate) {
+            return candidate.input.checked;
+          }).map(function (candidate) {
+            return candidate.value;
+          });
+          commit(item.key, picked);
+        });
+      });
+      syncers.push(function (config) {
+        var current = readValue(config, item.key);
+        if (!Array.isArray(current)) {
+          return;
+        }
+        boxes.forEach(function (entry) {
+          entry.input.checked = current.indexOf(entry.value) >= 0;
+        });
+      });
+      return row;
+    }
+
+    function buildButton(item) {
+      var row = create(doc, 'div', 'control control-button');
+      var button = create(doc, 'button', 'btn control-reset');
+      button.type = 'button';
+      button.setAttribute('data-control', item.id);
+      button.appendChild(span(doc, item.label));
+      button.addEventListener('click', function () {
+        stageController.resetConfig();
+      });
+      row.appendChild(button);
+      return row;
+    }
+
+    var builders = {
+      range: buildRange,
+      checkbox: buildCheckbox,
+      color: buildColor,
+      segmented: buildSegmented,
+      'checkbox-group': buildCheckboxGroup,
+      button: buildButton
+    };
+
+    var groups = [];
+    SCHEMA.forEach(function (item) {
+      var group = null;
+      for (var i = 0; i < groups.length; i += 1) {
+        if (groups[i].name === item.group) {
+          group = groups[i];
+        }
+      }
+      if (!group) {
+        var titleId = GROUP_ID_PREFIX + groups.length;
+        var node = create(doc, 'div', 'control-group');
+        node.setAttribute('role', 'group');
+        node.setAttribute('aria-labelledby', titleId);
+        var title = create(doc, 'h3', 'control-group-title');
+        title.id = titleId;
+        title.appendChild(span(doc, item.group));
+        node.appendChild(title);
+        group = { name: item.group, node: node };
+        groups.push(group);
+      }
+      group.node.appendChild((builders[item.type] || buildButton)(item));
+    });
+    groups.forEach(function (group) {
+      container.appendChild(group.node);
+    });
+
+    function sync(config) {
+      for (var i = 0; i < syncers.length; i += 1) {
+        try {
+          syncers[i](config);
+        } catch (error) {
+          /* The stage swallows listener errors, so a control that cannot
+           * follow would stay stale in silence. Keep the others in step and
+           * say so. */
+          if (global.console && typeof global.console.error === 'function') {
+            global.console.error('FL.controls: a control could not follow the stage', error);
+          }
+        }
+      }
+    }
+
+    var unsubscribe = typeof stageController.on === 'function'
+      ? stageController.on('config', sync)
+      : null;
+    sync(stageController.getConfig());
+
+    return {
+      destroy: function () {
+        if (typeof unsubscribe === 'function') {
+          unsubscribe();
+        }
+        container.textContent = '';
+      }
+    };
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* Playground bootstrap                                             */
+  /* ---------------------------------------------------------------- */
+
+  /* The hero bootstrap in stage.js registers first, so the hero stage is
+   * FL.stage.instances[0] and this one becomes instances[1]. */
+  if (global.document && FL.ui && typeof FL.ui.ready === 'function') {
+    FL.ui.ready(function () {
+      var doc = global.document;
+      var host = doc ? doc.getElementById('playground-stage') : null;
+      var panel = doc ? doc.getElementById('playground-controls') : null;
+      if (!host || !panel || !FL.data || !FL.stage || !FL.engine) {
+        return;
+      }
+      var controller = FL.stage.createStage(host, {
+        config: Object.assign({}, FL.data.defaults),
+        lyrics: FL.data.lyrics,
+        track: FL.data.demoTrack,
+        seed: 7,
+        taskbar: true
+      });
+      controls.createControls(panel, controller);
+    });
+  }
+}(globalThis));
+</script>
 </body>
 </html>
