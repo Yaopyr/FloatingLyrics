@@ -1,0 +1,42 @@
+<section id="start" class="section start" aria-labelledby="start-title">
+  <div class="container">
+    <header class="section-head" data-reveal>
+      <h2 id="start-title"><span>快速开始</span></h2>
+      <p class="section-lede"><span>三步，歌词就出现在桌面上。</span></p>
+    </header>
+    <ol class="start-steps">
+      <li class="start-step"><span class="start-step-index">1</span><span class="start-step-text">启动网易云音乐客户端并播放歌曲。</span></li>
+      <li class="start-step"><span class="start-step-index">2</span><span class="start-step-text">运行 FloatingLyrics.exe，托盘会出现程序图标。</span></li>
+      <li class="start-step"><span class="start-step-index">3</span><span class="start-step-text">歌词会自动出现在桌面上；在设置里调整字体、颜色、动效、3D 透视和布局。</span></li>
+    </ol>
+    <div class="start-body">
+      <div class="download-card" data-reveal>
+        <a class="btn btn-primary" href="{{download}}"><span>下载 FloatingLyrics {{version}}</span></a>
+        <p class="download-spec"><span>FloatingLyrics.exe · 193 MB · Windows 10 19041+ / Windows 11 · x64</span></p>
+        <p class="download-note"><span>单文件，无需安装 .NET 运行时。首次启动会把原生运行时解压到 %TEMP%\.net，之后复用。</span></p>
+        <p class="download-links"><a href="{{releases}}" target="_blank" rel="noopener"><span>全部版本</span></a><a href="{{repo}}" target="_blank" rel="noopener"><span>查看源码</span></a></p>
+      </div>
+      <div class="start-lists">
+        <div class="start-list">
+          <h3><span>系统要求</span></h3>
+          <ul>
+            <li><span>Windows 10 19041+ 或 Windows 11，x64。</span></li>
+            <li><span>官方网易云音乐客户端（用于播放和提供 SMTC 会话）。</span></li>
+            <li><span>从源码构建需要 .NET 10 SDK。</span></li>
+          </ul>
+        </div>
+        <div class="start-list">
+          <h3><span>已知限制</span></h3>
+          <ul>
+            <li><span>全屏置顶仅支持无边框 / 窗口化全屏；独占全屏无法被普通窗口覆盖。</span></li>
+            <li><span>任务栏小组件只支持主显示器的水平任务栏。</span></li>
+            <li><span>部分歌曲的逐字歌词需要登录才能获取；匿名获取不到时按句时长均匀分配每个字的出现时间。</span></li>
+            <li><span>歌词是桌面装饰层，不接管播放、暂停、切歌或进度拖动。</span></li>
+            <li><span>仅支持 Windows。</span></li>
+            <li><span>若程序被安全软件以低完整性运行，首次启动无法创建 %TEMP%\.net 解压目录并退出；请把 exe 放在普通目录，或加入安全软件信任区。</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
