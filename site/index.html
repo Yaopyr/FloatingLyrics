@@ -1552,6 +1552,151 @@ a:hover {
   .perf-figure-card,
   .start-step,
   .download-card,
+  .changelog-item {
+    padding: var(--space-16);
+  }
+}
+/* Responsive layer — the last stylesheet of the page, so it overrides the
+   desktop-first rules above it. Four breakpoints, from the plan:
+
+   1024px and below  the hero and the playground become one column, the
+                     feature grid drops to two columns
+   768px and below   the navigation collapses behind the menu button, the
+                     eight flow steps become a vertical list, the control
+                     panel sits full width under the stage
+   480px and below   the feature grid is a single column, buttons run the
+                     full width of their row, type and spacing step down
+   2560px and above  the container stays 1200px wide and centred, the stage
+                     and the grids keep their proportions
+
+   The component files keep their own padding tweaks; everything that decides
+   the shape of the page is collected here. */
+
+@media (max-width: 1024px) {
+  /* Two columns become one. */
+  .hero-inner,
+  .playground-body,
+  .perf-top,
+  .start-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* One column: a sticky stage would cover the very panel whose effect it is
+     meant to show, so the stage column scrolls with the page. */
+  .playground-stage-col {
+    position: static;
+  }
+
+  .feature-grid,
+  .privacy-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Eight links plus the brand no longer fit a 769px-wide container with the
+     desktop gaps: the menu used to push its right edge into the container
+     padding, so the padding came out uneven. */
+  .nav-inner {
+    gap: var(--space-12);
+  }
+
+  .nav-menu {
+    gap: var(--space-12);
+  }
+
+  /* Eight steps stay in two even rows. */
+  .flow-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  /* Navigation: the links collapse into the panel behind the menu button. */
+  .nav-toggle {
+    display: inline-flex;
+  }
+
+  .nav-menu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-4);
+    margin-left: 0;
+    padding: var(--space-16) var(--container-pad) var(--space-24);
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line-strong);
+  }
+
+  .nav-menu.is-open {
+    display: flex;
+  }
+
+  .nav-menu a {
+    padding: var(--space-8) 0;
+    font-size: var(--fs-16);
+  }
+
+  .nav-menu .btn {
+    margin-top: var(--space-8);
+    padding: var(--space-12) var(--space-24);
+  }
+
+  /* The eight steps read top to bottom. */
+  .flow-tabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .changelog-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The panel keeps the full width of the column under the stage. */
+  .playground-controls {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .feature-grid,
+  .privacy-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Buttons run the full width of their row. */
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero-actions .btn,
+  .download-card .btn,
+  .nav-menu .btn {
+    width: 100%;
+  }
+
+  /* Type and spacing step down one token. */
+  .section-head h2,
+  .playground h2 {
+    font-size: var(--fs-28);
+  }
+
+  .section-lede,
+  .playground-lede,
+  .hero-lede,
+  .flow-panel p {
+    font-size: var(--fs-16);
+  }
+
+  .feature-card,
+  .privacy-card,
+  .perf-note,
+  .perf-card,
+  .perf-figure-card,
+  .start-step,
+  .download-card,
   .changelog-item,
   .playground-controls {
     padding: var(--space-16);
