@@ -278,7 +278,8 @@ internal static class Program
                 _ => TimeSpan.FromSeconds(1),
             };
 
-            if (limit is { } remaining && TimeSpan.FromMilliseconds(Environment.TickCount64 - startedAt) + delay >= limit)
+            var elapsed = TimeSpan.FromMilliseconds(Environment.TickCount64 - startedAt);
+            if (limit is { } && elapsed + delay >= limit)
             {
                 break;
             }

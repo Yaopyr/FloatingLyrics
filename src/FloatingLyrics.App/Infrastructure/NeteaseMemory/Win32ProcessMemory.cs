@@ -76,6 +76,19 @@ internal sealed class Win32ProcessMemory : IDisposable, IMemoryReader
         return true;
     }
 
+    public bool TryReadInt64(nuint address, out long value)
+    {
+        Span<byte> bytes = stackalloc byte[8];
+        value = 0;
+        if (!TryReadBytes(address, bytes))
+        {
+            return false;
+        }
+
+        value = BitConverter.ToInt64(bytes);
+        return true;
+    }
+
     public bool TryReadUInt64(nuint address, out ulong value)
     {
         Span<byte> bytes = stackalloc byte[8];

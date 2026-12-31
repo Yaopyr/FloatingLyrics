@@ -5,18 +5,18 @@ using System.Text;
 namespace FloatingLyrics.App.Infrastructure.NeteaseMemory;
 
 /// <summary>
-/// Locates the NetEase cloudmusic process to read. Process enumeration and
-/// module listing go through ToolHelp snapshots (no process handle required);
-/// the actual memory read handle is opened separately by <see cref="Win32ProcessMemory"/>.
+/// Locates the NetEase cloudmusic process and its <c>cloudmusic.dll</c> module.
+/// Process enumeration needs no process handle; module enumeration runs through
+/// psapi against the read-only handle opened by <see cref="Win32ProcessMemory"/>.
 /// </summary>
 internal static class NeteaseProcessDiscovery
 {
     private const string BrowserHostWindowClass = "OrpheusBrowserHost";
     private const string CloudMusicModuleName = "cloudmusic.dll";
 
-    private const uint Th32csSnapModule = 0x00000008;
-    private const uint Th32csSnapModule32 = 0x00000010;
-    private static readonly IntPtr InvalidHandleValue = new(-1);
+    private const ushort MachineAmd64 = 0x8664;
+    private const ushort MachineI386 = 0x14C;
+    private const uint ListModulesAll = 0x03;
 
     public static IReadOnlyList<NeteaseProcessCandidate> Discover()
     {
@@ -57,47 +57,55 @@ internal static class NeteaseProcessDiscovery
         return candidates;
     }
 
-    /// <summary>Returns the <c>cloudmusic.dll</c> module base and size, or null when absent.</summary>
-    public static (nuint Base, ulong Size)? FindCloudMusicModule(int processId)
+    /// <summary>Returns the <c>cloudmusic.dll</c> module base and image size, or null when absent.</summary>
+    public static (nuint Base, ulong Size)? FindCloudMusicModule(IntPtr processHandle)
     {
-        var snapshot = NativeMethods.CreateToolhelp32Snapshot(
-            Th32csSnapModule | Th32csSnapModule32,
-            (uint)processId);
-        if (snapshot == InvalidHandleValue)
+        IntPtr[] modules = new IntPtr[512];
+        if (!NativeMethods.EnumProcessModulesEx(
+                processHandle,
+                modules,
+                (uint)(modules.Length * IntPtr.Size),
+                out var needed,
+                ListModulesAll))
         {
             return null;
         }
 
-        try
+        var count = (int)(needed / (nuint)IntPtr.Size);
+        for (var index = 0; index < count; index++)
         {
-            var entry = new MODULEENTRY32W { DwSize = (uint)Marshal.SizeOf<MODULEENTRY32W>() };
-            if (!NativeMethods.Module32First(snapshot, ref entry))
+            var name = new StringBuilder(256);
+            NativeMethods.GetModuleBaseNameW(processHandle, modules[index], name, (uint)name.Capacity);
+            if (!string.Equals(name.ToString(), CloudMusicModuleName, StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                continue;
             }
 
-            do
+            if (NativeMethods.GetModuleInformation(
+                    processHandle,
+                    modules[index],
+                    out var info,
+                    (uint)Marshal.SizeOf<MODULEINFO>()))
             {
-                if (string.Equals(entry.SzModule, CloudMusicModuleName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return ((nuint)entry.ModBaseAddr, entry.ModBaseSize);
-                }
+                return ((nuint)info.BaseAddress.ToInt64(), info.SizeOfImage);
             }
-            while (NativeMethods.Module32Next(snapshot, ref entry));
+        }
 
-            return null;
-        }
-        finally
-        {
-            NativeMethods.CloseHandle(snapshot);
-        }
+        return null;
     }
 
-    /// <summary>Reports the process machine identifier via <see cref="NativeMethods.IsWow64Process2"/>.</summary>
-    public static bool TryGetProcessMachine(IntPtr processHandle, out ushort processMachine)
+    /// <summary>Reports the process and native machine identifiers via <see cref="NativeMethods.IsWow64Process2"/>.</summary>
+    public static bool TryGetProcessMachine(IntPtr processHandle, out ushort processMachine, out ushort nativeMachine)
     {
-        return NativeMethods.IsWow64Process2(processHandle, out processMachine, out _);
+        return NativeMethods.IsWow64Process2(processHandle, out processMachine, out nativeMachine);
     }
+
+    /// <summary>True when the process machine identifier is the 32-bit x86 target.</summary>
+    public static bool Is32Bit(ushort processMachine) => processMachine == MachineI386;
+
+    /// <summary>True when the process machine identifier indicates a native 64-bit process.</summary>
+    public static bool IsNative64Bit(ushort processMachine, ushort nativeMachine) =>
+        processMachine == MachineAmd64 || (processMachine == 0 && nativeMachine == MachineAmd64);
 
     private static HashSet<int> GetBrowserHostProcessIds()
     {
@@ -131,20 +139,12 @@ internal static class NeteaseProcessDiscovery
         return true;
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct MODULEENTRY32W
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MODULEINFO
     {
-        public uint DwSize;
-        public uint Th32ModuleId;
-        public uint GlblcntUsage;
-        public uint ProccntUsage;
-        public IntPtr ModBaseAddr;
-        public uint ModBaseSize;
-        public IntPtr HModule;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
-        public string SzModule;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string SzExePath;
+        public IntPtr BaseAddress;
+        public uint SizeOfImage;
+        public IntPtr EntryPoint;
     }
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -152,23 +152,24 @@ internal static class NeteaseProcessDiscovery
     private static class NativeMethods
     {
         [DllImport("kernel32.dll", SetLastError = true)]
-        internal static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessId);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool Module32First(IntPtr hSnapshot, ref MODULEENTRY32W lpModuleEntry);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool Module32Next(IntPtr hSnapshot, ref MODULEENTRY32W lpModuleEntry);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool CloseHandle(IntPtr hObject);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+
+        [DllImport("psapi.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool EnumProcessModulesEx(
+            IntPtr hProcess,
+            [Out] IntPtr[] lphModule,
+            uint cb,
+            out uint lpcbNeeded,
+            uint dwFilterFlag);
+
+        [DllImport("psapi.dll", CharSet = CharSet.Unicode)]
+        internal static extern uint GetModuleBaseNameW(IntPtr hProcess, IntPtr hModule, StringBuilder lpBaseName, uint nSize);
+
+        [DllImport("psapi.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetModuleInformation(IntPtr hProcess, IntPtr hModule, out MODULEINFO lpmodinfo, uint cb);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

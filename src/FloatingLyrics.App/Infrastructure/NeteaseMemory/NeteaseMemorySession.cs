@@ -10,9 +10,6 @@ namespace FloatingLyrics.App.Infrastructure.NeteaseMemory;
 /// </summary>
 public sealed class NeteaseMemorySession : IDisposable
 {
-    private const ushort MachineAmd64 = 0x8664;
-    private const ushort MachineI386 = 0x14C;
-
     private readonly MemoryClockBackoff _backoff = new();
     private readonly string? _fault;
     private Win32ProcessMemory? _memory;
@@ -65,26 +62,26 @@ public sealed class NeteaseMemorySession : IDisposable
                 return Miss(NeteaseMemoryStatus.AttachFailed, openError);
             }
 
-            if (!NeteaseProcessDiscovery.TryGetProcessMachine(_memory.Handle, out var machine))
+            if (!NeteaseProcessDiscovery.TryGetProcessMachine(_memory.Handle, out var processMachine, out var nativeMachine))
             {
                 CloseAttachment();
                 return Miss(NeteaseMemoryStatus.AttachFailed, "无法判定进程位数");
             }
 
-            if (machine == MachineI386)
+            if (NeteaseProcessDiscovery.Is32Bit(processMachine))
             {
                 CloseAttachment();
                 return Miss(NeteaseMemoryStatus.ThirtyTwoBit, "32 位客户端，未读取");
             }
 
-            if (machine != MachineAmd64)
+            if (!NeteaseProcessDiscovery.IsNative64Bit(processMachine, nativeMachine))
             {
                 CloseAttachment();
-                return Miss(NeteaseMemoryStatus.ScanFailed, $"未知进程机器类型 0x{machine:X}");
+                return Miss(NeteaseMemoryStatus.ScanFailed, $"未知进程机器类型 0x{processMachine:X}");
             }
 
             _attachedProcessId = selected.ProcessId;
-            _module = NeteaseProcessDiscovery.FindCloudMusicModule(selected.ProcessId) is { } module
+            _module = NeteaseProcessDiscovery.FindCloudMusicModule(_memory.Handle) is { } module
                 ? new MemoryModule((nuint)module.Base, module.Size)
                 : null;
         }
