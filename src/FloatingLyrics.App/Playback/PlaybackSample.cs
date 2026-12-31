@@ -1,3 +1,5 @@
+using FloatingLyrics.Core.Playback;
+
 namespace FloatingLyrics.App.Playback;
 
 public readonly record struct PlaybackCapabilities(
@@ -14,4 +16,6 @@ public sealed record PlaybackSample(
     DateTimeOffset SampledAt,
     string SourceId,
     PlaybackCapabilities Capabilities,
+    ClockSource Source = ClockSource.SmtcTimeline,
+    string Fingerprint = "",
     byte[]? CoverBytes = null);
