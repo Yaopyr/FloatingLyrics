@@ -8,7 +8,6 @@ namespace FloatingLyrics.Core.Lyrics;
 public static class YrcParser
 {
     private const long MaxMilliseconds = 922_337_203_685_477L;
-    private const long LastJsonLineDurationMilliseconds = 4_000L;
 
     private static readonly Regex LineHeaderPattern = new(
         @"^\[(\d+),(\d+)\]",
@@ -18,6 +17,14 @@ public static class YrcParser
         @"\((\d+),(\d+),(\d+)\)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    /// <summary>
+    /// Parses a mixed YRC document line by line: valid JSON object lines are
+    /// skipped, <c>[start,duration]</c> text lines are parsed as word-timed
+    /// lines, and any other non-empty line is treated as a genuine dirty line
+    /// and rejects the whole document. A document that only holds signature
+    /// JSON lines (or is blank) resolves to an empty result so the builder can
+    /// fall back to line-timed lyrics.
+    /// </summary>
     public static IReadOnlyList<YrcLine>? TryParse(string? content)
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -31,13 +38,8 @@ public static class YrcParser
             return Array.Empty<YrcLine>();
         }
 
-        return body[0] == '{' ? TryParseJsonLines(body) : TryParseTextLines(body);
-    }
-
-    private static IReadOnlyList<YrcLine>? TryParseTextLines(string content)
-    {
         var lines = new List<YrcLine>();
-        foreach (var rawLine in content.Split('\n'))
+        foreach (var rawLine in body.Split('\n'))
         {
             var line = rawLine.Trim();
             if (line.Length == 0)
@@ -45,13 +47,29 @@ public static class YrcParser
                 continue;
             }
 
-            var parsed = ParseTextLine(line);
-            if (parsed is null)
+            if (line[0] == '{')
             {
-                return null;
+                if (!TryValidateJsonLine(line))
+                {
+                    return null;
+                }
+
+                continue;
             }
 
-            lines.Add(parsed);
+            if (line[0] == '[')
+            {
+                var parsed = ParseTextLine(line);
+                if (parsed is null)
+                {
+                    return null;
+                }
+
+                lines.Add(parsed);
+                continue;
+            }
+
+            return null;
         }
 
         return lines;
@@ -116,11 +134,20 @@ public static class YrcParser
                 // NetEase YRC keeps the word gap at the end of the previous
                 // segment ("Hello "), and trimming it would glue English words
                 // together. Carry the gap into the unit so the line layout can
-                // add a real space.
+                // add a real space. The second number is the word duration in
+                // milliseconds (not an end timestamp); zero/missing means no
+                // explicit duration.
                 var spaceBefore = units.Count > 0
                     && (pendingSpace || char.IsWhiteSpace(rawUnit[0]));
                 var appearAt = TimeSpan.FromMilliseconds(appearAtMilliseconds);
-                units.Add(new YrcUnit(unitText, appearAt, spaceBefore));
+                TimeSpan? duration = null;
+                if (TryParseMilliseconds(match.Groups[2].Value, out var wordDurationMilliseconds)
+                    && wordDurationMilliseconds > 0)
+                {
+                    duration = TimeSpan.FromMilliseconds(wordDurationMilliseconds);
+                }
+
+                units.Add(new YrcUnit(unitText, appearAt, spaceBefore, duration));
                 if (spaceBefore)
                 {
                     text.Append(' ');
@@ -134,57 +161,18 @@ public static class YrcParser
         return new YrcLine(start, TimeSpan.FromMilliseconds(endMilliseconds), text.ToString(), units);
     }
 
-    private static IReadOnlyList<YrcLine>? TryParseJsonLines(string content)
+    private static bool TryValidateJsonLine(string line)
     {
-        var entries = new List<(long Start, string Text)>();
-
-        foreach (var rawLine in content.Split('\n'))
+        try
         {
-            var line = rawLine.Trim();
-            if (line.Length == 0)
-            {
-                continue;
-            }
-
-            try
-            {
-                using var document = JsonDocument.Parse(line);
-                var root = document.RootElement;
-                if (root.ValueKind != JsonValueKind.Object || !TryReadTime(root, out var startMilliseconds))
-                {
-                    return null;
-                }
-
-                entries.Add((startMilliseconds, ReadText(root)));
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            return root.ValueKind == JsonValueKind.Object && TryReadTime(root, out _);
         }
-
-        var lines = new List<YrcLine>(entries.Count);
-        for (var i = 0; i < entries.Count; i++)
+        catch (JsonException)
         {
-            var start = entries[i].Start;
-            long end;
-            if (i + 1 < entries.Count)
-            {
-                end = entries[i + 1].Start;
-            }
-            else if (!TryAddMilliseconds(start, LastJsonLineDurationMilliseconds, out end))
-            {
-                return null;
-            }
-
-            lines.Add(new YrcLine(
-                TimeSpan.FromMilliseconds(start),
-                TimeSpan.FromMilliseconds(end),
-                entries[i].Text,
-                Array.Empty<YrcUnit>()));
+            return false;
         }
-
-        return lines;
     }
 
     private static bool TryReadTime(JsonElement root, out long milliseconds)
@@ -196,27 +184,6 @@ public static class YrcParser
         }
 
         return time.TryGetInt64(out milliseconds) && milliseconds >= 0 && milliseconds <= MaxMilliseconds;
-    }
-
-    private static string ReadText(JsonElement root)
-    {
-        if (!root.TryGetProperty("c", out var content) || content.ValueKind != JsonValueKind.Array)
-        {
-            return string.Empty;
-        }
-
-        var builder = new StringBuilder();
-        foreach (var item in content.EnumerateArray())
-        {
-            if (item.ValueKind == JsonValueKind.Object
-                && item.TryGetProperty("tx", out var text)
-                && text.ValueKind == JsonValueKind.String)
-            {
-                builder.Append(text.GetString());
-            }
-        }
-
-        return builder.ToString();
     }
 
     private static bool TryParseMilliseconds(string value, out long milliseconds) =>
