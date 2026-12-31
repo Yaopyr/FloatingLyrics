@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace FloatingLyrics.Core.Netease;
+namespace FloatingLyrics.Core.Lyrics.Providers.Netease;
 
 public class NeteaseSearchLyricTests
 {
@@ -134,23 +134,88 @@ public class NeteaseSearchLyricTests
     }
 
     [Fact]
-    public async Task GetLyrics_ReturnsLrcTranslationAndYrc()
+    public async Task GetLyrics_V1ParsesLrcTranslationYrcAndRomalrc_PrefersYtlrc()
     {
-        var handler = new StubHandler(
-            """{"lrc":{"lyric":"[00:01.00]你好"},"tlyric":{"lyric":"[00:01.00]Hello"},"yrc":{"lyric":"[1000,1000](1000,200,0)你(1200,200,0)好"}}""",
-            """{"code":200,"lrc":{"lyric":""},"tlyric":{"lyric":""},"yrc":{"lyric":""}}""");
+        var handler = new StubHandler("""
+            {"lrc":{"lyric":"[00:01.00]你好"},
+             "tlyric":{"lyric":"[00:01.00]Hello"},
+             "ytlrc":{"lyric":"[00:01.00]你好译"},
+             "yrc":{"lyric":"[1000,1000](1000,200,0)你(1200,200,0)好"},
+             "romalrc":{"lyric":"ni hao"}}
+            """);
         using var client = new NeteaseClient(handler, TimeSpan.Zero);
+
         var payload = await client.GetLyricsAsync(1, default);
+
+        Assert.NotNull(payload);
+        Assert.Equal("[00:01.00]你好", payload!.Lrc);
+        Assert.Equal("[00:01.00]你好译", payload.TranslationLrc);
+        Assert.Contains("(1000,200,0)你", payload.WordLyrics);
+        Assert.Equal("ni hao", payload.Romalrc);
+        Assert.Equal(WordFormat.Yrc, payload.WordFormat);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("/api/song/lyric/v1", request.RequestUri!.AbsolutePath);
+        Assert.Contains("id=1", request.RequestUri!.Query);
+        Assert.Contains("yv=-1", request.RequestUri!.Query);
+        Assert.Contains("tv=-1", request.RequestUri!.Query);
+        Assert.Contains("lv=-1", request.RequestUri!.Query);
+    }
+
+    [Fact]
+    public async Task GetLyrics_V1Failure_FallsBackToLegacyAndKeepsLrc()
+    {
+        var handler = new StubHandler();
+        handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
+        handler.Enqueue(HttpStatusCode.OK, """
+            {"lrc":{"lyric":"[00:01.00]你好"},
+             "tlyric":{"lyric":"[00:01.00]Hello"},
+             "yrc":{"lyric":"[1000,1000](1000,200,0)你"}}
+            """);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
+
+        var payload = await client.GetLyricsAsync(1, default);
+
+        Assert.NotNull(payload);
         Assert.Equal("[00:01.00]你好", payload!.Lrc);
         Assert.Equal("[00:01.00]Hello", payload.TranslationLrc);
-        Assert.Contains("(1000,200,0)你", payload.Yrc);
+        Assert.Contains("(1000,200,0)你", payload.WordLyrics);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal("/api/song/lyric/v1", handler.Requests[0].RequestUri!.AbsolutePath);
+        Assert.Equal("/api/song/lyric", handler.Requests[3].RequestUri!.AbsolutePath);
+    }
 
+    [Fact]
+    public async Task GetLyrics_V1LineOnly_FillsYrcFromLegacy()
+    {
+        var handler = new StubHandler(
+            """{"lrc":{"lyric":"[00:01.00]你好"}}""",
+            """{"lrc":{"lyric":""},"yrc":{"lyric":"[1000,1000](1000,200,0)你"}}""");
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
+
+        var payload = await client.GetLyricsAsync(1, default);
+
+        Assert.NotNull(payload);
+        Assert.Equal("[00:01.00]你好", payload!.Lrc);
+        Assert.Contains("(1000,200,0)你", payload.WordLyrics);
         Assert.Equal(2, handler.Requests.Count);
-        Assert.All(handler.Requests, request => Assert.Equal(HttpMethod.Get, request.Method));
-        Assert.Equal("/api/song/lyric", handler.Requests[0].RequestUri!.AbsolutePath);
-        Assert.Contains("id=1", handler.Requests[0].RequestUri!.Query);
-        Assert.Equal("/api/song/lyric/v1", handler.Requests[1].RequestUri!.AbsolutePath);
-        Assert.Contains("yv=-1", handler.Requests[1].RequestUri!.Query);
+        Assert.Equal("/api/song/lyric/v1", handler.Requests[0].RequestUri!.AbsolutePath);
+        Assert.Equal("/api/song/lyric", handler.Requests[1].RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task GetLyrics_LegacyFailure_StillKeepsV1LineLrc()
+    {
+        var handler = new StubHandler("""{"lrc":{"lyric":"[00:01.00]你好"}}""");
+        handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
+        using var client = new NeteaseClient(handler, TimeSpan.Zero);
+
+        var payload = await client.GetLyricsAsync(1, default);
+
+        Assert.NotNull(payload);
+        Assert.Equal("[00:01.00]你好", payload!.Lrc);
+        Assert.Null(payload.WordLyrics);
+        Assert.Equal(4, handler.Requests.Count);
     }
 
     [Fact]
@@ -158,12 +223,13 @@ public class NeteaseSearchLyricTests
     {
         var handler = new StubHandler();
         handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
+        handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
         using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var payload = await client.GetLyricsAsync(1, default);
 
         Assert.Null(payload);
-        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal(6, handler.Requests.Count);
     }
 
     [Fact]
@@ -171,28 +237,13 @@ public class NeteaseSearchLyricTests
     {
         var handler = new StubHandler();
         handler.Enqueue(HttpStatusCode.TooManyRequests, "{}", count: 3);
+        handler.Enqueue(HttpStatusCode.TooManyRequests, "{}", count: 3);
         using var client = new NeteaseClient(handler, TimeSpan.Zero);
 
         var payload = await client.GetLyricsAsync(1, default);
 
         Assert.Null(payload);
-        Assert.Equal(3, handler.Requests.Count);
-    }
-
-    [Fact]
-    public async Task GetLyrics_YrcNotFoundDoesNotRetryAndKeepsLrc()
-    {
-        var handler = new StubHandler("""{"lrc":{"lyric":"[00:01.00]你好"}}""");
-        handler.Enqueue(HttpStatusCode.NotFound, "{}");
-        using var client = new NeteaseClient(handler, TimeSpan.Zero);
-
-        var payload = await client.GetLyricsAsync(1, default);
-
-        Assert.NotNull(payload);
-        Assert.Equal("[00:01.00]你好", payload!.Lrc);
-        Assert.Null(payload.Yrc);
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.Equal("/api/song/lyric/v1", handler.Requests[1].RequestUri!.AbsolutePath);
+        Assert.Equal(6, handler.Requests.Count);
     }
 
     [Fact]
@@ -206,21 +257,6 @@ public class NeteaseSearchLyricTests
         var payload = await client.GetLyricsAsync(1, default);
 
         Assert.Null(payload);
-    }
-
-    [Fact]
-    public async Task GetLyrics_YrcFailureStillReturnsLrc()
-    {
-        var handler = new StubHandler("""{"lrc":{"lyric":"[00:01.00]你好"}}""");
-        handler.Enqueue(HttpStatusCode.InternalServerError, "{}", count: 3);
-        using var client = new NeteaseClient(handler, TimeSpan.Zero);
-
-        var payload = await client.GetLyricsAsync(1, default);
-
-        Assert.NotNull(payload);
-        Assert.Equal("[00:01.00]你好", payload!.Lrc);
-        Assert.Null(payload.Yrc);
-        Assert.Equal(4, handler.Requests.Count);
     }
 
     [Fact]
@@ -241,9 +277,11 @@ public class NeteaseSearchLyricTests
         var directory = CreateTempDirectory();
         try
         {
-            var handler = new StubHandler(
-                """{"lrc":{"lyric":"[00:01.00]你好"},"tlyric":{"lyric":"[00:01.00]Hello"},"yrc":{"lyric":"[1000,1000](1000,200,0)你"}}""",
-                """{"code":200,"lrc":{"lyric":""},"tlyric":{"lyric":""},"yrc":{"lyric":""}}""");
+            var handler = new StubHandler("""
+                {"lrc":{"lyric":"[00:01.00]你好"},
+                 "tlyric":{"lyric":"[00:01.00]Hello"},
+                 "yrc":{"lyric":"[1000,1000](1000,200,0)你"}}
+                """);
             var cache = new LyricCacheStore(directory);
             using var client = new NeteaseClient(
                 handler,
@@ -255,7 +293,7 @@ public class NeteaseSearchLyricTests
 
             Assert.NotNull(first);
             Assert.Equal(first, second);
-            Assert.Equal(2, handler.Requests.Count);
+            Assert.Single(handler.Requests);
         }
         finally
         {
@@ -265,7 +303,7 @@ public class NeteaseSearchLyricTests
 
     private static string CreateTempDirectory()
     {
-        var directory = Path.Combine(Path.GetTempPath(), "fl-task9-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(Path.GetTempPath(), "fl-task13-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         return directory;
     }

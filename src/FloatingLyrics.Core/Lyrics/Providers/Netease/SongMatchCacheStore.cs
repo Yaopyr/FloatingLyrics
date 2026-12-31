@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
-namespace FloatingLyrics.Core.Netease;
+namespace FloatingLyrics.Core.Lyrics.Providers.Netease;
 
 public sealed class SongMatchCacheStore
 {

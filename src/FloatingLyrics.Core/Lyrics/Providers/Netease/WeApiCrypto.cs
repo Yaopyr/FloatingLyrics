@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace FloatingLyrics.Core.Netease;
+namespace FloatingLyrics.Core.Lyrics.Providers.Netease;
 
 /// <summary>
 /// Encrypts NetEase weapi request payloads.

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 
-namespace FloatingLyrics.Core.Netease;
+namespace FloatingLyrics.Core.Lyrics.Providers.Netease;
 
 internal sealed class StubHandler : HttpMessageHandler
 {

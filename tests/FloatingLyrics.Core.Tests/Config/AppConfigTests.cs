@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FloatingLyrics.Core.Lyrics;
 
 namespace FloatingLyrics.Core.Config;
 
@@ -661,5 +662,58 @@ public class AppConfigTests
         clone.Animation.GlitchBurstEffects.Add(GlitchBurstEffect.Slice);
 
         Assert.Single(c.Animation.GlitchBurstEffects);
+    }
+
+    [Fact]
+    public void Defaults_EnableNeteaseProviderOnly()
+    {
+        var c = AppConfig.CreateDefault();
+
+        Assert.Equal([LyricsProviderIds.Netease], c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Normalize_NullProvidersFallsBackToDefault()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = null!;
+
+        c.Normalize();
+
+        Assert.Equal([LyricsProviderIds.Netease], c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Normalize_ExplicitEmptyProviderListIsPreserved()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = [];
+
+        c.Normalize();
+
+        Assert.Empty(c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Normalize_DropsUnknownProviders_KeepsKnownAndDeduplicates()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = ["qq", " kugou ", "netease", "QQ", "local", "netease"];
+
+        c.Normalize();
+
+        Assert.Equal(["qq", "netease"], c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Clone_DeepCopiesProviderList()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = ["qq", "netease"];
+
+        var clone = c.Clone();
+        clone.Lyrics.Providers.Add("qq");
+
+        Assert.Equal(["qq", "netease"], c.Lyrics.Providers);
     }
 }
