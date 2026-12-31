@@ -121,9 +121,9 @@ public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
         ClockSourceText.Text = DiagnosticsText.ClockSourceLabel(
             sample?.Source ?? ClockSource.NoProgress);
         TimelineText.Text = DiagnosticsText.TimelineLine(
-            sample?.Position ?? TimeSpan.Zero,
-            sample?.Duration ?? TimeSpan.Zero,
-            sample?.SampledAt);
+            sample?.SmtcPosition ?? TimeSpan.Zero,
+            sample?.SmtcDuration ?? TimeSpan.Zero,
+            sample?.SmtcLastUpdated);
         MemoryReadText.Text = DiagnosticsText.MemoryReadLabel(diagnostics);
         CanSeekText.Text = DiagnosticsText.CanSeekValue;
     }

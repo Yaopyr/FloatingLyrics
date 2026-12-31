@@ -20,4 +20,8 @@ public sealed record PlaybackSample(
     ClockSource Source = ClockSource.SmtcTimeline,
     string Fingerprint = "",
     byte[]? CoverBytes = null,
-    MemoryClockDiagnostics? MemoryDiagnostics = null);
+    MemoryClockDiagnostics? MemoryDiagnostics = null,
+    TimeSpan SmtcPosition = default,
+    TimeSpan SmtcDuration = default,
+    DateTimeOffset? SmtcLastUpdated = null);
+
