@@ -104,7 +104,7 @@ public partial class App : System.Windows.Application
         _cache = new GlyphBitmapCache();
         _overlay = new OverlayManager(_monitors, _cache, _config);
 
-        _sessionHub = new SmtcSessionHub();
+        _sessionHub = new SmtcSessionHub(_config.Current.System.NeteaseMemoryClock);
         _watcher = _sessionHub.CreateView(_config.Current.System.FollowAnyPlayer);
         _engine = new LyricEngine(
             _watcher,
@@ -380,6 +380,8 @@ public partial class App : System.Windows.Application
         {
             _watcher.FollowAnyPlayer = config.System.FollowAnyPlayer;
         }
+
+        _sessionHub?.SetMemoryClockEnabled(config.System.NeteaseMemoryClock);
 
         ApplyHotkeys(config.System);
         _taskbarWidget?.SetEnabled(config.System.ShowTaskbarWidget);

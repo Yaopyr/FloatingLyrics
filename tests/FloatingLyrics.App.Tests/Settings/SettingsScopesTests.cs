@@ -83,6 +83,7 @@ public class SettingsScopesTests
             "System.SettingsHotkey",
             "System.ShowTaskbarWidget",
             "System.FollowAnyPlayer",
+            "System.NeteaseMemoryClock",
         ],
         [SettingsScope.Lyrics] = ["Lyrics.SyncOffsetSeconds"],
     };
@@ -339,6 +340,7 @@ public class SettingsScopesTests
             FollowAnyPlayer = true,
             AutoStart = true,
             ShowTaskbarWidget = false,
+            NeteaseMemoryClock = false,
             ToggleHotkey = "Ctrl+Alt+1",
             PauseHotkey = "Ctrl+Alt+2",
             SettingsHotkey = "Ctrl+Alt+3",

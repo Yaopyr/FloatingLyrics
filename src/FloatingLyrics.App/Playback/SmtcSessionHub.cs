@@ -1,5 +1,7 @@
 using FloatingLyrics.App.Infrastructure;
+using FloatingLyrics.App.Infrastructure.NeteaseMemory;
 using FloatingLyrics.Core.Netease;
+using FloatingLyrics.Core.Netease.MemoryClock;
 using FloatingLyrics.Core.Playback;
 using Windows.Foundation;
 using Windows.Media.Control;
@@ -20,6 +22,11 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
 
     private readonly List<SmtcPlaybackView> _views = [];
     private readonly object _viewsGate = new();
+    private readonly NeteaseMemorySampler _sampler;
+
+    // Last SMTC capture for the NetEase session; memory snapshots arrive on a
+    // separate loop and are merged against this cached metadata (ADR-0003).
+    private SmtcCapture? _lastNeteaseCapture;
 
     // Cover art is cached per track key; null entries are cached so a track
     // without a readable thumbnail is not retried every poll.
@@ -36,6 +43,15 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
 
     // The last set of session identifiers logged while no NetEase match existed.
     private string? _loggedSessionIds;
+
+    internal SmtcSessionHub(bool memoryClockEnabled = true)
+    {
+        _sampler = new NeteaseMemorySampler(memoryClockEnabled);
+        _sampler.SnapshotHit += OnMemorySnapshot;
+    }
+
+    /// <summary>Enables or disables the NetEase memory clock without restarting the SMTC loop.</summary>
+    internal void SetMemoryClockEnabled(bool enabled) => _sampler.SetEnabled(enabled);
 
     internal SmtcPlaybackView CreateView(bool followAnyPlayer)
     {
@@ -89,14 +105,15 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         lock (_viewsGate)
         {
             _disposed = true;
         }
 
-        return new ValueTask(StopLoopAsync());
+        await StopLoopAsync().ConfigureAwait(false);
+        _sampler.Dispose();
     }
 
     private Task StopLoopAsync()
@@ -212,6 +229,7 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
                 }
 
                 EmitToAll(null);
+                _sampler.SetSessionActive(false);
             }
 
             try
@@ -231,6 +249,11 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
     {
         var views = SnapshotViews();
         var entries = Inspect(sessions, out var matchedNetease);
+        _sampler.SetSessionActive(matchedNetease);
+        if (!matchedNetease)
+        {
+            _lastNeteaseCapture = null;
+        }
 
         if (!matchedNetease && views.Any(view => !view.FollowAnyPlayer))
         {
@@ -386,7 +409,6 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
 
         // The session hub is the single producer of the clock verdict and the
         // sticky track fingerprint; the engine and widget only consume them.
-        var source = PlaybackArbiter.Decide(entry.Info.IsNetease, duration);
         var trackKey = TrackFingerprint.Create(title, artist);
 
         var transition = false;
@@ -407,21 +429,80 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
             .ConfigureAwait(false);
 
         var controls = playback.Controls;
-        return new PlaybackSample(
+        var capture = new SmtcCapture(
+            entry.Info.IsNetease,
             title,
             artist,
             duration,
             position,
             playing,
-            sampledAt,
+            timeline.LastUpdatedTime,
             sourceId,
+            trackKey,
             new PlaybackCapabilities(
                 controls?.IsPreviousEnabled == true,
                 controls?.IsPlayPauseToggleEnabled == true,
                 controls?.IsNextEnabled == true),
-            source,
-            trackKey,
             coverBytes);
+
+        if (entry.Info.IsNetease)
+        {
+            _lastNeteaseCapture = capture;
+        }
+
+        // The memory clock only applies to the NetEase session; a non-NetEase
+        // view must never see a stale NetEase snapshot merged into its sample.
+        var memory = entry.Info.IsNetease ? _sampler.Latest : null;
+        return BuildSample(capture, memory, sampledAt);
+    }
+
+    /// <summary>
+    /// Merges the cached SMTC capture with the latest memory snapshot through the
+    /// Core arbiter and builds the sample handed to every view.
+    /// </summary>
+    private PlaybackSample BuildSample(SmtcCapture capture, MemoryClockSnapshot? memory, DateTimeOffset sampledAt)
+    {
+        var verdict = PlaybackArbiter.Arbitrate(new PlaybackInputs(
+            capture.IsNetease,
+            capture.Duration,
+            capture.Position,
+            capture.IsPlaying,
+            capture.LastUpdated,
+            memory,
+            sampledAt));
+
+        var asOf = verdict.AsOf == default ? sampledAt : verdict.AsOf;
+        return new PlaybackSample(
+            capture.Title,
+            capture.Artist,
+            verdict.Duration,
+            verdict.Position,
+            verdict.IsPlaying,
+            asOf,
+            capture.SourceId,
+            capture.Capabilities,
+            verdict.Source,
+            capture.Fingerprint,
+            capture.CoverBytes);
+    }
+
+    private void OnMemorySnapshot()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var capture = _lastNeteaseCapture;
+        if (capture is null)
+        {
+            return;
+        }
+
+        // The memory loop runs on its own background thread; merge its fresh
+        // snapshot against the last SMTC metadata and re-deliver to all views.
+        var sample = BuildSample(capture, _sampler.Latest, DateTimeOffset.Now);
+        EmitToAll(sample);
     }
 
     /// <summary>
@@ -595,4 +676,20 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         SmtcSessionInfo Info,
         GlobalSystemMediaTransportControlsSessionPlaybackInfo? Playback,
         GlobalSystemMediaTransportControlsSessionTimelineProperties? Timeline);
+
+    /// <summary>SMTC-side metadata cached for the NetEase session so a memory
+    /// snapshot arriving on the separate loop can be merged without a second
+    /// SMTC read.</summary>
+    private sealed record SmtcCapture(
+        bool IsNetease,
+        string Title,
+        string Artist,
+        TimeSpan Duration,
+        TimeSpan Position,
+        bool IsPlaying,
+        DateTimeOffset LastUpdated,
+        string SourceId,
+        string Fingerprint,
+        PlaybackCapabilities Capabilities,
+        byte[]? CoverBytes);
 }

@@ -90,7 +90,7 @@ public partial class TaskbarWidgetWindow : Window
             CoverImage.Visibility = Visibility.Collapsed;
         }
 
-        if (state.Duration > TimeSpan.Zero)
+        if (state.HasProgress && state.Duration > TimeSpan.Zero)
         {
             var ratio = state.Position.TotalMilliseconds / state.Duration.TotalMilliseconds;
             _progressRatio = double.IsFinite(ratio) ? Math.Clamp(ratio, 0, 1) : 0;

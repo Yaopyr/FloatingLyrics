@@ -21,7 +21,8 @@ public sealed record TaskbarWidgetState(
     bool CanSkipPrevious,
     bool CanTogglePlayPause,
     bool CanSkipNext,
-    ImageSource? Cover);
+    ImageSource? Cover,
+    bool HasProgress);
 
 /// <summary>
 /// Keeps the now-playing pill glued to the taskbar notification area. A single
@@ -334,6 +335,7 @@ public sealed class TaskbarWidgetController : IDisposable
         }
 
         var capabilities = sample.Capabilities;
+        var hasProgress = sample.Source is ClockSource.SmtcTimeline or ClockSource.NetEaseMemory;
         return new TaskbarWidgetState(
             sample.Title,
             sample.Artist,
@@ -343,7 +345,8 @@ public sealed class TaskbarWidgetController : IDisposable
             capabilities.CanSkipPrevious,
             capabilities.CanTogglePlayPause,
             capabilities.CanSkipNext,
-            ResolveCover(sample));
+            ResolveCover(sample),
+            hasProgress);
     }
 
     private ImageSource? ResolveCover(PlaybackSample sample)
