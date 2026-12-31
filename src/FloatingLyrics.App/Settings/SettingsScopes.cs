@@ -145,6 +145,7 @@ internal static class SettingsScopes
         target.SettingsHotkey = source.SettingsHotkey;
         target.ShowTaskbarWidget = source.ShowTaskbarWidget;
         target.FollowAnyPlayer = source.FollowAnyPlayer;
+        target.NeteaseMemoryClock = source.NeteaseMemoryClock;
     }
 
     private static void ResetLyrics(AppConfig config, AppConfig defaults)
