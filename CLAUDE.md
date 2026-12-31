@@ -75,7 +75,7 @@ SMTC 轮询 (500ms, 后台线程)
 
 关键点：
 
-- **播放时钟**：`PlaybackClock` 以 SMTC 样本为锚点自由运行；SMTC 的 timeline 常为 0/0，此时完全靠墙上时钟推进，不能用样本位置把它拉回 0。`LyricEngine` 在位置漂移超过 1.5s 时 `Seek`，否则 `Tick`；若 Seek 仍停留在当前可见行，则保留 overlay，避免整句重新随机落点。
+- **播放时钟**：时钟来源由纯逻辑 `PlaybackArbiter` 从 SMTC 原始读数裁决：有可用时长 → SMTC 时间轴；网易云会话无时长 → 安全无进度模式（冻结在最后已知位置、从未有过时钟时即 0 秒，不 tick 推进、不外推、不做 seek 检测，`IsPlaying` 仍取 SMTC）；非网易云会话无时长 → 保留墙钟自由运行。`PlaybackClock` 不能用无意义的样本位置把位置拉回 0。曲目身份用粘性指纹 `标题|歌手`（不含时长），由会话中心统一产出，引擎与小组件只消费。`LyricEngine` 在位置漂移超过 1.5s 时 `Seek`，否则 `Tick`；若 Seek 仍停留在当前可见行，则保留 overlay，避免整句重新随机落点。
 - **歌词来源优先级**：YRC（逐字）> LRC（逐句，字按句时长均匀铺开）。YRC 请求失败绝不能丢掉 LRC。
 - **线程模型**：SMTC 轮询在后台线程；所有 overlay/窗口/配置变更必须回到 UI Dispatcher。后台事件通过 `Dispatcher.BeginInvoke` 编组，渲染与 surface 操作只在 UI 线程。
 - **帧调度**：`OverlayFrameClock` 是共享的 16ms DispatcherTimer，只在有活动动画/淡出/preview 时运行；每行 `LineAnimationTimeline.HasActiveFrame` 与 `FrameVersion` 决定是否需要合成新帧。动画是纯函数，输入相同则跳过合成。
