@@ -43,10 +43,10 @@ public class DiagnosticsTextTests
     [Fact]
     public void CapsuleSummary_WithoutSample_IncludesTheStatus()
     {
-        var summary = DiagnosticsText.CapsuleSummary(null, "等待网易云音乐播放");
+        var summary = DiagnosticsText.CapsuleSummary(null, "等待音乐播放");
 
         Assert.Contains("未检测到正在播放的歌曲", summary);
-        Assert.Contains("等待网易云音乐播放", summary);
+        Assert.Contains("等待音乐播放", summary);
     }
 
     [Fact]
@@ -66,14 +66,14 @@ public class DiagnosticsTextTests
     public void ShouldShowSmtcGuide_IsFalseWhileTheWaitIsShort(int seconds) =>
         Assert.False(DiagnosticsText.ShouldShowSmtcGuide(
             null,
-            "等待网易云音乐播放",
+            "等待音乐播放",
             TimeSpan.FromSeconds(seconds)));
 
     [Fact]
     public void ShouldShowSmtcGuide_IsTrueWithoutASampleAfterTheThreshold() =>
         Assert.True(DiagnosticsText.ShouldShowSmtcGuide(
             null,
-            "等待网易云音乐播放",
+            "等待音乐播放",
             TimeSpan.FromSeconds(30)));
 
     [Fact]
@@ -88,7 +88,7 @@ public class DiagnosticsTextTests
         Assert.True(DiagnosticsText.IsMatching("匹配歌曲…"));
 
     [Theory]
-    [InlineData("等待网易云音乐播放")]
+    [InlineData("等待音乐播放")]
     [InlineData("歌词已加载")]
     [InlineData("未匹配到歌词")]
     [InlineData("")]

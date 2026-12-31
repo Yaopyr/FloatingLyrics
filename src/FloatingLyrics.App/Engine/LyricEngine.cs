@@ -36,7 +36,7 @@ public sealed class LyricEngine : IDisposable
         TimeSpan.FromSeconds(45),
     ];
 
-    private const string WaitingStatus = "等待网易云音乐播放";
+    private const string WaitingStatus = "等待音乐播放";
     private const string MatchingStatus = "匹配歌曲…";
     private const string LoadedStatus = "歌词已加载";
     private const string NoLyricStatus = "无歌词";

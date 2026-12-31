@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
-FloatingLyrics 是一个仅支持 Windows 的桌面歌词层：通过 Windows SMTC 识别网易云音乐客户端的当前歌曲，播放进度以只读方式读取网易云客户端进程内存（只读进程内存时钟），从网易云公开接口搜索歌曲并获取 LRC/YRC 歌词，把逐字弹出的 3D 透视歌词随机放置在桌面工作区。附带任务栏 now-playing 小组件、系统托盘、Fluent 风格设置窗口与全局热键。
+FloatingLyrics 是一个仅支持 Windows 的桌面歌词层：通过 Windows SMTC 识别网易云音乐客户端的当前歌曲，播放进度以只读方式读取网易云客户端进程内存（只读进程内存时钟）；歌词来源可插拔，默认按本地文件 → 网易云 → 酷狗 → LRCLIB 的顺序并发查询并仲裁，获取逐字或行级歌词，再把逐字弹出的 3D 透视歌词随机放置在桌面工作区。附带任务栏 now-playing 小组件、系统托盘、Fluent 风格设置窗口与全局热键。
 
 - .NET 10 SDK，x64（`PlatformTarget=x64`），使用 WPF + Win32 互操作，`AllowUnsafeBlocks` 开启。
 - `FloatingLyrics.Core`（net10.0）：纯逻辑，不得引用 WPF/WinForms/Win32 P/Invoke，保证可单元测试。
@@ -79,7 +79,7 @@ SMTC 轮询 (500ms, 后台线程) ─┐
 - **播放时钟**：时钟来源由纯逻辑 `PlaybackArbiter` 把 SMTC 时间轴读数与最新的内存时钟快照合并裁决：新鲜内存快照（年龄 ≤ 2× 当前档位采样间隔的新鲜度窗口）胜出；两者同时有效取 as-of 时间较新的一方，同刻内存优先；内存过期或缺失才看 SMTC 时间轴：有可用时长 → SMTC 时间轴；网易云会话无时长 → 安全无进度模式（冻结在最后已知位置、从未有过时钟时即 0 秒，不 tick 推进、不外推、不做 seek 检测，`IsPlaying` 回退取 SMTC）；非网易云会话无时长 → 保留墙钟自由运行。内存时钟只附着在网易云会话上，非网易云视图永远不会混入过期的网易云快照。`PlaybackClock` 不能用无意义的样本位置把位置拉回 0。曲目身份用粘性指纹 `标题|歌手`（不含时长），由会话中心 `TrackFingerprint` 统一产出，引擎与小组件只消费；内存读出的歌曲 id 只进诊断与日志，不参与指纹、不做切歌判定（ADR-0004）。`LyricEngine` 在位置漂移超过 1.5s 时 `Seek`，否则 `Tick`；若 Seek 仍停留在当前可见行，则保留 overlay，避免整句重新随机落点。
 - **内存时钟采样**：Core 纯算法在 `FloatingLyrics.Core/Netease/MemoryClock/`（快照、档位、新鲜度窗口、退避阶梯、特征码定位），Win32 访问在 `FloatingLyrics.App/Infrastructure/NeteaseMemory/`：`OpenProcess(PROCESS_VM_READ)` + `ReadProcessMemory` 只读 `cloudmusic.dll`，不写内存、不起远程线程、不注入 DLL。读取失败按退避阶梯 5s → 15s → 60s 重试，成功/进程重启/开关重开重置；32 位客户端只提示不读取。采样循环由独立后台线程驱动，空闲时 SMTC 发现网易云开播即唤醒；内存样本到达后与最近一次 SMTC 元数据合成样本。
 - **开关与诊断**：`System.NeteaseMemoryClock` 默认开启；关闭后不打开网易云进程、完全不读取内存，网易云会话按无进度处理，不恢复墙钟自走。诊断浮层四行展示时钟来源、SMTC 时间轴、内存读取状态（命中/未找到进程/32 位/退避中）与 `CanSeek=false` 不变量；32 位检测在一次运行内只提示一次。
-- **歌词来源优先级**：YRC（逐字）> LRC（逐句，字按句时长均匀铺开）。YRC 请求失败绝不能丢掉 LRC。
+- **歌词来源**：可插拔多源，默认顺序 `local → netease → kugou → lrclib`（QQ 仅预留接口桩，不参与）；先按来源顺序取首个合格行级歌词作为基线，逐字候选须通过一致性校验才逐字升级，否则保留行级。逐字歌词（YRC/KRC）优先于 LRC 行级降级；任一来源失败或超时按无结果处理并隔离，不能丢掉其他来源的结果。本地歌词目录 `%APPDATA%\FloatingLyrics\local-lyrics\` 内同名 `.lrc/.yrc/.krc`（逐字优先）直接读取、不进缓存；缓存按「来源 + 曲目 + schema 版本」分键，含逐字保留 30 天、仅行级 24 小时、空结果不缓存。
 - **线程模型**：SMTC 轮询在后台线程；所有 overlay/窗口/配置变更必须回到 UI Dispatcher。后台事件通过 `Dispatcher.BeginInvoke` 编组，渲染与 surface 操作只在 UI 线程。
 - **帧调度**：`OverlayFrameClock` 是共享的 16ms DispatcherTimer，只在有活动动画/淡出/preview 时运行；每行 `LineAnimationTimeline.HasActiveFrame` 与 `FrameVersion` 决定是否需要合成新帧。动画是纯函数，输入相同则跳过合成。
 - **渲染层禁止回退到 WPF 视觉树**：1.4 起歌词直接合成到 Win32 分层窗口的 32bpp DIB（premultiplied BGRA，top-down），每行一个 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` 窗口。字形来自 `GlyphBitmapCache` 烘焙的原始像素（`byte[]`），不是 `BitmapSource`。这是 80MB vs 300MB 内存差异的来源。
@@ -91,7 +91,7 @@ SMTC 轮询 (500ms, 后台线程) ─┐
 
 - 配置模型在 Core 的 `AppConfig`（Appearance/Animation/Layout/Lyrics/System 五组），`Normalize()` 负责所有范围钳制与旧字段迁移；新增配置项必须同时更新 `Clone()` 和 `Normalize()`。`System.NeteaseMemoryClock`（只读内存时钟）默认开启，关闭即不打开网易云进程。
 - App 的 `ConfigService` 负责 300ms 防抖保存、`FileSystemWatcher` 热重载、自保存抑制与“启动加载失败时不覆盖用户文件”的保护。设置页与外部编辑都通过 `Changed` 事件驱动，不要直接写 `config.json`。
-- 文件位置：`%APPDATA%\FloatingLyrics\config.json`、`lyrics\`、`song-matches.json`、`update-state.json`、`logs\`（`AppPaths`）。
+- 文件位置：`%APPDATA%\FloatingLyrics\config.json`、`lyrics\`、`local-lyrics\`、`song-matches.json`、`update-state.json`、`logs\`（`AppPaths`）。
 - 内存中 `Current` 是共享可变对象；设置修改走 `ConfigService.Update(mutate)`，消费方只读。
 
 ## 约定与约束
@@ -113,7 +113,7 @@ SMTC 轮询 (500ms, 后台线程) ─┐
 - 关闭内存时钟开关后，完全不读取进程内存；网易云歌词停住不滚动，也不会按墙钟自走。
 - 内存读出的歌曲 id 只用于诊断与日志，不参与歌词匹配或切歌判定。
 - 全屏覆盖仅限无边框/窗口化全屏；全屏检测基于前台窗口尺寸。
-- 部分逐字歌词需要登录，匿名获取不到的 YRC 会回退为按句时长分配。
+- 部分来源的逐字歌词需要登录才能获取；匿名获取不到逐字歌词时回退为行级，按句时长均匀分配每个字的出现时间。
 - 歌词层只读：不接管播放、暂停、切歌或进度拖动；小组件的播放控制通过 SMTC 转发。
 - 本工作区的目录可能带 Low 完整性标签，新构建的 exe 会被系统降权运行。症状：单文件 exe 首次启动报 `Failed to create directory ...\.net ... Error code: 5`，或 `dotnet test` 报 testhost `OpenProcess ... 拒绝访问`。解决：把 exe 发布/复制到仓库外的普通目录运行，测试在仓库外 `git worktree` 中执行；不要误判为杀毒软件拦截。
 

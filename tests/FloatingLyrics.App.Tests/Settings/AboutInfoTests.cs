@@ -37,7 +37,7 @@ public class AboutInfoTests
     public void PrivacyNotice_MatchesTheDesign()
     {
         Assert.Equal(
-            "本应用不要求登录，不保存账号 Cookie；播放进度以只读方式读取网易云客户端（64 位）进程内存，不写内存、不起远程线程、不注入 DLL。除访问 music.163.com 搜索歌曲与获取歌词外，不包含任何遥测、统计或数据上传。配置仅保存在本机（%APPDATA%\\FloatingLyrics）。",
+            "本应用不要求登录，不保存账号 Cookie；播放进度以只读方式读取网易云客户端（64 位）进程内存，不写内存、不起远程线程、不注入 DLL。歌词优先读取本机 local-lyrics 目录中的同名文件，其余通过匿名公开接口 music.163.com、kugou.com、lrclib.net 搜索与获取；除访问上述歌词来源外，不包含任何遥测、统计或数据上传。配置仅保存在本机（%APPDATA%\\FloatingLyrics）。",
             AboutInfo.PrivacyNotice());
     }
 }
