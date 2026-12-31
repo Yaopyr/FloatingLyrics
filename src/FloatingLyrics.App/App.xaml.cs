@@ -13,6 +13,8 @@ using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Taskbar;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Lyrics.Arbitration;
+using FloatingLyrics.Core.Lyrics.Providers.Lrclib;
 using FloatingLyrics.Core.Lyrics.Providers.Netease;
 using FloatingLyrics.Core.Lyrics.Providers.Qq;
 
@@ -103,8 +105,10 @@ public partial class App : System.Windows.Application
         {
             new NeteaseLyricsProvider(lyricCache, AppPaths.SongMatchCacheFile),
             new QqLyricsProvider(),
+            new LrclibLyricsProvider(),
         };
         _providers = LyricsProviderFactory.Select(registeredProviders, _config.Current.Lyrics.Providers);
+        var resolver = new LyricsResolver(_providers);
         _monitors = new MonitorService();
         _cache = new GlyphBitmapCache();
         _overlay = new OverlayManager(_monitors, _cache, _config);
@@ -114,7 +118,7 @@ public partial class App : System.Windows.Application
         _watcher = _sessionHub.CreateView(_config.Current.System.FollowAnyPlayer);
         _engine = new LyricEngine(
             _watcher,
-            _providers,
+            resolver,
             new LyricScheduler(),
             _overlay,
             _config);
