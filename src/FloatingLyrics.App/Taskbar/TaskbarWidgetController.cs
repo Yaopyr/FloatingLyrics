@@ -4,7 +4,6 @@ using System.Windows.Threading;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.UI;
-using FloatingLyrics.Core.Playback;
 using FloatingLyrics.Core.Windows;
 
 namespace FloatingLyrics.App.Taskbar;
@@ -15,21 +14,18 @@ namespace FloatingLyrics.App.Taskbar;
 public sealed record TaskbarWidgetState(
     string Title,
     string Artist,
-    TimeSpan Position,
-    TimeSpan Duration,
     bool IsPlaying,
     bool CanSkipPrevious,
     bool CanTogglePlayPause,
     bool CanSkipNext,
-    ImageSource? Cover,
-    bool HasProgress);
+    ImageSource? Cover);
 
 /// <summary>
 /// Keeps the now-playing pill glued to the taskbar notification area. A single
 /// 250 ms dispatcher timer locates the taskbar (re-finding it after an explorer
-/// restart), computes the physical rectangle, reasserts topmost and refreshes
-/// the interpolated progress. Playback samples arrive on a background thread
-/// and are marshalled to the UI thread before touching any WPF state.
+/// restart), computes the physical rectangle, and reasserts topmost; it does
+/// not compute playback progress. Playback samples arrive on a background
+/// thread and are marshalled to the UI thread before touching any WPF state.
 /// </summary>
 /// <remarks>
 /// The controller does not own the <see cref="IPlaybackWatcher"/> it is given;
@@ -52,7 +48,6 @@ public sealed class TaskbarWidgetController : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _topmostTimer;
-    private readonly PlaybackClock _clock = new();
     private readonly Dictionary<string, ImageSource?> _coverCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _coverOrder = new();
     private readonly HashSet<string> _loggedControlFailures = new(StringComparer.Ordinal);
@@ -307,21 +302,11 @@ public sealed class TaskbarWidgetController : IDisposable
         {
             _sample = null;
             _trackKey = null;
-            _clock.Reset();
             _window?.Apply(null);
             return;
         }
 
-        var key = sample.Fingerprint;
-        if (!string.IsNullOrEmpty(key) && !string.Equals(key, _trackKey, StringComparison.Ordinal))
-        {
-            _trackKey = key;
-            _clock.TrackSong(sample.Duration);
-        }
-
-        _clock.Update(
-            new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt, sample.Source),
-            sample.SampledAt);
+        _trackKey = string.IsNullOrEmpty(sample.Fingerprint) ? _trackKey : sample.Fingerprint;
         _sample = sample;
         _window?.Apply(BuildState());
     }
@@ -335,18 +320,14 @@ public sealed class TaskbarWidgetController : IDisposable
         }
 
         var capabilities = sample.Capabilities;
-        var hasProgress = sample.Source is ClockSource.SmtcTimeline or ClockSource.NetEaseMemory;
         return new TaskbarWidgetState(
             sample.Title,
             sample.Artist,
-            _clock.GetPosition(DateTimeOffset.Now),
-            sample.Duration,
             sample.IsPlaying,
             capabilities.CanSkipPrevious,
             capabilities.CanTogglePlayPause,
             capabilities.CanSkipNext,
-            ResolveCover(sample),
-            hasProgress);
+            ResolveCover(sample));
     }
 
     private ImageSource? ResolveCover(PlaybackSample sample)
