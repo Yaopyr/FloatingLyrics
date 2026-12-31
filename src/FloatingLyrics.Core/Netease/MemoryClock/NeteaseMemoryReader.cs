@@ -3,11 +3,11 @@ using System.Text;
 namespace FloatingLyrics.Core.Netease.MemoryClock;
 
 /// <summary>
-/// Pure algorithm that locates the AudioPlayer and Scheduler objects inside the
-/// loaded <c>cloudmusic.dll</c> image and reads the playback fields off the
-/// Scheduler. All process-specific access goes through <see cref="IMemoryReader"/>;
-/// no Win32 interop lives here (ADR-0001). Only the AOB byte sequences and
-/// field offsets below are treated as interop facts.
+/// Pure algorithm that locates the AudioPlayer and Scheduler anchors inside the
+/// loaded <c>cloudmusic.dll</c> image and reads the playback fields. All
+/// process-specific access goes through <see cref="IMemoryReader"/>; no Win32
+/// interop lives here (ADR-0001). Only the AOB byte sequences and field offsets
+/// below are treated as interop facts.
 /// </summary>
 public sealed class NeteaseMemoryReader
 {
@@ -15,26 +15,31 @@ public sealed class NeteaseMemoryReader
     private const ushort MachineI386 = 0x14C;
     private const ushort OptionalMagicPe32Plus = 0x20B;
 
-    // Interop facts: AOB byte sequences (null = wildcard).
-    private static readonly AobPattern AudioPlayerPattern = new(
-        new byte?[] { 0x48, 0x8D, 0x0D, null, null, null, null, 0xE8 },
-        InstructionLength: 7,
-        Disp32Offset: 3);
+    // Interop facts: AOB byte sequences ("?" = wildcard).
+    private const string AudioPlayerPatternText =
+        "48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8D 0D ? ? ? ? E8 ? ? ? ? 90 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8D 05 ? ? ? ? 48 8D A5 ? ? ? ? 5F 5D C3 CC CC CC CC CC 48 89 4C 24 ? 55 57 48 81 EC ? ? ? ? 48 8D 6C 24 ? 48 8D 7C 24";
 
-    private static readonly AobPattern SchedulerPattern = new(
-        new byte?[] { 0x66, 0x0F, 0x2E, 0x0D, null, null, null, null, 0x7A, null, 0x75, null, 0x66, 0x0F, 0x2E, 0x15 },
-        InstructionLength: 8,
-        Disp32Offset: 4);
+    private const string SchedulerPatternText =
+        "66 0F 2E 0D ? ? ? ? 7A ? 75 ? 66 0F 2E 15";
 
-    // Interop facts: Scheduler field offsets.
-    private const int SchedulerProgressOffset = 0x00;
-    private const int SchedulerDurationOffset = 0xA8;
-    private const int SchedulerStatusOffset = 0x60;
-    private const int SchedulerSongIdOffset = 0x50;
+    // Interop facts: object field offsets.
+    private const int ScheduleProgressOffset = 0x00;
+    private const int AudioPlayerDurationOffset = 0xA8;
+    private const int AudioPlayerStatusOffset = 0x60;
+    private const int AudioPlayerSongInfoOffset = 0x50;
+
+    // MSVC std::string lives at audioPlayInfo + 0x10; size at +0x10, inline
+    // buffer when the length is at most 15 bytes.
+    private const int StringObjectOffset = 0x10;
+    private const int StringSizeOffset = 0x10;
+    private const int SsoMaxLength = 15;
 
     private const double MaxDurationSeconds = 86400;
     private const double PositionToleranceSeconds = 1.0;
-    private const ulong MaxSongIdBytes = 256;
+    private const long MaxSongIdBytes = 256;
+
+    private static readonly AobPattern AudioPlayerPattern = ParsePattern(AudioPlayerPatternText, instructionLength: 7, disp32Offset: 3);
+    private static readonly AobPattern SchedulerPattern = ParsePattern(SchedulerPatternText, instructionLength: 8, disp32Offset: 4);
 
     private static readonly UTF8Encoding StrictUtf8 =
         new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -61,17 +66,30 @@ public sealed class NeteaseMemoryReader
             return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
         }
 
-        if (!TryResolveInstance(AudioPlayerPattern, textBase, textSize, out _))
+        // Read the whole .text section in one bulk read; the pattern scan runs on
+        // the local buffer instead of issuing one remote read per candidate offset.
+        if (textSize == 0 || textSize > int.MaxValue)
         {
             return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
         }
 
-        if (!TryResolveInstance(SchedulerPattern, textBase, textSize, out var scheduler))
+        var text = new byte[(int)textSize];
+        if (!_memory.TryReadBytes(textBase, text))
         {
             return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
         }
 
-        var snapshot = ReadSnapshot(scheduler);
+        if (!TryResolveAnchor(AudioPlayerPattern, textBase, text, out var audioPlayer))
+        {
+            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
+        }
+
+        if (!TryResolveAnchor(SchedulerPattern, textBase, text, out var schedule))
+        {
+            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
+        }
+
+        var snapshot = ReadSnapshot(audioPlayer, schedule);
         return snapshot is null
             ? MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss)
             : new MemoryClockReadResult(MemoryClockReadOutcome.Hit, snapshot);
@@ -193,20 +211,20 @@ public sealed class NeteaseMemoryReader
         return false;
     }
 
-    private bool TryResolveInstance(AobPattern pattern, nuint textBase, ulong textSize, out nuint instance)
+    private bool TryResolveAnchor(AobPattern pattern, nuint textBase, byte[] text, out nuint anchor)
     {
-        instance = 0;
+        anchor = 0;
         var matches = new List<nuint>();
+        var patternLength = pattern.Bytes.Length;
 
-        for (var offset = 0; offset + pattern.Bytes.Length <= (long)textSize; offset++)
+        for (var offset = 0; offset + patternLength <= text.Length; offset++)
         {
-            var address = textBase + (nuint)offset;
-            if (!MatchesAt(address, pattern))
+            if (!MatchesInBuffer(text, offset, pattern))
             {
                 continue;
             }
 
-            matches.Add(address);
+            matches.Add(textBase + (nuint)offset);
             if (matches.Count > 1)
             {
                 return false; // Ambiguous: more than one candidate.
@@ -224,37 +242,17 @@ public sealed class NeteaseMemoryReader
             return false;
         }
 
-        var slot = match + (nuint)pattern.InstructionLength + (nuint)(nint)disp32;
-        if (!_module.Contains(slot))
-        {
-            return false;
-        }
-
-        if (!_memory.TryReadUInt64(slot, out var instanceRaw))
-        {
-            return false;
-        }
-
-        if (instanceRaw == 0)
-        {
-            return false;
-        }
-
-        instance = (nuint)instanceRaw;
-        return _module.Contains(instance);
+        // The RIP-relative target is the static anchor itself; there is no second
+        // pointer dereference. Verify the anchor still lands inside the module.
+        anchor = match + (nuint)pattern.InstructionLength + (nuint)(nint)disp32;
+        return _module.Contains(anchor);
     }
 
-    private bool MatchesAt(nuint address, AobPattern pattern)
+    private static bool MatchesInBuffer(byte[] text, int offset, AobPattern pattern)
     {
-        Span<byte> bytes = stackalloc byte[16];
-        if (!_memory.TryReadBytes(address, bytes[..pattern.Bytes.Length]))
-        {
-            return false;
-        }
-
         for (var index = 0; index < pattern.Bytes.Length; index++)
         {
-            if (pattern.Bytes[index] is byte expected && bytes[index] != expected)
+            if (pattern.Bytes[index] is byte expected && text[offset + index] != expected)
             {
                 return false;
             }
@@ -263,19 +261,19 @@ public sealed class NeteaseMemoryReader
         return true;
     }
 
-    private MemoryClockSnapshot? ReadSnapshot(nuint scheduler)
+    private MemoryClockSnapshot? ReadSnapshot(nuint audioPlayer, nuint schedule)
     {
-        if (!TryReadDouble(scheduler + SchedulerProgressOffset, out var position))
+        if (!TryReadDouble(schedule + ScheduleProgressOffset, out var position))
         {
             return null;
         }
 
-        if (!TryReadDouble(scheduler + SchedulerDurationOffset, out var duration))
+        if (!TryReadDouble(audioPlayer + AudioPlayerDurationOffset, out var duration))
         {
             return null;
         }
 
-        if (!_memory.TryReadInt32(scheduler + SchedulerStatusOffset, out var status))
+        if (!_memory.TryReadInt32(audioPlayer + AudioPlayerStatusOffset, out var status))
         {
             return null;
         }
@@ -302,61 +300,50 @@ public sealed class NeteaseMemoryReader
         }
 
         position = Math.Clamp(position, 0, duration);
-        var songId = ReadSongId(scheduler + SchedulerSongIdOffset);
+        var songId = ReadSongId(audioPlayer);
         return new MemoryClockSnapshot(position, duration, status, songId, DateTimeOffset.Now);
     }
 
-    private string ReadSongId(nuint songIdPointerSlot)
+    private string ReadSongId(nuint audioObject)
     {
-        // The +0x50 slot holds a pointer to the MSVC std::string object.
-        if (!TryReadUInt64(songIdPointerSlot, out var stringObjectRaw) || stringObjectRaw == 0)
+        if (!_memory.TryReadInt64(audioObject + AudioPlayerSongInfoOffset, out var playInfo) || playInfo == 0)
         {
             return string.Empty;
         }
 
-        var stringAddress = (nuint)stringObjectRaw;
-        if (!TryReadUInt64(stringAddress + 0x10, out var size))
+        var stringPointer = (nuint)playInfo + StringObjectOffset;
+        if (!TryReadInt64(stringPointer + StringSizeOffset, out var size))
         {
             return string.Empty;
         }
 
-        if (!TryReadUInt64(stringAddress + 0x18, out var capacity))
+        // Read-back consistency: re-read the length after the first pass.
+        if (!TryReadInt64(stringPointer + StringSizeOffset, out var sizeAgain))
         {
             return string.Empty;
         }
 
-        // Read-back consistency: re-read the size and capacity after the first pass.
-        if (!TryReadUInt64(stringAddress + 0x10, out var sizeAgain))
+        if (size != sizeAgain)
         {
             return string.Empty;
         }
 
-        if (!TryReadUInt64(stringAddress + 0x18, out var capacityAgain))
-        {
-            return string.Empty;
-        }
-
-        if (size != sizeAgain || capacity != capacityAgain)
-        {
-            return string.Empty;
-        }
-
-        if (size == 0 || size > MaxSongIdBytes || size > capacity)
+        if (size <= 0 || size > MaxSongIdBytes)
         {
             return string.Empty;
         }
 
         var bytes = new byte[size];
-        if (capacity < 16)
+        if (size <= SsoMaxLength)
         {
-            if (!_memory.TryReadBytes(stringAddress, bytes))
+            if (!_memory.TryReadBytes(stringPointer, bytes))
             {
                 return string.Empty;
             }
         }
         else
         {
-            if (!TryReadUInt64(stringAddress, out var pointerRaw) || pointerRaw == 0)
+            if (!TryReadUInt64(stringPointer, out var pointerRaw) || pointerRaw == 0)
             {
                 return string.Empty;
             }
@@ -404,6 +391,18 @@ public sealed class NeteaseMemoryReader
         return true;
     }
 
+    private static AobPattern ParsePattern(string text, int instructionLength, int disp32Offset)
+    {
+        var tokens = text.Split(' ');
+        var bytes = new byte?[tokens.Length];
+        for (var index = 0; index < tokens.Length; index++)
+        {
+            bytes[index] = tokens[index] == "?" ? null : Convert.ToByte(tokens[index], 16);
+        }
+
+        return new AobPattern(bytes, instructionLength, disp32Offset);
+    }
+
     private bool TryReadUInt16(nuint address, out ushort value)
     {
         Span<byte> bytes = stackalloc byte[2];
@@ -429,6 +428,8 @@ public sealed class NeteaseMemoryReader
         value = BitConverter.ToUInt32(bytes);
         return true;
     }
+
+    private bool TryReadInt64(nuint address, out long value) => _memory.TryReadInt64(address, out value);
 
     private bool TryReadUInt64(nuint address, out ulong value) => _memory.TryReadUInt64(address, out value);
 

@@ -12,6 +12,8 @@ public interface IMemoryReader
 
     bool TryReadInt32(nuint address, out int value);
 
+    bool TryReadInt64(nuint address, out long value);
+
     bool TryReadUInt64(nuint address, out ulong value);
 
     bool TryReadDouble(nuint address, out double value);

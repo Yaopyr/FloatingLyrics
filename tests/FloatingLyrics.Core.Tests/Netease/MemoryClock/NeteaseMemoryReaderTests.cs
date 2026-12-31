@@ -103,12 +103,7 @@ public class NeteaseMemoryReaderTests
         builder.Build();
 
         // A second AudioPlayer match inside .text, at 0x1180.
-        var secondMatch = MemoryImageBuilder.BaseAddress + 0x1180;
-        builder.Image[0x1180] = 0x48;
-        builder.Image[0x1181] = 0x8D;
-        builder.Image[0x1182] = 0x0D;
-        BitConverter.TryWriteBytes(builder.Image.AsSpan(0x1183, 4), (int)(MemoryImageBuilder.BaseAddress + 0x1400 - (secondMatch + 7)));
-        builder.Image[0x1187] = 0xE8;
+        builder.WriteAudioPatternPublic(0x1180, MemoryImageBuilder.BaseAddress + 0x1400);
 
         var result = builder.BuildReader().Read();
 
@@ -116,12 +111,11 @@ public class NeteaseMemoryReaderTests
     }
 
     [Fact]
-    public void Reader_Misses_When_ResolvedSlot_IsOutsideModule()
+    public void Reader_Misses_When_ResolvedAudioAnchor_IsOutsideModule()
     {
         var builder = new MemoryImageBuilder
         {
-            AudioSlotOverride = MemoryImageBuilder.BaseAddress - 0x1000,
-            SchedulerSlotOverride = MemoryImageBuilder.BaseAddress - 0x1000,
+            AudioAnchorOverride = MemoryImageBuilder.BaseAddress - 0x1000,
         };
 
         var result = BuildReader(builder).Read();
@@ -130,12 +124,11 @@ public class NeteaseMemoryReaderTests
     }
 
     [Fact]
-    public void Reader_Misses_When_InstancePointer_IsNull()
+    public void Reader_Misses_When_ResolvedScheduleAnchor_IsOutsideModule()
     {
         var builder = new MemoryImageBuilder
         {
-            AudioInstanceOverride = 0,
-            SchedulerInstanceOverride = 0,
+            ScheduleAnchorOverride = MemoryImageBuilder.BaseAddress - 0x1000,
         };
 
         var result = BuildReader(builder).Read();
@@ -144,17 +137,14 @@ public class NeteaseMemoryReaderTests
     }
 
     [Fact]
-    public void Reader_Misses_When_Instance_IsOutsideModule()
+    public void Reader_DropsId_When_PlayInfoPointer_IsNull()
     {
-        var builder = new MemoryImageBuilder
-        {
-            AudioInstanceOverride = (ulong)(MemoryImageBuilder.BaseAddress + 0x100000),
-            SchedulerInstanceOverride = (ulong)(MemoryImageBuilder.BaseAddress + 0x100000),
-        };
+        var builder = new MemoryImageBuilder { PlayInfoOverride = 0 };
 
         var result = BuildReader(builder).Read();
 
-        Assert.Equal(MemoryClockReadOutcome.PatternMiss, result.Outcome);
+        Assert.Equal(MemoryClockReadOutcome.Hit, result.Outcome);
+        Assert.Equal(string.Empty, result.Snapshot!.SongId);
     }
 
     [Fact]
@@ -176,12 +166,12 @@ public class NeteaseMemoryReaderTests
     [Fact]
     public void SongId_HeapAllocatedString_IsRead()
     {
-        var builder = new MemoryImageBuilder { SongId = "987654", SongIdHeap = true };
+        var builder = new MemoryImageBuilder { SongId = "1234567890123456", SongIdHeap = true };
 
         var result = BuildReader(builder).Read();
 
         Assert.Equal(MemoryClockReadOutcome.Hit, result.Outcome);
-        Assert.Equal("987654", result.Snapshot!.SongId);
+        Assert.Equal("1234567890123456", result.Snapshot!.SongId);
     }
 
     [Fact]
@@ -217,15 +207,17 @@ public class NeteaseMemoryReaderTests
     }
 
     [Fact]
-    public void SongId_ReadBackMismatch_ReturnsEmpty()
+    public void SongId_ReadBackFailure_ReturnsEmpty()
     {
         var builder = new MemoryImageBuilder();
         builder.Build();
 
-        // The second consistency read observes a different size, so the id is dropped.
-        builder.WriteU64(0x1710, 99);
+        // The second consistency read faults, so the id is dropped but the snapshot survives.
+        var sizeAddress = builder.StringAddress + 0x10;
+        var memory = new FaultingSecondReadMemory(builder.BuildMemory(), sizeAddress);
+        var reader = new NeteaseMemoryReader(memory, builder.BuildModule());
 
-        var result = builder.BuildReader().Read();
+        var result = reader.Read();
 
         Assert.Equal(MemoryClockReadOutcome.Hit, result.Outcome);
         Assert.Equal(string.Empty, result.Snapshot!.SongId);
@@ -354,5 +346,33 @@ public class NeteaseMemoryReaderTests
         Assert.Equal(MemoryClockReadOutcome.Hit, result.Outcome);
         Assert.Equal(3, result.Snapshot!.Status);
         Assert.False(result.Snapshot.IsPlaying);
+    }
+
+    private sealed class FaultingSecondReadMemory(IMemoryReader inner, nuint faultAddress) : IMemoryReader
+    {
+        private int _readCount;
+
+        public bool TryReadBytes(nuint address, Span<byte> destination) => inner.TryReadBytes(address, destination);
+
+        public bool TryReadInt32(nuint address, out int value) => inner.TryReadInt32(address, out value);
+
+        public bool TryReadInt64(nuint address, out long value)
+        {
+            if (address == faultAddress)
+            {
+                _readCount++;
+                if (_readCount == 2)
+                {
+                    value = 0;
+                    return false;
+                }
+            }
+
+            return inner.TryReadInt64(address, out value);
+        }
+
+        public bool TryReadUInt64(nuint address, out ulong value) => inner.TryReadUInt64(address, out value);
+
+        public bool TryReadDouble(nuint address, out double value) => inner.TryReadDouble(address, out value);
     }
 }
