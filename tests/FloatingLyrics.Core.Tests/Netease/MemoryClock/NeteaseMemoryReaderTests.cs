@@ -18,6 +18,7 @@ public class NeteaseMemoryReaderTests
         var result = BuildReader(builder).Read();
 
         Assert.Equal(MemoryClockReadOutcome.InvalidModule, result.Outcome);
+        Assert.Equal("module-mz", result.Reason);
         Assert.Null(result.Snapshot);
     }
 
@@ -39,6 +40,7 @@ public class NeteaseMemoryReaderTests
         var result = BuildReader(builder).Read();
 
         Assert.Equal(MemoryClockReadOutcome.ThirtyTwoBit, result.Outcome);
+        Assert.Equal("thirty-two-bit", result.Reason);
         Assert.Null(result.Snapshot);
     }
 
@@ -84,6 +86,7 @@ public class NeteaseMemoryReaderTests
         var result = BuildReader(builder).Read();
 
         Assert.Equal(MemoryClockReadOutcome.PatternMiss, result.Outcome);
+        Assert.Equal("audio-player-no-match", result.Reason);
     }
 
     [Fact]
@@ -94,6 +97,7 @@ public class NeteaseMemoryReaderTests
         var result = BuildReader(builder).Read();
 
         Assert.Equal(MemoryClockReadOutcome.PatternMiss, result.Outcome);
+        Assert.Equal("scheduler-no-match", result.Reason);
     }
 
     [Fact]
@@ -108,6 +112,7 @@ public class NeteaseMemoryReaderTests
         var result = builder.BuildReader().Read();
 
         Assert.Equal(MemoryClockReadOutcome.PatternMiss, result.Outcome);
+        Assert.Equal("audio-player-ambiguous", result.Reason);
     }
 
     [Fact]

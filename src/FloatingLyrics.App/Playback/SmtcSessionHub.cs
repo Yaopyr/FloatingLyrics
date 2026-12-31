@@ -25,8 +25,10 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
     private readonly NeteaseMemorySampler _sampler;
 
     // Last SMTC capture for the NetEase session; memory snapshots arrive on a
-    // separate loop and are merged against this cached metadata (ADR-0003).
-    private SmtcCapture? _lastNeteaseCapture;
+    // separate loop and are merged against this cached metadata (ADR-0003). The
+    // volatile references publish these fields between the two loops.
+    private volatile SmtcCapture? _lastNeteaseCapture;
+    private volatile GlobalSystemMediaTransportControlsSession? _lastNeteaseSession;
 
     // Cover art is cached per track key; null entries are cached so a track
     // without a readable thumbnail is not retried every poll.
@@ -260,6 +262,7 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         if (!matchedNetease)
         {
             _lastNeteaseCapture = null;
+            _lastNeteaseSession = null;
         }
 
         if (!matchedNetease && views.Any(view => !view.FollowAnyPlayer))
@@ -455,6 +458,7 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         if (entry.Info.IsNetease)
         {
             _lastNeteaseCapture = capture;
+            _lastNeteaseSession = session;
         }
 
         // The memory clock only applies to the NetEase session; a non-NetEase
@@ -491,7 +495,10 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
             verdict.Source,
             capture.Fingerprint,
             capture.CoverBytes,
-            _sampler.Diagnostics);
+            _sampler.Diagnostics,
+            capture.Position,
+            capture.Duration,
+            capture.LastUpdated == default ? null : capture.LastUpdated);
     }
 
     private void OnMemorySnapshot()
@@ -502,15 +509,23 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         }
 
         var capture = _lastNeteaseCapture;
-        if (capture is null)
+        var neteaseSession = _lastNeteaseSession;
+        if (capture is null || neteaseSession is null)
         {
             return;
         }
 
         // The memory loop runs on its own background thread; merge its fresh
-        // snapshot against the last SMTC metadata and re-deliver to all views.
+        // snapshot against the last SMTC metadata and replay it only to the
+        // views following this NetEase session. Other views keep their own sample.
         var sample = BuildSample(capture, _sampler.Latest, DateTimeOffset.Now);
-        EmitToAll(sample);
+        foreach (var view in SnapshotViews())
+        {
+            if (NetEaseMemoryDelivery.ReceivesNetEaseMemory(view.SelectedSession, neteaseSession))
+            {
+                EmitView(view, sample);
+            }
+        }
     }
 
     /// <summary>

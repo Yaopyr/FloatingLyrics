@@ -12,6 +12,7 @@ namespace FloatingLyrics.App.Infrastructure.NeteaseMemory;
 internal sealed class NeteaseMemorySampler : IDisposable
 {
     private static readonly TimeSpan IdleRetryDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ThirtyTwoBitParkDelay = TimeSpan.FromSeconds(2);
 
     private readonly object _gate = new();
     private readonly ManualResetEventSlim _wake = new(false);
@@ -22,6 +23,10 @@ internal sealed class NeteaseMemorySampler : IDisposable
     private bool _enabled;
     private bool _sessionActive;
     private bool _disposed;
+
+    // Latest snapshot crosses from the sampler loop to the hub poll loop; the
+    // volatile backing field guarantees publication without taking the gate.
+    private volatile MemoryClockSnapshot? _latest;
 
     // Read-state diagnostics, read back by the hub for the flyout snapshot.
     private NeteaseMemoryStatus? _lastStatus;
@@ -42,7 +47,7 @@ internal sealed class NeteaseMemorySampler : IDisposable
     public event Action? SnapshotHit;
 
     /// <summary>The latest readable snapshot, or null when none is attached.</summary>
-    public MemoryClockSnapshot? Latest { get; private set; }
+    public MemoryClockSnapshot? Latest => _latest;
 
     /// <summary>Read-only snapshot of the sampler condition for the diagnostics flyout.</summary>
     public MemoryClockDiagnostics Diagnostics
@@ -153,6 +158,7 @@ internal sealed class NeteaseMemorySampler : IDisposable
                 NeteaseMemoryStatus.Hit => session.CurrentCadence,
                 NeteaseMemoryStatus.ScanFailed => session.BackoffDelay,
                 NeteaseMemoryStatus.AttachFailed => session.BackoffDelay,
+                NeteaseMemoryStatus.ThirtyTwoBit => ThirtyTwoBitParkDelay,
                 _ => IdleRetryDelay,
             };
 
@@ -160,11 +166,10 @@ internal sealed class NeteaseMemorySampler : IDisposable
 
             if (result.Status == NeteaseMemoryStatus.Hit && result.Snapshot is { } snapshot)
             {
-                Latest = snapshot;
+                _latest = snapshot;
                 SnapshotHit?.Invoke();
             }
             else if (result.Status is NeteaseMemoryStatus.ProcessNotFound
-                or NeteaseMemoryStatus.ThirtyTwoBit
                 or NeteaseMemoryStatus.AttachFailed)
             {
                 // The target process is unavailable or unreadable: drop the
@@ -265,7 +270,7 @@ internal sealed class NeteaseMemorySampler : IDisposable
     {
         _session?.Dispose();
         _session = null;
-        Latest = null;
+        _latest = null;
     }
 
     private void Wake() => _wake.Set();

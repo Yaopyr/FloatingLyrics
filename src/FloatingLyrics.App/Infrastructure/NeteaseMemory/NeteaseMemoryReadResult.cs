@@ -23,8 +23,9 @@ public enum NeteaseMemoryStatus
     ScanFailed,
 }
 
-/// <summary>The shell-level result: classification, snapshot on a hit, and a human-readable detail.</summary>
+/// <summary>The shell-level result: classification, snapshot on a hit, a human-readable detail and an English diagnostic reason code.</summary>
 public sealed record NeteaseMemoryReadResult(
     NeteaseMemoryStatus Status,
     MemoryClockSnapshot? Snapshot,
-    string Detail);
+    string Detail,
+    string Reason = "");

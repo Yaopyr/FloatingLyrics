@@ -28,4 +28,21 @@ public class TrackFingerprintTests
 
         Assert.Equal(first, second);
     }
+
+    [Fact]
+    public void Create_BothEmpty_YieldsEmptyIdentity()
+    {
+        Assert.Equal(string.Empty, TrackFingerprint.Create(string.Empty, string.Empty));
+        Assert.Equal(string.Empty, TrackFingerprint.Create(null, null));
+        Assert.Equal(string.Empty, TrackFingerprint.Create("   ", "  "));
+    }
+
+    [Fact]
+    public void Create_EmptyIdentity_DoesNotCollideWithRealTrack()
+    {
+        var empty = TrackFingerprint.Create(string.Empty, string.Empty);
+
+        Assert.NotEqual(empty, TrackFingerprint.Create("晴天", "周杰伦"));
+        Assert.NotEqual(empty, TrackFingerprint.Create("晴天", null));
+    }
 }

@@ -148,6 +148,19 @@ public class ConfigStoreTests
     }
 
     [Fact]
+    public void Store_LegacyJsonMissingNeteaseMemoryClock_DefaultsToEnabled()
+    {
+        var dir = Directory.CreateTempSubdirectory("fl-config-");
+        var path = Path.Combine(dir.FullName, "config.json");
+        var store = new ConfigStore(path);
+        File.WriteAllText(path, """{ "system": { "followAnyPlayer": true } }""");
+
+        var loaded = store.Load();
+
+        Assert.True(loaded.System.NeteaseMemoryClock);
+    }
+
+    [Fact]
     public void Store_LegacyJsonMissingMusicReactive_DefaultsToOff()
     {
         var dir = Directory.CreateTempSubdirectory("fl-config-");

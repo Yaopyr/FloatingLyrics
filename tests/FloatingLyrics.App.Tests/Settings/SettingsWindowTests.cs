@@ -294,17 +294,21 @@ public class SettingsWindowTests
         using var fixture = new WindowFixture();
         using var window = fixture.CreateWindow();
 
+        var updated = new DateTimeOffset(2026, 12, 31, 9, 5, 7, TimeSpan.FromHours(8));
         var sample = new PlaybackSample(
             "晴天",
             "周杰伦",
             TimeSpan.FromMinutes(4),
             TimeSpan.FromSeconds(73.25),
             IsPlaying: true,
-            new DateTimeOffset(2026, 12, 31, 9, 5, 7, TimeSpan.FromHours(8)),
+            updated,
             "netease",
             default,
             Source: ClockSource.NetEaseMemory,
-            MemoryDiagnostics: new MemoryClockDiagnostics(true, NeteaseMemoryStatus.Hit, null));
+            MemoryDiagnostics: new MemoryClockDiagnostics(true, NeteaseMemoryStatus.Hit, null),
+            SmtcPosition: TimeSpan.FromSeconds(73.25),
+            SmtcDuration: TimeSpan.FromMinutes(4),
+            SmtcLastUpdated: updated);
 
         window.Diagnostics.RenderDiagnostics(sample);
 
@@ -312,6 +316,38 @@ public class SettingsWindowTests
         Assert.Equal("Position 1:13.250 · Duration 4:00.000 · LastUpdatedTime 09:05:07", window.Diagnostics.TimelineText.Text);
         Assert.Equal("已命中", window.Diagnostics.MemoryReadText.Text);
         Assert.Equal("false", window.Diagnostics.CanSeekText.Text);
+    });
+
+    /// <summary>
+    /// The raw timeline row always reads the SMTC capture: when the memory clock
+    /// wins the verdict, the row still shows the NetEase 0/0 SMTC timeline and
+    /// its LastUpdatedTime, not the memory snapshot's position and duration.
+    /// </summary>
+    [StaFact]
+    public void FlyoutDiagnostics_MemoryWon_VerdictRowKeepsRawSmtcTimeline() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        var updated = new DateTimeOffset(2026, 12, 31, 9, 5, 7, TimeSpan.FromHours(8));
+        var sample = new PlaybackSample(
+            "晴天",
+            "周杰伦",
+            TimeSpan.FromMinutes(4),
+            TimeSpan.FromSeconds(73.25),
+            IsPlaying: true,
+            updated,
+            "netease",
+            default,
+            Source: ClockSource.NetEaseMemory,
+            MemoryDiagnostics: new MemoryClockDiagnostics(true, NeteaseMemoryStatus.Hit, null),
+            SmtcPosition: TimeSpan.Zero,
+            SmtcDuration: TimeSpan.Zero,
+            SmtcLastUpdated: updated);
+
+        window.Diagnostics.RenderDiagnostics(sample);
+
+        Assert.Equal("Position 0:00.000 · Duration 0:00.000 · LastUpdatedTime 09:05:07", window.Diagnostics.TimelineText.Text);
     });
 
     [StaFact]
