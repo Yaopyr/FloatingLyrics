@@ -311,7 +311,7 @@ public sealed class TaskbarWidgetController : IDisposable
             return;
         }
 
-        var key = BuildTrackKey(sample);
+        var key = sample.Fingerprint;
         if (!string.Equals(key, _trackKey, StringComparison.Ordinal))
         {
             _trackKey = key;
@@ -319,7 +319,7 @@ public sealed class TaskbarWidgetController : IDisposable
         }
 
         _clock.Update(
-            new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt),
+            new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt, sample.Source),
             sample.SampledAt);
         _sample = sample;
         _window?.Apply(BuildState());
@@ -345,9 +345,6 @@ public sealed class TaskbarWidgetController : IDisposable
             capabilities.CanSkipNext,
             ResolveCover(sample));
     }
-
-    private static string BuildTrackKey(PlaybackSample sample) =>
-        $"{sample.Title}|{sample.Artist}|{sample.Duration}|{sample.SourceId}";
 
     private ImageSource? ResolveCover(PlaybackSample sample)
     {

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
@@ -234,7 +233,7 @@ public sealed class LyricEngine : IDisposable
 
             _currentSample = sample;
             _overlay.SetPlaybackActive(sample.IsPlaying && !_paused);
-            var key = BuildSongKey(sample);
+            var key = sample.Fingerprint;
             if (!string.Equals(key, _songKey, StringComparison.Ordinal))
             {
                 _songKey = key;
@@ -285,7 +284,7 @@ public sealed class LyricEngine : IDisposable
         // Anchor before the load starts: a fully cached load can complete
         // synchronously, and its seek must not fall back to position zero.
         _clock.Update(
-            new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt),
+            new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt, sample.Source),
             sample.SampledAt);
 
         _overlay.ClearAll();
@@ -422,7 +421,7 @@ public sealed class LyricEngine : IDisposable
     private void UpdatePlayback(PlaybackSample sample)
     {
         var now = DateTimeOffset.Now;
-        var snapshot = new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt);
+        var snapshot = new PlaybackSnapshot(sample.Position, sample.Duration, sample.IsPlaying, sample.SampledAt, sample.Source);
         var clockSeek = _clock.Update(snapshot, sample.SampledAt);
 
         // Paused frames (user pause or a paused player) must not advance, pop or
@@ -696,11 +695,5 @@ public sealed class LyricEngine : IDisposable
         {
             dispatcher.BeginInvoke(DispatcherPriority.Background, action);
         }
-    }
-
-    private static string BuildSongKey(PlaybackSample sample)
-    {
-        var seconds = (long)Math.Round(sample.Duration.TotalSeconds, MidpointRounding.AwayFromZero);
-        return $"{sample.Title}|{sample.Artist}|{seconds.ToString(CultureInfo.InvariantCulture)}";
     }
 }
