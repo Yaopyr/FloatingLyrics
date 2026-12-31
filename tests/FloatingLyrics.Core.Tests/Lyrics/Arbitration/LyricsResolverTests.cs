@@ -116,6 +116,22 @@ public class LyricsResolverTests
     }
 
     [Fact]
+    public async Task LocalSource_IsNotCancelledByTimeoutOrBudget()
+    {
+        var local = FakeProvider.Delayed("local", delay: TimeSpan.FromSeconds(1), local: true);
+
+        var resolver = new LyricsResolver(
+            [local],
+            perSourceTimeout: TimeSpan.FromMilliseconds(50),
+            totalBudget: TimeSpan.FromMilliseconds(100));
+        var result = await resolver.ResolveAsync(Song, default);
+
+        Assert.True(result.Found);
+        Assert.Equal("local", result.ProviderId);
+        Assert.DoesNotContain(result.Notes, note => note.ProviderId == "local");
+    }
+
+    [Fact]
     public async Task TotalBudget_CompletesAndUsesAlreadyFinishedSources()
     {
         var slow = FakeProvider.Delayed("a", delay: TimeSpan.FromSeconds(2));
@@ -330,14 +346,17 @@ public class LyricsResolverTests
                 (_, _) => throw new InvalidOperationException("simulated provider failure"),
                 (_, _) => Task.FromResult<LyricPayload?>(null));
 
-        public static FakeProvider Delayed(string id, TimeSpan delay) =>
+        public static FakeProvider Delayed(string id, TimeSpan delay, bool local = false) =>
             new(id,
                 async (_, ct) =>
                 {
                     await Task.Delay(delay, ct).ConfigureAwait(false);
                     return new[] { Candidate(id) };
                 },
-                (_, _) => Task.FromResult<LyricPayload?>(LrcPayload("推迟的歌词")));
+                (_, _) => Task.FromResult<LyricPayload?>(LrcPayload("推迟的歌词")),
+                local
+                    ? LyricsCapabilities.Local
+                    : LyricsCapabilities.LineTimed);
 
         public Task<IReadOnlyList<LyricsTrackCandidate>> SearchAsync(NowPlayingSong song, CancellationToken cancellationToken) =>
             _search(song, cancellationToken);
