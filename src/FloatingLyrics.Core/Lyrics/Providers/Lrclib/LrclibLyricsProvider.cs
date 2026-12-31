@@ -21,10 +21,12 @@ public sealed class LrclibLyricsProvider : ILyricsProvider, IDisposable
     private const string UserAgent = "FloatingLyrics/2.3.2 (https://github.com/Yaopyr/FloatingLyrics)";
 
     private readonly HttpClient _http;
+    private readonly LyricCacheStore? _lyricCache;
     private bool _disposed;
 
-    public LrclibLyricsProvider(HttpMessageHandler? handler = null)
+    public LrclibLyricsProvider(LyricCacheStore? lyricCache = null, HttpMessageHandler? handler = null)
     {
+        _lyricCache = lyricCache;
         _http = handler is null ? new HttpClient() : new HttpClient(handler);
     }
 
@@ -108,6 +110,12 @@ public sealed class LrclibLyricsProvider : ILyricsProvider, IDisposable
             return null;
         }
 
+        var cached = _lyricCache?.TryGet(Id, track.TrackKey);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
         try
         {
             var path = string.Format(CultureInfo.InvariantCulture, GetPath, id);
@@ -128,7 +136,9 @@ public sealed class LrclibLyricsProvider : ILyricsProvider, IDisposable
                 return null;
             }
 
-            return new LyricPayload(synced, null, null, WordFormat.Yrc);
+            var payload = new LyricPayload(synced, null, null, WordFormat.Yrc);
+            _lyricCache?.Put(Id, track.TrackKey, payload);
+            return payload;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

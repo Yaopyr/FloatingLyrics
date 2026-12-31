@@ -161,6 +161,13 @@ public static class YrcParser
         return new YrcLine(start, TimeSpan.FromMilliseconds(endMilliseconds), text.ToString(), units);
     }
 
+    /// <summary>
+    /// A `{...}` line that parses as a JSON object is treated as a signature /
+    /// credits row and skipped. The missing-or-numeric <c>t</c> tolerance in
+    /// <see cref="TryReadTime"/> is deliberate: mixed YRC samples carry such
+    /// metadata rows without a timestamp, and skipping them keeps them out of
+    /// the timed timeline instead of rejecting the whole document as dirty.
+    /// </summary>
     private static bool TryValidateJsonLine(string line)
     {
         try

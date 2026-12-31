@@ -109,7 +109,7 @@ public partial class App : System.Windows.Application
             new NeteaseLyricsProvider(lyricCache, AppPaths.SongMatchCacheFile),
             new KugouLyricsProvider(lyricCache),
             new QqLyricsProvider(),
-            new LrclibLyricsProvider(),
+            new LrclibLyricsProvider(lyricCache),
         };
         _providers = LyricsProviderFactory.Select(registeredProviders, _config.Current.Lyrics.Providers);
         var resolver = new LyricsResolver(_providers);

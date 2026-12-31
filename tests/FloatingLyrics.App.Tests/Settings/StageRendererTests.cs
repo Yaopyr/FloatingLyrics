@@ -198,8 +198,11 @@ public class StageRendererTests
     public void RepeatedFrame_WithSameTimeAndNoAnimation_WritesNothing()
     {
         // Float and shake keep the timeline active forever, so disable both to
-        // reach the idle hold phase the frame budget relies on.
+        // reach the idle hold phase the frame budget relies on. One visible line
+        // keeps the degraded (budget-guard) frame from leaving a skipped second
+        // slot with an unsaved frame version that would trigger an extra repaint.
         var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
         config.Animation.FloatAmplitude = 0;
         config.Animation.ShakeAmplitude = 0;
 
@@ -209,11 +212,12 @@ public class StageRendererTests
 
         Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
 
-        // Jump past the per-unit pops so the line settles in its hold phase.
-        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(1), 0, buffer, Stride));
+        // Jump past the synthetic line End (5 s) so every unit has finished
+        // wiping and the line rests in its hold phase (before HoldUntil ≈ 6.24 s).
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, Stride));
         var snapshot = (byte[])buffer.Clone();
 
-        Assert.False(renderer.RenderFrame(TimeSpan.FromSeconds(1), 0, buffer, Stride));
+        Assert.False(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, Stride));
         Assert.Equal(snapshot, buffer);
     }
 
