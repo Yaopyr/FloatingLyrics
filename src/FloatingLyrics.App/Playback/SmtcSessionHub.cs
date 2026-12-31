@@ -383,7 +383,11 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         var artist = media.Artist ?? string.Empty;
         var duration = Clamp(timeline.EndTime);
         var sourceId = session.SourceAppUserModelId ?? string.Empty;
-        var trackKey = $"{title}|{artist}|{duration}|{sourceId}";
+
+        // The session hub is the single producer of the clock verdict and the
+        // sticky track fingerprint; the engine and widget only consume them.
+        var source = PlaybackArbiter.Decide(entry.Info.IsNetease, duration);
+        var trackKey = TrackFingerprint.Create(title, artist);
 
         var transition = false;
         foreach (var view in targets)
@@ -415,6 +419,8 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
                 controls?.IsPreviousEnabled == true,
                 controls?.IsPlayPauseToggleEnabled == true,
                 controls?.IsNextEnabled == true),
+            source,
+            trackKey,
             coverBytes);
     }
 
@@ -559,8 +565,9 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
     {
         var reported = Clamp(timeline.Position);
 
-        // NetEase often exposes an empty timeline; PlaybackClock free-runs from its
-        // own anchor rather than trusting a meaningless 0/0 sample.
+        // NetEase often exposes an empty 0/0 timeline; the arbiter marks that
+        // sample no-progress and the clock freezes rather than trusting the
+        // meaningless sample position.
         if (timeline.Position == TimeSpan.Zero && timeline.EndTime == TimeSpan.Zero)
         {
             return reported;
