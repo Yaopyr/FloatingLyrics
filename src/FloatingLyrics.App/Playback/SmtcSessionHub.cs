@@ -250,6 +250,10 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
         var views = SnapshotViews();
         var entries = Inspect(sessions, out var matchedNetease);
         _sampler.SetSessionActive(matchedNetease);
+        if (!matchedNetease)
+        {
+            _lastNeteaseCapture = null;
+        }
 
         if (!matchedNetease && views.Any(view => !view.FollowAnyPlayer))
         {
