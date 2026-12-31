@@ -255,6 +255,22 @@ public sealed class LocalLyricsProviderTests : IDisposable
         Assert.Contains("背靠在树枝上", result.Payload!.Lrc!);
     }
 
+    [Fact]
+    public async Task Resolver_LocalWordLyrics_AreAdoptedDirectly()
+    {
+        WriteFile("起风了 - 买辣椒也用券.yrc", SampleYrc);
+        var local = Provider();
+        var network = new StubLyricsProvider("network", PlainLrc);
+
+        var resolver = new LyricsResolver([local, network]);
+        var result = await resolver.ResolveAsync(Song, default);
+
+        Assert.True(result.Found);
+        Assert.Equal("local", result.ProviderId);
+        Assert.Equal(LyricGranularity.WordTimed, result.Level);
+        Assert.NotNull(result.Payload!.WordLyrics);
+    }
+
     private sealed class StubLyricsProvider : ILyricsProvider
     {
         private readonly string _payloadLrc;
