@@ -5,10 +5,11 @@ namespace FloatingLyrics.App.Infrastructure.NeteaseMemory;
 
 /// <summary>
 /// Read-only memory access to another process. The handle is opened with
-/// <c>PROCESS_VM_READ</c> (plus <c>PROCESS_QUERY_LIMITED_INFORMATION</c> for
-/// bitness discovery); the only read primitive is <see cref="ReadProcessMemory"/>.
-/// No write, remote-allocation, remote-thread or injection API is P/Invoked here
-/// (ADR-0001).
+/// <c>PROCESS_VM_READ</c>; <c>PROCESS_QUERY_LIMITED_INFORMATION</c> is added
+/// only so <c>IsWow64Process2</c> can report the process bitness — it grants no
+/// memory-write access and the handle stays read-only. The only read primitive
+/// is <see cref="ReadProcessMemory"/>. No write, remote-allocation,
+/// remote-thread or injection API is P/Invoked here (ADR-0001).
 /// </summary>
 internal sealed class Win32ProcessMemory : IDisposable, IMemoryReader
 {
