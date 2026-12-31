@@ -2,6 +2,7 @@ using System.Globalization;
 using FloatingLyrics.App;
 using FloatingLyrics.App.Audio;
 using FloatingLyrics.App.Infrastructure;
+using FloatingLyrics.App.Infrastructure.NeteaseMemory;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.Core.Matching;
 using FloatingLyrics.Core.Netease;
@@ -34,6 +35,7 @@ internal static class Program
                 "search" => await RunSearchAsync(args, cancellation.Token),
                 "lyric" => await RunLyricAsync(args, cancellation.Token),
                 "audio" => await RunAudioAsync(cancellation.Token),
+                "netease-memory" => await RunNeteaseMemoryAsync(args, cancellation.Token),
                 _ => PrintUnknownCommand(args[0]),
             };
         }
@@ -250,6 +252,82 @@ internal static class Program
         }
     }
 
+    private static async Task<int> RunNeteaseMemoryAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var secondsOption = GetOption(args, "--seconds");
+        TimeSpan? limit = null;
+        if (!string.IsNullOrWhiteSpace(secondsOption)
+            && int.TryParse(secondsOption, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
+        {
+            limit = TimeSpan.FromSeconds(seconds);
+        }
+
+        using var session = new NeteaseMemorySession();
+        Console.WriteLine("网易云内存时钟探针（Ctrl+C 退出），逐拍打印原始读数与分类...");
+
+        var startedAt = Environment.TickCount64;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var result = session.ReadOnce();
+            PrintNeteaseMemoryResult(result, session);
+
+            var delay = result.Status switch
+            {
+                NeteaseMemoryStatus.Hit => session.CurrentCadence,
+                NeteaseMemoryStatus.ScanFailed => session.BackoffDelay,
+                _ => TimeSpan.FromSeconds(1),
+            };
+
+            var elapsed = TimeSpan.FromMilliseconds(Environment.TickCount64 - startedAt);
+            if (limit is { } && elapsed + delay >= limit)
+            {
+                break;
+            }
+
+            await Task.Delay(delay, cancellationToken);
+        }
+
+        Console.WriteLine("探针结束。");
+        return 0;
+    }
+
+    private static void PrintNeteaseMemoryResult(NeteaseMemoryReadResult result, NeteaseMemorySession session)
+    {
+        switch (result.Status)
+        {
+            case NeteaseMemoryStatus.Hit when result.Snapshot is not null:
+                var snapshot = result.Snapshot;
+                Console.WriteLine(
+                    $"[命中] 进度={FormatTime(TimeSpan.FromSeconds(snapshot.PositionSeconds))} "
+                    + $"时长={FormatTime(TimeSpan.FromSeconds(snapshot.DurationSeconds))} "
+                    + $"状态={StatusLabel(snapshot.Status)} 歌曲id={(string.IsNullOrEmpty(snapshot.SongId) ? "—" : snapshot.SongId)}");
+                break;
+
+            case NeteaseMemoryStatus.ThirtyTwoBit:
+                Console.WriteLine($"[32 位客户端] {result.Detail}（未读取）");
+                break;
+
+            case NeteaseMemoryStatus.ProcessNotFound:
+                Console.WriteLine("[未找到进程] 未检测到 cloudmusic 进程");
+                break;
+
+            case NeteaseMemoryStatus.AttachFailed:
+                Console.WriteLine($"[附加失败] {result.Detail}");
+                break;
+
+            default:
+                Console.WriteLine($"[扫描失败] {result.Detail}；退避档位下次重试 {session.BackoffDelay.TotalSeconds:0}s");
+                break;
+        }
+    }
+
+    private static string StatusLabel(int status) => status switch
+    {
+        1 => "播放",
+        2 => "暂停",
+        _ => $"其他({status})",
+    };
+
     private static void PrintLyric(string label, string? lyric)
     {
         Console.WriteLine($"{label}: {(string.IsNullOrWhiteSpace(lyric) ? "无" : $"{lyric.Length} 字符")}");
@@ -298,5 +376,6 @@ internal static class Program
         Console.WriteLine("  search --title <t> --artist <a> --duration <秒>  搜索歌曲并显示匹配结果");
         Console.WriteLine("  lyric --id <id>                                  拉取并显示歌词");
         Console.WriteLine("  audio                                            监听系统声音 10 秒，打印 Level/Punch/Available");
+        Console.WriteLine("  netease-memory [--seconds <n>]                   逐拍打印网易云内存时钟原始读数与分类");
     }
 }
