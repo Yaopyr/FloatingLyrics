@@ -665,11 +665,11 @@ public class AppConfigTests
     }
 
     [Fact]
-    public void Defaults_EnableNeteaseProviderOnly()
+    public void Defaults_EnableNeteaseAndLrclibProviders()
     {
         var c = AppConfig.CreateDefault();
 
-        Assert.Equal([LyricsProviderIds.Netease], c.Lyrics.Providers);
+        Assert.Equal([LyricsProviderIds.Netease, LyricsProviderIds.Lrclib], c.Lyrics.Providers);
     }
 
     [Fact]
@@ -680,7 +680,7 @@ public class AppConfigTests
 
         c.Normalize();
 
-        Assert.Equal([LyricsProviderIds.Netease], c.Lyrics.Providers);
+        Assert.Equal([LyricsProviderIds.Netease, LyricsProviderIds.Lrclib], c.Lyrics.Providers);
     }
 
     [Fact]
@@ -698,11 +698,11 @@ public class AppConfigTests
     public void Normalize_DropsUnknownProviders_KeepsKnownAndDeduplicates()
     {
         var c = AppConfig.CreateDefault();
-        c.Lyrics.Providers = ["qq", " kugou ", "netease", "QQ", "local", "netease"];
+        c.Lyrics.Providers = ["qq", " kugou ", "netease", "QQ", "local", "lrclib", "netease"];
 
         c.Normalize();
 
-        Assert.Equal(["qq", "netease"], c.Lyrics.Providers);
+        Assert.Equal(["qq", "netease", "lrclib"], c.Lyrics.Providers);
     }
 
     [Fact]

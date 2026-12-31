@@ -5,6 +5,7 @@ using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Lyrics.Arbitration;
 using FloatingLyrics.Core.Matching;
 using FloatingLyrics.Core.Playback;
 
@@ -12,8 +13,9 @@ namespace FloatingLyrics.App.Engine;
 
 /// <summary>
 /// Follows <see cref="IPlaybackWatcher"/> samples, resolves the current song
-/// through the enabled <see cref="ILyricsProvider"/>s, loads its lyrics and
-/// drives <see cref="LyricScheduler"/> events into <see cref="OverlayManager"/>.
+/// through the <see cref="LyricsResolver"/> arbitration over the enabled
+/// providers, loads its lyrics and drives <see cref="LyricScheduler"/> events
+/// into <see cref="OverlayManager"/>.
 /// Watcher events arrive on a background thread and are marshalled to the UI
 /// dispatcher; all overlay work stays there.
 /// </summary>
@@ -41,7 +43,7 @@ public sealed class LyricEngine : IDisposable
     private const string FailedStatus = "加载失败";
 
     private readonly IPlaybackWatcher _watcher;
-    private readonly IReadOnlyList<ILyricsProvider> _providers;
+    private readonly LyricsResolver _resolver;
     private readonly LyricScheduler _scheduler;
     private readonly OverlayManager _overlay;
     private readonly ConfigService _config;
@@ -67,13 +69,13 @@ public sealed class LyricEngine : IDisposable
 
     public LyricEngine(
         IPlaybackWatcher watcher,
-        IReadOnlyList<ILyricsProvider> providers,
+        LyricsResolver resolver,
         LyricScheduler scheduler,
         OverlayManager overlay,
         ConfigService config)
     {
         _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
-        _providers = providers ?? throw new ArgumentNullException(nameof(providers));
+        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -160,10 +162,7 @@ public sealed class LyricEngine : IDisposable
             }
 
             var song = new NowPlayingSong(sample.Title, sample.Artist, sample.Duration);
-            foreach (var provider in _providers)
-            {
-                provider.InvalidateCachedMatch(song);
-            }
+            _resolver.InvalidateCachedMatch(song);
 
             _document = null;
             _lastScheduled = null;
@@ -329,55 +328,45 @@ public sealed class LyricEngine : IDisposable
 
         try
         {
-            foreach (var provider in _providers)
+            var resolution = await _resolver.ResolveAsync(song, token).ConfigureAwait(true);
+            if (!IsCurrent(key, token))
             {
-                var candidates = await provider.SearchAsync(song, token).ConfigureAwait(true);
-                if (!IsCurrent(key, token))
-                {
-                    return;
-                }
-
-                if (candidates.Count == 0)
-                {
-                    AppLog.Warn($"No match from provider '{provider.Id}' for '{title}' - '{artist}'.");
-                    continue;
-                }
-
-                var payload = await provider.FetchAsync(candidates[0], token).ConfigureAwait(true);
-                if (!IsCurrent(key, token))
-                {
-                    return;
-                }
-
-                if (payload is null)
-                {
-                    AppLog.Info($"No lyric payload from provider '{provider.Id}' for '{title}' - '{artist}'.");
-                    continue;
-                }
-
-                var document = _builder.Build(
-                    payload.Lrc,
-                    payload.TranslationLrc,
-                    payload.WordLyrics,
-                    payload.WordFormat);
-                if (!IsCurrent(key, token))
-                {
-                    return;
-                }
-
-                if (document.Lines.Count == 0)
-                {
-                    SetLoadFailure(NoLyricStatus);
-                    return;
-                }
-
-                ApplyDocument(document);
-                SetStatus(LoadedStatus);
-                AppLog.Info($"Lyrics loaded via provider '{provider.Id}': {title} - {artist}.");
                 return;
             }
 
-            SetLoadFailure(NoLyricStatus);
+            foreach (var note in resolution.Notes)
+            {
+                AppLog.Warn($"Provider '{note.ProviderId}': {note.Reason}");
+            }
+
+            if (!resolution.Found || resolution.Payload is null)
+            {
+                SetLoadFailure(NoLyricStatus);
+                return;
+            }
+
+            var payload = resolution.Payload;
+            var document = _builder.Build(
+                payload.Lrc,
+                payload.TranslationLrc,
+                payload.WordLyrics,
+                payload.WordFormat);
+            if (!IsCurrent(key, token))
+            {
+                return;
+            }
+
+            if (document.Lines.Count == 0)
+            {
+                SetLoadFailure(NoLyricStatus);
+                return;
+            }
+
+            ApplyDocument(document);
+            SetStatus(LoadedStatus);
+            var levelLabel = resolution.Level == LyricGranularity.WordTimed ? "word-timed" : "line-timed";
+            AppLog.Info(
+                $"Lyrics loaded via provider '{resolution.ProviderId}' ({levelLabel}): {title} - {artist}.");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

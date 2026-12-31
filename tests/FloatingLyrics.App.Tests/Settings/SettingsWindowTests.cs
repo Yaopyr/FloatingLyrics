@@ -15,6 +15,7 @@ using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Settings.Theme;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Lyrics.Arbitration;
 using FloatingLyrics.Core.Lyrics.Providers.Netease;
 using FloatingLyrics.Core.Lyrics.Providers.Qq;
 using FloatingLyrics.Core.Playback;
@@ -544,9 +545,10 @@ public class SettingsWindowTests
                 new NeteaseLyricsProvider(lyrics, _workspace.SongMatchesPath),
                 new QqLyricsProvider(),
             };
+            var resolver = new LyricsResolver(Providers);
             Engine = new LyricEngine(
                 _hub.CreateView(followAnyPlayer: false),
-                Providers,
+                resolver,
                 new LyricScheduler(),
                 Overlay,
                 Config);
