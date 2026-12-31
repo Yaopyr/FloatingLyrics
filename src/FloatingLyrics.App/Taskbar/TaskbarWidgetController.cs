@@ -9,11 +9,11 @@ using FloatingLyrics.Core.Windows;
 namespace FloatingLyrics.App.Taskbar;
 
 /// <summary>
-/// Snapshot handed to <see cref="TaskbarWidgetWindow.Apply"/>.
+/// Snapshot handed to <see cref="TaskbarWidgetWindow.Apply"/>. The widget
+/// renders only the cover and the three transport buttons; track title and
+/// artist are intentionally not carried here.
 /// </summary>
 public sealed record TaskbarWidgetState(
-    string Title,
-    string Artist,
     bool IsPlaying,
     bool CanSkipPrevious,
     bool CanTogglePlayPause,
@@ -321,8 +321,6 @@ public sealed class TaskbarWidgetController : IDisposable
 
         var capabilities = sample.Capabilities;
         return new TaskbarWidgetState(
-            sample.Title,
-            sample.Artist,
             sample.IsPlaying,
             capabilities.CanSkipPrevious,
             capabilities.CanTogglePlayPause,

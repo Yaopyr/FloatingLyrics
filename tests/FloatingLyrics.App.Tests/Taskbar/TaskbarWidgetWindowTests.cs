@@ -66,8 +66,6 @@ public class TaskbarWidgetWindowTests
         try
         {
             var state = new TaskbarWidgetState(
-                "Title",
-                "Artist",
                 IsPlaying: true,
                 CanSkipPrevious: true,
                 CanTogglePlayPause: true,
@@ -124,9 +122,11 @@ public class TaskbarWidgetWindowTests
         Assert.Null(type.GetProperty("Position"));
         Assert.Null(type.GetProperty("Duration"));
         Assert.Null(type.GetProperty("HasProgress"));
+        Assert.Null(type.GetProperty("Title"));
+        Assert.Null(type.GetProperty("Artist"));
 
         var parameters = type.GetConstructors().Single().GetParameters();
-        Assert.DoesNotContain(parameters, p => p.Name is "Position" or "Duration" or "HasProgress");
+        Assert.DoesNotContain(parameters, p => p.Name is "Position" or "Duration" or "HasProgress" or "Title" or "Artist");
     }
 
     [Fact]

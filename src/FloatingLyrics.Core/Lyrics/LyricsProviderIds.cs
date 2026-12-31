@@ -13,8 +13,6 @@ public static class LyricsProviderIds
     public const string Kugou = "kugou";
     public const string Lrclib = "lrclib";
 
-    public const string Default = Netease;
-
     /// <summary>
     /// Shipped default provider order: local files first (highest priority,
     /// exempt from network timeouts), NetEase line/word baseline, KuGou KRC

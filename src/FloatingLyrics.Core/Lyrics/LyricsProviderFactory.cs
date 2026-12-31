@@ -1,9 +1,9 @@
 namespace FloatingLyrics.Core.Lyrics;
 
 /// <summary>
-/// Selects the enabled providers in configured order from the registered set.
-/// This ticket only wires the enabled single source; concurrency, timeouts and
-/// arbitration are handled by a later resolver ticket.
+/// Filters the registered providers down to the enabled ones, keeping the
+/// configured order and de-duplicating by provider. Concurrency, timeouts and
+/// arbitration are the responsibility of <see cref="LyricsResolver"/>.
 /// </summary>
 public static class LyricsProviderFactory
 {
