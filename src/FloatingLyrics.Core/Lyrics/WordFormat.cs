@@ -1,9 +1,9 @@
 namespace FloatingLyrics.Core.Lyrics;
 
 /// <summary>
-/// Document format of a provider's word-timed lyrics. KRC decoding is not
-/// implemented yet; a <see cref="Krc"/> payload is treated as unavailable at
-/// the common builder level until the KRC provider lands.
+/// Document format of a provider's word-timed lyrics. <see cref="Krc"/> is the
+/// KuGou decoded KRC document; both formats feed the shared real-time builder
+/// path after their respective parsers convert units to absolute times.
 /// </summary>
 public enum WordFormat
 {

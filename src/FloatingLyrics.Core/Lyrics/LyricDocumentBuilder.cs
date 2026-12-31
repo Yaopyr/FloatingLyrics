@@ -23,14 +23,16 @@ public sealed class LyricDocumentBuilder
     {
         var translations = LrcParser.Parse(translationLrc);
 
-        // KRC decoding is owned by the later kugou provider ticket; until it
-        // lands, a KRC word document is ignored and the line-level LRC path
-        // is used instead, exactly like a provider that returned LRC only.
-        var usableWordLines = wordFormat == WordFormat.Yrc
-            ? YrcParser.TryParse(wordLyrics)?
+        var usableWordLines = wordFormat switch
+        {
+            WordFormat.Yrc => YrcParser.TryParse(wordLyrics)?
                 .Where(line => !string.IsNullOrWhiteSpace(line.Text))
-                .ToList()
-            : null;
+                .ToList(),
+            WordFormat.Krc => KrcParser.TryParse(wordLyrics)?
+                .Where(line => !string.IsNullOrWhiteSpace(line.Text))
+                .ToList(),
+            _ => null,
+        };
 
         return usableWordLines is { Count: > 0 }
             ? BuildFromYrc(usableWordLines, translations)

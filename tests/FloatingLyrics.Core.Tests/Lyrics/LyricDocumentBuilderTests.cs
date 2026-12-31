@@ -262,6 +262,49 @@ public class LyricDocumentBuilderTests
         Assert.Equal(uncapped[LyricDocumentBuilder.MaxUnitsPerLine - 1].End, line.Units[^1].End);
     }
 
+    [Fact]
+    public void Build_Krc_UsesRealWordTimes()
+    {
+        var doc = new LyricDocumentBuilder().Build(
+            "[00:02.00]LRC text",
+            null,
+            "[1000,2000]<0,300,0>你<300,400,0>好",
+            WordFormat.Krc);
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal("你好", line.Text);
+        Assert.Equal(TimeSpan.FromMilliseconds(1000), line.Start);
+        Assert.Equal(TimeSpan.FromMilliseconds(3000), line.End);
+        Assert.Equal(new[] { 1000.0, 1300.0 }, line.Units.Select(unit => unit.AppearAt.TotalMilliseconds).ToArray());
+        Assert.Equal(new[] { 1300.0, 1700.0 }, line.Units.Select(unit => unit.End.TotalMilliseconds).ToArray());
+    }
+
+    [Fact]
+    public void Build_KrcParseFailure_FallsBackToLrc()
+    {
+        var doc = new LyricDocumentBuilder().Build(
+            "[00:01.00]LRC line",
+            null,
+            "garbage not a krc line",
+            WordFormat.Krc);
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal("LRC line", line.Text);
+    }
+
+    [Fact]
+    public void Build_KrcMetadataOnly_FallsBackToLrc()
+    {
+        var doc = new LyricDocumentBuilder().Build(
+            "[00:01.00]LRC line",
+            null,
+            "[ti:歌名]\n[ar:歌手]\n[offset:0]",
+            WordFormat.Krc);
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal("LRC line", line.Text);
+    }
+
     private static void AssertEndChain(LyricLine line)
     {
         for (var i = 0; i < line.Units.Count - 1; i++)
