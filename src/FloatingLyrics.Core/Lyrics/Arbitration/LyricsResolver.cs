@@ -74,8 +74,16 @@ public sealed class LyricsResolver
         CancellationToken externalToken,
         ConcurrentQueue<LyricResolutionNote> notes)
     {
-        using var sourceCts = CancellationTokenSource.CreateLinkedTokenSource(budgetToken);
-        sourceCts.CancelAfter(_perSourceTimeout);
+        // Local sources (files on disk, etc.) are exempt from the per-source
+        // timeout and the overall budget: they are waited on instead of being
+        // cancelled. Network sources keep the budget-linked timeout wrapper.
+        var isLocal = provider.Capabilities.HasFlag(LyricsCapabilities.Local);
+        using var sourceCts = CancellationTokenSource.CreateLinkedTokenSource(
+            isLocal ? externalToken : budgetToken);
+        if (!isLocal)
+        {
+            sourceCts.CancelAfter(_perSourceTimeout);
+        }
 
         try
         {
