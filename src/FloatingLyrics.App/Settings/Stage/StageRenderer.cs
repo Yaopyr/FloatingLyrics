@@ -217,6 +217,7 @@ internal sealed class StageRenderer : IDisposable
 
         foreach (var slot in _slots)
         {
+            slot.Timeline.SetLineProgress(slot.Line, StagePosition(slot, now));
             slot.LastSample = slot.Timeline.Sample(now, deltaSeconds);
         }
 
@@ -590,6 +591,31 @@ internal sealed class StageRenderer : IDisposable
         SlotState.Exiting => slot.Timeline.ExitCompleted(now),
         _ => false,
     };
+
+    /// <summary>
+    /// The stage has no engine behind it, so its wipe advances by the wall clock
+    /// elapsed since the line started, clamped to the synthesized line window.
+    /// </summary>
+    private static TimeSpan? StagePosition(Slot slot, TimeSpan now)
+    {
+        if (slot.StartedAt is not { } started)
+        {
+            return null;
+        }
+
+        var elapsed = now - started;
+        if (elapsed < TimeSpan.Zero)
+        {
+            elapsed = TimeSpan.Zero;
+        }
+
+        if (elapsed > slot.Line.End)
+        {
+            elapsed = slot.Line.End;
+        }
+
+        return elapsed;
+    }
 
     private void Advance(Slot slot, TimeSpan now)
     {

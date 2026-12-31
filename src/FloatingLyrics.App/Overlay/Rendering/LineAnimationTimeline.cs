@@ -76,6 +76,7 @@ public sealed class LineAnimationTimeline
     private readonly double[] _fills;
     private LyricLine? _line;
     private TimeSpan? _playbackPosition;
+    private TimeSpan? _lastSamplePosition;
     private readonly IMusicEnergySource? _musicEnergy;
     private readonly MusicReactiveOptions _musicReactive;
 
@@ -578,6 +579,7 @@ public sealed class LineAnimationTimeline
         _sample.TranslationOpacity = EvaluateTranslation(now);
         _sample.Glitch = EvaluateGlitch(now);
         HasActiveFrame = ComputeActiveFrame(now);
+        _lastSamplePosition = _playbackPosition;
         return _sample;
     }
 
@@ -591,8 +593,10 @@ public sealed class LineAnimationTimeline
     private bool ComputeActiveFrame(TimeSpan now)
     {
         // A wipe in progress keeps producing frames until every glyph reaches
-        // the dim or bright rest state; the boundary moves between frames.
-        if (_playbackPosition is not null)
+        // the dim or bright rest state; the boundary moves only when the
+        // playback position advances, so a paused or repeated same-time sample
+        // does not keep the frame loop alive.
+        if (_playbackPosition is not null && _playbackPosition != _lastSamplePosition)
         {
             foreach (var fill in _fills)
             {

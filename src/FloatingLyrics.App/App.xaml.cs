@@ -115,6 +115,7 @@ public partial class App : System.Windows.Application
             _config,
             lyricCache,
             matchCache);
+        _overlay.SetPlaybackPositionProvider(_engine.GetPlaybackPosition);
 
         _fullscreen = new FullscreenService();
         _fullscreen.FullscreenChanged += OnFullscreenChanged;

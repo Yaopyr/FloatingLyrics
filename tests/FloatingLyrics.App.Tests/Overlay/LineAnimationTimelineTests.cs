@@ -1102,6 +1102,27 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
+    public void HasActiveFrame_StaticPosition_DoesNotKeepWipeLoopAlive()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(4),
+            "AB",
+            null,
+            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
+        var timeline = CreateTimeline(CreatePlan(1));
+
+        timeline.SetLineProgress(line, TimeSpan.FromSeconds(2));
+        timeline.Sample(Zero, 0);
+        Assert.True(timeline.HasActiveFrame);
+
+        // A paused or repeated same-time sample has a static boundary, so the
+        // wipe must not keep the frame loop alive.
+        timeline.Sample(Zero, 0);
+        Assert.False(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
     public void Pop_AllGeometryDisabled_InstallsNeutralPose()
     {
         var animation = CreateAnimation() with { Elastic = false, Rotate = false, FlyIn = false };
