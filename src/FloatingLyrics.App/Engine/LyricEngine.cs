@@ -6,16 +6,16 @@ using FloatingLyrics.App.Playback;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Matching;
-using FloatingLyrics.Core.Netease;
 using FloatingLyrics.Core.Playback;
 
 namespace FloatingLyrics.App.Engine;
 
 /// <summary>
-/// Follows <see cref="IPlaybackWatcher"/> samples, resolves the current song on
-/// NetEase, loads its lyrics and drives <see cref="LyricScheduler"/> events into
-/// <see cref="OverlayManager"/>. Watcher events arrive on a background thread
-/// and are marshalled to the UI dispatcher; all overlay work stays there.
+/// Follows <see cref="IPlaybackWatcher"/> samples, resolves the current song
+/// through the enabled <see cref="ILyricsProvider"/>s, loads its lyrics and
+/// drives <see cref="LyricScheduler"/> events into <see cref="OverlayManager"/>.
+/// Watcher events arrive on a background thread and are marshalled to the UI
+/// dispatcher; all overlay work stays there.
 /// </summary>
 public sealed class LyricEngine : IDisposable
 {
@@ -37,16 +37,14 @@ public sealed class LyricEngine : IDisposable
     private const string WaitingStatus = "等待网易云音乐播放";
     private const string MatchingStatus = "匹配歌曲…";
     private const string LoadedStatus = "歌词已加载";
-    private const string NotMatchedStatus = "未匹配到歌词";
     private const string NoLyricStatus = "无歌词";
     private const string FailedStatus = "加载失败";
 
     private readonly IPlaybackWatcher _watcher;
-    private readonly NeteaseClient _netease;
+    private readonly IReadOnlyList<ILyricsProvider> _providers;
     private readonly LyricScheduler _scheduler;
     private readonly OverlayManager _overlay;
     private readonly ConfigService _config;
-    private readonly SongMatchCacheStore _matches;
     private readonly LyricDocumentBuilder _builder = new();
     private readonly PlaybackClock _clock = new();
     private readonly Dispatcher _dispatcher;
@@ -69,23 +67,16 @@ public sealed class LyricEngine : IDisposable
 
     public LyricEngine(
         IPlaybackWatcher watcher,
-        NeteaseClient netease,
+        IReadOnlyList<ILyricsProvider> providers,
         LyricScheduler scheduler,
         OverlayManager overlay,
-        ConfigService config,
-        LyricCacheStore cache,
-        SongMatchCacheStore matches)
+        ConfigService config)
     {
         _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
-        _netease = netease ?? throw new ArgumentNullException(nameof(netease));
+        _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _config = config ?? throw new ArgumentNullException(nameof(config));
-        _matches = matches ?? throw new ArgumentNullException(nameof(matches));
-
-        // The host wires the same lyric cache into NeteaseClient, which owns the
-        // 30-day payload cache; the engine only needs the store to be present.
-        ArgumentNullException.ThrowIfNull(cache);
 
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
@@ -152,7 +143,12 @@ public sealed class LyricEngine : IDisposable
                 return;
             }
 
-            _matches.Remove(sample.Title, sample.Artist, sample.Duration);
+            var song = new NowPlayingSong(sample.Title, sample.Artist, sample.Duration);
+            foreach (var provider in _providers)
+            {
+                provider.InvalidateCachedMatch(song);
+            }
+
             _document = null;
             _lastScheduled = null;
             ResetRetry();
@@ -313,61 +309,59 @@ public sealed class LyricEngine : IDisposable
         CancellationTokenSource cancellation)
     {
         var token = cancellation.Token;
+        var song = new NowPlayingSong(title, artist, duration);
 
         try
         {
-            var songId = _matches.TryGet(title, artist, duration);
-            if (songId is null)
+            foreach (var provider in _providers)
             {
-                var query = $"{title} {artist}".Trim();
-                var candidates = await _netease.SearchAsync(query, token).ConfigureAwait(true);
+                var candidates = await provider.SearchAsync(song, token).ConfigureAwait(true);
                 if (!IsCurrent(key, token))
                 {
                     return;
                 }
 
-                AppLog.Info($"NetEase search '{query}' returned {candidates.Count} candidates.");
-                var match = SongMatcher.Match(new NowPlayingSong(title, artist, duration), candidates);
-                if (match is null)
+                if (candidates.Count == 0)
                 {
-                    AppLog.Warn(
-                        $"No NetEase match for '{title}' - '{artist}' ({candidates.Count} candidates).");
-                    SetLoadFailure(NotMatchedStatus);
+                    AppLog.Warn($"No match from provider '{provider.Id}' for '{title}' - '{artist}'.");
+                    continue;
+                }
+
+                var payload = await provider.FetchAsync(candidates[0], token).ConfigureAwait(true);
+                if (!IsCurrent(key, token))
+                {
                     return;
                 }
 
-                songId = match.Id;
-                _matches.Put(title, artist, duration, match.Id);
-            }
+                if (payload is null)
+                {
+                    AppLog.Info($"No lyric payload from provider '{provider.Id}' for '{title}' - '{artist}'.");
+                    continue;
+                }
 
-            var payload = await _netease.GetLyricsAsync(songId.Value, token).ConfigureAwait(true);
-            if (!IsCurrent(key, token))
-            {
+                var document = _builder.Build(
+                    payload.Lrc,
+                    payload.TranslationLrc,
+                    payload.WordLyrics,
+                    payload.WordFormat);
+                if (!IsCurrent(key, token))
+                {
+                    return;
+                }
+
+                if (document.Lines.Count == 0)
+                {
+                    SetLoadFailure(NoLyricStatus);
+                    return;
+                }
+
+                ApplyDocument(document);
+                SetStatus(LoadedStatus);
+                AppLog.Info($"Lyrics loaded via provider '{provider.Id}': {title} - {artist}.");
                 return;
             }
 
-            if (payload is null)
-            {
-                AppLog.Info($"No NetEase lyric payload for song {songId} ('{title}' - '{artist}').");
-                SetLoadFailure(NoLyricStatus);
-                return;
-            }
-
-            var document = _builder.Build(payload.Lrc, payload.TranslationLrc, payload.Yrc);
-            if (!IsCurrent(key, token))
-            {
-                return;
-            }
-
-            if (document.Lines.Count == 0)
-            {
-                SetLoadFailure(NoLyricStatus);
-                return;
-            }
-
-            ApplyDocument(document);
-            SetStatus(LoadedStatus);
-            AppLog.Info($"Lyrics loaded: song {songId.Value} ({title} - {artist}).");
+            SetLoadFailure(NoLyricStatus);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

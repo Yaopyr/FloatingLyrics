@@ -1,4 +1,6 @@
-namespace FloatingLyrics.Core.Netease;
+using FloatingLyrics.Core.Lyrics.Providers.Netease;
+
+namespace FloatingLyrics.Core.Lyrics;
 
 public class CacheStoreTests
 {

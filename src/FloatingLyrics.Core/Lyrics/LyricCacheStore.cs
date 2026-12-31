@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
-namespace FloatingLyrics.Core.Netease;
+namespace FloatingLyrics.Core.Lyrics;
 
 /// <summary>
 /// Versioned, tiered-TTL lyric payload cache. Entries are keyed by
@@ -61,7 +61,12 @@ public sealed class LyricCacheStore
                     return null;
                 }
 
-                return new LyricPayload(entry.Lrc, entry.TranslationLrc, entry.Yrc);
+                return new LyricPayload(
+                    entry.Lrc,
+                    entry.TranslationLrc,
+                    entry.WordLyrics,
+                    entry.WordFormat,
+                    entry.Romalrc);
             }
 
             // Legacy pre-versioning files were named {trackKey}.json (old
@@ -88,7 +93,7 @@ public sealed class LyricCacheStore
         ArgumentNullException.ThrowIfNull(payload);
 
         // Empty results: no line-level and no word lyrics are not cached.
-        if (string.IsNullOrWhiteSpace(payload.Lrc) && string.IsNullOrWhiteSpace(payload.Yrc))
+        if (string.IsNullOrWhiteSpace(payload.Lrc) && string.IsNullOrWhiteSpace(payload.WordLyrics))
         {
             return;
         }
@@ -104,7 +109,9 @@ public sealed class LyricCacheStore
                 HasWordLyrics(payload),
                 payload.Lrc,
                 payload.TranslationLrc,
-                payload.Yrc);
+                payload.WordLyrics,
+                payload.WordFormat,
+                payload.Romalrc);
 
             File.WriteAllText(tempPath, JsonSerializer.Serialize(entry, JsonOptions));
             File.Move(tempPath, path, overwrite: true);
@@ -141,7 +148,7 @@ public sealed class LyricCacheStore
             $"{SafeFileName(providerId)}--{SafeFileName(trackKey)}--v{SchemaVersion.ToString(CultureInfo.InvariantCulture)}.json");
 
     private static bool HasWordLyrics(LyricPayload payload) =>
-        !string.IsNullOrWhiteSpace(payload.Yrc);
+        !string.IsNullOrWhiteSpace(payload.WordLyrics);
 
     private static string SafeFileName(string value)
     {
@@ -176,5 +183,7 @@ public sealed class LyricCacheStore
         bool HasWordLyrics,
         string? Lrc,
         string? TranslationLrc,
-        string? Yrc);
+        string? WordLyrics,
+        WordFormat WordFormat,
+        string? Romalrc);
 }

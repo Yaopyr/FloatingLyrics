@@ -1,4 +1,4 @@
-namespace FloatingLyrics.Core.Netease;
+namespace FloatingLyrics.Core.Lyrics.Providers.Netease;
 
 public class WeApiCryptoTests
 {

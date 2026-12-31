@@ -334,6 +334,7 @@ public class SettingsScopesTests
         {
             ShowTranslation = true,
             SyncOffsetSeconds = 2.5,
+            Providers = ["qq"],
         },
         System = new SystemConfig
         {

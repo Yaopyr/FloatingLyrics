@@ -15,15 +15,25 @@ public sealed class LyricDocumentBuilder
     private static readonly TimeSpan MinLineDuration = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LastLineDuration = TimeSpan.FromSeconds(4);
 
-    public LyricDocument Build(string? lrc, string? translationLrc, string? yrc)
+    public LyricDocument Build(
+        string? lrc,
+        string? translationLrc,
+        string? wordLyrics,
+        WordFormat wordFormat = WordFormat.Yrc)
     {
         var translations = LrcParser.Parse(translationLrc);
-        var usableYrcLines = YrcParser.TryParse(yrc)?
-            .Where(line => !string.IsNullOrWhiteSpace(line.Text))
-            .ToList();
 
-        return usableYrcLines is { Count: > 0 }
-            ? BuildFromYrc(usableYrcLines, translations)
+        // KRC decoding is owned by the later kugou provider ticket; until it
+        // lands, a KRC word document is ignored and the line-level LRC path
+        // is used instead, exactly like a provider that returned LRC only.
+        var usableWordLines = wordFormat == WordFormat.Yrc
+            ? YrcParser.TryParse(wordLyrics)?
+                .Where(line => !string.IsNullOrWhiteSpace(line.Text))
+                .ToList()
+            : null;
+
+        return usableWordLines is { Count: > 0 }
+            ? BuildFromYrc(usableWordLines, translations)
             : BuildFromLrc(LrcParser.Parse(lrc), translations);
     }
 
