@@ -15,6 +15,7 @@ using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Lyrics.Arbitration;
 using FloatingLyrics.Core.Lyrics.Providers.Kugou;
+using FloatingLyrics.Core.Lyrics.Providers.Local;
 using FloatingLyrics.Core.Lyrics.Providers.Lrclib;
 using FloatingLyrics.Core.Lyrics.Providers.Netease;
 using FloatingLyrics.Core.Lyrics.Providers.Qq;
@@ -104,6 +105,7 @@ public partial class App : System.Windows.Application
         var lyricCache = new LyricCacheStore(AppPaths.LyricsDirectory);
         var registeredProviders = new List<ILyricsProvider>
         {
+            new LocalLyricsProvider(AppPaths.LocalLyricsDirectory),
             new NeteaseLyricsProvider(lyricCache, AppPaths.SongMatchCacheFile),
             new KugouLyricsProvider(lyricCache),
             new QqLyricsProvider(),
