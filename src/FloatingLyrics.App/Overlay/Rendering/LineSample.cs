@@ -18,7 +18,14 @@ public readonly record struct GlyphFrame(
     double OffsetY,
     double Opacity,
     bool Visible,
-    bool TransformOffset = false);
+    bool TransformOffset = false,
+    double Fill = 1.0);
+
+/// <summary>
+/// Per-glyph sung ratio in [0, 1]: 0 keeps the glyph in the dim unsung state,
+/// 1 draws it at full brightness, and in between the compositor blends along
+/// the glyph's horizontal UV with a smoothstep feather.
+/// </summary>
 
 /// <summary>
 /// Screen-space glitch parameters of one sampled frame, consumed by the

@@ -271,6 +271,106 @@ public class LineCompositorTests
     }
 
     [StaFact]
+    public void FillZero_KeepsTheGlyphAtTheDimBaseOpacity()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlyphSample(fill: 0),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        // 45% of opaque white: premultiplied B/G/R/A land near 115.
+        var index = (1 * 16 + 1) * 4;
+        for (var channel = 0; channel < 4; channel++)
+        {
+            Assert.InRange(pixels[index + channel], (byte)113, (byte)116);
+        }
+    }
+
+    [StaFact]
+    public void FillOne_PaintsTheGlyphAtFullBrightness()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlyphSample(fill: 1),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        AssertPixel(pixels, 16, 1, 1, 255, 255, 255, 255);
+    }
+
+    [StaFact]
+    public void FillHalf_WipesBrightLeftSide_KeepRightSideDim()
+    {
+        var bitmap = CreateBitmap(8, 1, white: true);
+        var compositor = new LineCompositor(16, 4);
+        var pixels = new byte[16 * 4 * 4];
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlyphSample(fill: 0.5),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        // uv 0.06 (left) sits clear of the feather band: bright.
+        AssertPixel(pixels, 16, 0, 0, 255, 255, 255, 255);
+        // uv 0.94 (right) is fully on the dim side.
+        var dimIndex = (0 * 16 + 7) * 4;
+        for (var channel = 0; channel < 4; channel++)
+        {
+            Assert.InRange(pixels[dimIndex + channel], (byte)113, (byte)116);
+        }
+    }
+
+    [StaFact]
+    public void FillHalf_RotatedQuad_WipesBrightAndDimRegions()
+    {
+        var bitmap = CreateBitmap(8, 1, white: true);
+        var compositor = new LineCompositor(16, 4);
+        var pixels = new byte[16 * 4 * 4];
+
+        var frame = new GlyphFrame(1, 10, 0, 0, 1, true, false, 0.5);
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            new LineSample([frame]),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        var bright = false;
+        var dim = false;
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] > 240)
+            {
+                bright = true;
+            }
+            else if (pixels[i] is > 100 and < 130)
+            {
+                dim = true;
+            }
+        }
+
+        Assert.True(bright);
+        Assert.True(dim);
+    }
+
+    [StaFact]
     public void TransparentBitmap_LeavesTheBufferClear()
     {
         var bitmap = CreateBitmap(4, 4, white: false);
@@ -562,9 +662,9 @@ public class LineCompositorTests
             new Size(width, height));
     }
 
-    private static LineSample CreateGlyphSample(double glyphOpacity = 1) =>
+    private static LineSample CreateGlyphSample(double glyphOpacity = 1, double fill = 1) =>
         new(
-            [new GlyphFrame(1, 0, 0, 0, glyphOpacity, true)]);
+            [new GlyphFrame(1, 0, 0, 0, glyphOpacity, true, false, fill)]);
 
     private static LineSample CreateLine() => new([]);
 
