@@ -337,6 +337,40 @@ public class LineCompositorTests
     }
 
     [StaFact]
+    public void FillHalf_RotatedQuad_WipesBrightAndDimRegions()
+    {
+        var bitmap = CreateBitmap(8, 1, white: true);
+        var compositor = new LineCompositor(16, 4);
+        var pixels = new byte[16 * 4 * 4];
+
+        var frame = new GlyphFrame(1, 10, 0, 0, 1, true, false, 0.5);
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            new LineSample([frame]),
+            dpiScale: 1,
+            surfaceOpacity: 1);
+
+        var bright = false;
+        var dim = false;
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] > 240)
+            {
+                bright = true;
+            }
+            else if (pixels[i] is > 100 and < 130)
+            {
+                dim = true;
+            }
+        }
+
+        Assert.True(bright);
+        Assert.True(dim);
+    }
+
+    [StaFact]
     public void TransparentBitmap_LeavesTheBufferClear()
     {
         var bitmap = CreateBitmap(4, 4, white: false);

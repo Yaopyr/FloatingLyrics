@@ -606,7 +606,7 @@ public sealed class LineCompositor
                     var red = pixels[i00 + 2] * w00 + pixels[i10 + 2] * w10
                         + pixels[i01 + 2] * w01 + pixels[i11 + 2] * w11;
 
-                    var wipe = DimOpacity + (1 - DimOpacity) * WipeWeight(fill, s / sourceWidth);
+                    var wipe = DimOpacity + (1 - DimOpacity) * WipeWeight(fill, s);
                     Blend(
                         target + row + x * 4,
                         blue * wipe,
