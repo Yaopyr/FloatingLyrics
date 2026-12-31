@@ -16,6 +16,7 @@ public sealed class PlaybackClock
     private bool _hasAnchor;
     private bool _isPlaying;
     private bool _timelineEstablished;
+    private bool _frozen;
 
     public bool IsPlaying => _isPlaying;
 
@@ -32,25 +33,91 @@ public sealed class PlaybackClock
             _duration = snapshot.Duration;
         }
 
-        var hasTimeline = snapshot.Duration > TimeSpan.Zero || snapshot.Position > TimeSpan.Zero;
-        if (!hasTimeline)
+        switch (snapshot.Source)
         {
-            // SMTC reports no usable position or duration (e.g. NetEase Cloud Music
-            // exposing 0/0). Free-run from the existing anchor by wall clock and never
-            // let the meaningless sample position pull the clock back to zero.
-            _timelineEstablished = false;
+            case ClockSource.NoProgress:
+                EnterNoProgress(snapshot, now);
+                return false;
+            case ClockSource.FreeRun:
+                _frozen = false;
+                UpdateFreeRun(snapshot, now);
+                return false;
+            default:
+                _frozen = false;
+                return UpdateTimeline(snapshot, now);
+        }
+    }
 
-            if (snapshot.IsPlaying != _isPlaying)
-            {
-                _anchorPosition = GetPosition(now);
-                _anchorTime = now;
-                _hasAnchor = true;
-            }
-
-            _isPlaying = snapshot.IsPlaying;
-            return false;
+    public TimeSpan GetPosition(DateTimeOffset now)
+    {
+        if (!_hasAnchor)
+        {
+            return TimeSpan.Zero;
         }
 
+        // Safe no-progress mode: hold the last known position and never advance
+        // by wall clock, even while the SMTC session still reports playing.
+        if (_frozen)
+        {
+            return Clamp(_anchorPosition);
+        }
+
+        var position = _anchorPosition;
+        if (_isPlaying)
+        {
+            var elapsed = now - _anchorTime;
+            if (elapsed > TimeSpan.Zero)
+            {
+                position += elapsed;
+            }
+        }
+
+        return Clamp(position);
+    }
+
+    public void Reset()
+    {
+        _duration = TimeSpan.Zero;
+        _isPlaying = false;
+        ResetAnchor();
+    }
+
+    private void EnterNoProgress(PlaybackSnapshot snapshot, DateTimeOffset now)
+    {
+        // Freeze at the last known position (0s if no clock ever ran). No tick
+        // advance, no extrapolation and no seek detection; IsPlaying still
+        // follows SMTC so the music-reactive animation keeps responding.
+        if (!_frozen)
+        {
+            _anchorPosition = GetPosition(now);
+            _anchorTime = now;
+            _hasAnchor = true;
+        }
+
+        _frozen = true;
+        _timelineEstablished = false;
+        _isPlaying = snapshot.IsPlaying;
+    }
+
+    private void UpdateFreeRun(PlaybackSnapshot snapshot, DateTimeOffset now)
+    {
+        // A missing timeline on a non-NetEase session keeps free-running from
+        // its own anchor by wall clock; the meaningless sample position must
+        // never pull the clock back to zero.
+        _timelineEstablished = false;
+
+        if (snapshot.IsPlaying != _isPlaying)
+        {
+            _anchorPosition = GetPosition(now);
+            _anchorTime = now;
+            _hasAnchor = true;
+        }
+
+        _isPlaying = snapshot.IsPlaying;
+    }
+
+    private bool UpdateTimeline(PlaybackSnapshot snapshot, DateTimeOffset now)
+    {
         var position = Clamp(snapshot.Position);
         var pauseTransition = _isPlaying && !snapshot.IsPlaying;
 
@@ -90,33 +157,6 @@ public sealed class PlaybackClock
         return seek;
     }
 
-    public TimeSpan GetPosition(DateTimeOffset now)
-    {
-        if (!_hasAnchor)
-        {
-            return TimeSpan.Zero;
-        }
-
-        var position = _anchorPosition;
-        if (_isPlaying)
-        {
-            var elapsed = now - _anchorTime;
-            if (elapsed > TimeSpan.Zero)
-            {
-                position += elapsed;
-            }
-        }
-
-        return Clamp(position);
-    }
-
-    public void Reset()
-    {
-        _duration = TimeSpan.Zero;
-        _isPlaying = false;
-        ResetAnchor();
-    }
-
     private void ResetAnchor()
     {
         _anchorPosition = TimeSpan.Zero;
@@ -124,6 +164,7 @@ public sealed class PlaybackClock
         _hasAnchor = false;
         _isPlaying = false;
         _timelineEstablished = false;
+        _frozen = false;
     }
 
     private TimeSpan Clamp(TimeSpan position)
