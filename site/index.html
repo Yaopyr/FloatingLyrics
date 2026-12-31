@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FloatingLyrics — 把正在播放的歌词，漂浮在桌面上</title>
-  <meta name="description" content="FloatingLyrics 通过 Windows 系统媒体控制读取网易云音乐的播放状态，把逐字弹出、带 3D 透视的歌词随机落在桌面工作区。单文件、免安装、无账号、无遥测。">
+  <meta name="description" content="FloatingLyrics 通过 Windows 系统媒体控制识别网易云音乐的当前歌曲，播放进度以只读方式读取客户端进程内存；把逐字弹出、带 3D 透视的歌词随机落在桌面工作区。单文件、免安装、无账号、无遥测。">
   <link rel="preconnect" href="https://miaoda.feishu.cn">
   <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC&family=JetBrains+Mono&display=swap" media="print" onload="this.media='all'">
   <style>
@@ -1763,7 +1763,7 @@ a:hover {
     <div class="hero-copy">
       <p class="hero-eyebrow"><span>Windows 桌面歌词层</span><span class="hero-version">v2.3.1</span></p>
       <h1><span>把正在播放的歌词，漂浮在桌面上</span></h1>
-      <p class="hero-lede"><span>FloatingLyrics 通过 Windows 系统媒体控制读取网易云音乐的播放状态，把逐字弹出、带 3D 透视的歌词随机落在桌面工作区。不注入客户端、不需要管理员权限、不接管播放。</span></p>
+      <p class="hero-lede"><span>FloatingLyrics 通过 Windows 系统媒体控制识别网易云音乐的当前歌曲，播放进度以只读方式读取客户端进程内存，把逐字弹出、带 3D 透视的歌词随机落在桌面工作区。不写内存、不注入、不需要管理员权限、不接管播放。</span></p>
       <div class="hero-actions">
         <a class="btn btn-primary" href="https://github.com/Yaopyr/FloatingLyrics/releases/download/v2.3.1/FloatingLyrics.exe"><span>下载 v2.3.1</span></a>
         <a class="btn" href="https://github.com/Yaopyr/FloatingLyrics" target="_blank" rel="noopener"><span>在 GitHub 查看源码</span></a>
@@ -1804,7 +1804,7 @@ a:hover {
       <p class="section-lede"><span>从一句歌词的弹出，到它离开屏幕，每一环都可调。</span></p>
     </header>
     <div class="feature-grid">
-      <article class="feature-card"><h3><span>跟随网易云播放</span></h3><p><span>通过 Windows SMTC 自动识别当前歌曲，无需手动搜索；默认按采样时刻自动同步歌词进度。</span></p></article>
+      <article class="feature-card"><h3><span>跟随网易云播放</span></h3><p><span>通过 Windows SMTC 自动识别当前歌曲，播放进度来自只读内存时钟采样；无需手动搜索，默认按采样时刻自动同步歌词进度。</span></p></article>
       <article class="feature-card"><h3><span>逐字弹出</span></h3><p><span>中文按字、英文按词切分；有逐字歌词时按逐字时间，没有时按句时长均匀铺开。</span></p></article>
       <article class="feature-card"><h3><span>随机落点</span></h3><p><span>每句整句随机出现在当前显示器工作区，自动避让已显示歌词，永不越界。</span></p></article>
       <article class="feature-card"><h3><span>3D 透视</span></h3><p><span>每句随机产生轻微的三维倾斜与近大远小；倾斜围绕一个随机点，而不是固定绕内容中心。</span></p></article>
@@ -1843,11 +1843,11 @@ a:hover {
         <button class="flow-tab" type="button" role="tab" id="how-tab-8" aria-controls="how-panel-8" aria-selected="false" tabindex="-1"><span class="flow-tab-index">8</span><span>合成上屏</span></button>
       </div>
       <div class="flow-panels">
-        <div class="flow-panel" role="tabpanel" id="how-panel-1" aria-labelledby="how-tab-1" tabindex="0"><p><span>每 500ms 通过 Windows SMTC 轮询一次，获取曲名、歌手、播放位置与状态。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-1" aria-labelledby="how-tab-1" tabindex="0"><p><span>每 500ms 通过 Windows SMTC 轮询一次，获取曲名、歌手与状态；播放进度由独立内存采样循环只读读取网易云进程内存（233ms / 1.5s / 2s 三档）。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-2" aria-labelledby="how-tab-2" tabindex="0" hidden><p><span>用曲名与歌手在公开接口搜索并匹配，匹配结果缓存到本机。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-3" aria-labelledby="how-tab-3" tabindex="0" hidden><p><span>优先取逐字歌词（YRC），失败则回退到逐句歌词（LRC）；歌词缓存 30 天。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-4" aria-labelledby="how-tab-4" tabindex="0" hidden><p><span>中文按字、英文按词切分；有逐字时间用逐字时间，没有则按句时长均匀铺开。</span></p></div>
-        <div class="flow-panel" role="tabpanel" id="how-panel-5" aria-labelledby="how-tab-5" tabindex="0" hidden><p><span>播放时钟以 SMTC 样本为锚点自由运行，漂移超过 1.5 秒时重新对齐。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-5" aria-labelledby="how-tab-5" tabindex="0" hidden><p><span>仲裁播放时钟：网易云会话优先采用内存时钟快照，无进度时冻结在最后已知位置；非网易云会话保留墙钟自由运行；漂移超过 1.5 秒时重新对齐。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-6" aria-labelledby="how-tab-6" tabindex="0" hidden><p><span>测量、换行（最多两行）、随机字号、随机 3D 姿态与落点，避让已显示的歌词。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-7" aria-labelledby="how-tab-7" tabindex="0" hidden><p><span>动画是时间的纯函数：入场、漂浮、抖动、退场、故障都由当前时间算出。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-8" aria-labelledby="how-tab-8" tabindex="0" hidden><p><span>逐像素 3D 投影合成到 Win32 分层窗口，不经过 WPF 视觉树。</span></p></div>
@@ -1919,7 +1919,7 @@ a:hover {
           <h3><span>系统要求</span></h3>
           <ul>
             <li><span>Windows 10 19041+ 或 Windows 11，x64。</span></li>
-            <li><span>官方网易云音乐客户端（用于播放和提供 SMTC 会话）。</span></li>
+            <li><span>官方网易云音乐客户端（64 位，用于播放和提供 SMTC 会话）。</span></li>
             <li><span>从源码构建需要 .NET 10 SDK。</span></li>
           </ul>
         </div>
@@ -1945,7 +1945,8 @@ a:hover {
       <p class="section-lede"><span>无账号、无遥测，配置只留在本机。</span></p>
     </header>
     <div class="privacy-grid">
-      <article class="privacy-card"><h3><span>不登录</span></h3><p><span>不要求登录，不保存账号 Cookie，不读取网易云客户端进程内存。</span></p></article>
+      <article class="privacy-card"><h3><span>不登录</span></h3><p><span>不要求登录，不保存账号 Cookie；除播放进度外不读取其他账号信息。</span></p></article>
+      <article class="privacy-card"><h3><span>只读读取进程内存</span></h3><p><span>播放进度与总时长以只读方式读取网易云客户端（64 位）进程内存：只取 AudioPlayer / Scheduler 数据，不写内存、不起远程线程、不注入 DLL。</span></p></article>
       <article class="privacy-card"><h3><span>只访问公开接口</span></h3><p><span>仅访问网易云公开接口（music.163.com）用于搜索歌曲和获取歌词。</span></p></article>
       <article class="privacy-card"><h3><span>更新检查不上传</span></h3><p><span>检查更新时只访问 GitHub Releases API，不上传任何本机信息。</span></p></article>
       <article class="privacy-card"><h3><span>数据留在本机</span></h3><p><span>不上传遥测、不收集使用数据；配置与日志只保存在本机 %APPDATA%\FloatingLyrics\。</span></p></article>
@@ -1959,7 +1960,7 @@ a:hover {
     </header>
     <div class="faq-list">
       <details class="faq-item"><summary class="faq-summary"><span>需要管理员权限或安装 .NET 吗？</span></summary><div class="faq-answer"><p><span>都不需要。发布产物是单个自包含 exe，.NET 运行时与全部依赖已内置。</span></p></div></details>
-      <details class="faq-item"><summary class="faq-summary"><span>为什么不直接读取网易云客户端？</span></summary><div class="faq-answer"><p><span>通过 Windows 系统媒体控制（SMTC）读取播放状态，不注入客户端、不读进程内存、不接管播放控制。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>播放进度从哪里来？</span></summary><div class="faq-answer"><p><span>曲名、歌手与会话状态来自 Windows 系统媒体控制（SMTC）；播放进度与总时长以只读方式读取网易云客户端进程内存，不写内存、不注入、不接管播放控制。</span></p></div></details>
       <details class="faq-item"><summary class="faq-summary"><span>支持其他播放器吗？</span></summary><div class="faq-answer"><p><span>默认只跟随网易云音乐会话；可在设置中开启「跟随任意播放器」。任务栏小组件只跟随网易云音乐。</span></p></div></details>
       <details class="faq-item"><summary class="faq-summary"><span>为什么 exe 有 190 多 MB？</span></summary><div class="faq-answer"><p><span>单文件内含 .NET 运行时与全部依赖。发布版关闭单文件压缩，是因为实测开启压缩会多占约 55MB 私有内存。</span></p></div></details>
       <details class="faq-item"><summary class="faq-summary"><span>歌词不同步怎么办？</span></summary><div class="faq-answer"><p><span>默认按采样时刻自动同步歌词进度；如有偏差，可在设置里微调同步偏移（±5 秒）。</span></p></div></details>

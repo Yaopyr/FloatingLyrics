@@ -5,7 +5,7 @@
     </header>
     <div class="faq-list">
       <details class="faq-item"><summary class="faq-summary"><span>需要管理员权限或安装 .NET 吗？</span></summary><div class="faq-answer"><p><span>都不需要。发布产物是单个自包含 exe，.NET 运行时与全部依赖已内置。</span></p></div></details>
-      <details class="faq-item"><summary class="faq-summary"><span>为什么不直接读取网易云客户端？</span></summary><div class="faq-answer"><p><span>通过 Windows 系统媒体控制（SMTC）读取播放状态，不注入客户端、不读进程内存、不接管播放控制。</span></p></div></details>
+      <details class="faq-item"><summary class="faq-summary"><span>播放进度从哪里来？</span></summary><div class="faq-answer"><p><span>曲名、歌手与会话状态来自 Windows 系统媒体控制（SMTC）；播放进度与总时长以只读方式读取网易云客户端进程内存，不写内存、不注入、不接管播放控制。</span></p></div></details>
       <details class="faq-item"><summary class="faq-summary"><span>支持其他播放器吗？</span></summary><div class="faq-answer"><p><span>默认只跟随网易云音乐会话；可在设置中开启「跟随任意播放器」。任务栏小组件只跟随网易云音乐。</span></p></div></details>
       <details class="faq-item"><summary class="faq-summary"><span>为什么 exe 有 190 多 MB？</span></summary><div class="faq-answer"><p><span>单文件内含 .NET 运行时与全部依赖。发布版关闭单文件压缩，是因为实测开启压缩会多占约 55MB 私有内存。</span></p></div></details>
       <details class="faq-item"><summary class="faq-summary"><span>歌词不同步怎么办？</span></summary><div class="faq-answer"><p><span>默认按采样时刻自动同步歌词进度；如有偏差，可在设置里微调同步偏移（±5 秒）。</span></p></div></details>
