@@ -187,7 +187,7 @@ public sealed class LyricConfig
     /// Enabled lyrics providers in priority order. A null list falls back to
     /// the shipped default; an explicit empty list means no provider is enabled.
     /// </summary>
-    public List<string> Providers { get; set; } = [LyricsProviderIds.Default];
+    public List<string> Providers { get; set; } = [.. LyricsProviderIds.DefaultIds];
 }
 
 public sealed class SystemConfig
@@ -461,7 +461,7 @@ public sealed class AppConfig
         // list is preserved so the user can disable every provider.
         if (values is null)
         {
-            return [LyricsProviderIds.Default];
+            return [.. LyricsProviderIds.DefaultIds];
         }
 
         return values
