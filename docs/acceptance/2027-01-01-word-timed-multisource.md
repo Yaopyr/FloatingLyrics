@@ -219,6 +219,7 @@ KRC 样例行（`kugou--783401303...v2.json`）：
 - 被测对象：Release 单文件自包含 exe（§3.3），播放状态下采样。
 - 口径：Task Manager 私有工作集（Private Working Set，`TaskManagerPrivateBytes`）；同时记录 WorkingSet64、PrivateMemorySize64、CPU ms/s、句柄数。
 - 附件：`attachments/2027-01-01/memory-acceptance-run1.csv`（33 样本）、`attachments/2027-01-01/memory-acceptance-run2.csv`（24 样本）。
+- 基线附件：`attachments/2027-01-01/memory-baseline-old232.csv`（旧版 2.3.2，22 样本，见 §8.5）。
 
 ### 8.2 轮 1（04:27:58–04:30:58，33 样本）
 
@@ -250,7 +251,7 @@ KRC 样例行（`kugou--783401303...v2.json`）：
 
 ### 8.5 基线对照：旧版 2.3.2（改动前，`master`）同机同口径采样
 
-- 采样时间 2027-01-01 04:42:52–04:44:54（恢复现场后，旧版 2.3.2 在 `C:\Users\11355\Desktop\FloatingLyrics.exe` 上正常运行、播放中）；脚本 `fl-build\acceptance\tools\measure-memory.ps1 -Minutes 2`，CSV `C:\Users\11355\fl-acceptance-work\memory-baseline-old232.csv`（22 样本，未入库）。
+- 采样时间 2027-01-01 04:42:52–04:44:54（恢复现场后，旧版 2.3.2 在 `C:\Users\11355\Desktop\FloatingLyrics.exe` 上正常运行、播放中）；脚本 `fl-build\acceptance\tools\measure-memory.ps1 -Minutes 2`，CSV 归档见附件 `attachments/2027-01-01/memory-baseline-old232.csv`（22 样本）。
 - 结果：Task Manager private WS min 83.2 MB / **avg 96.5 MB** / **max 110.3 MB**；WorkingSet64 avg 142.8 MB（max 161.0）；PrivateMemorySize64 avg 146.5 MB（max 163.0）；CPU avg 313.7 ms/s；句柄 avg 1,009.1。脚本自带 Gate：max 110.3 MB → **OVER BUDGET (> 100MB)**。
 
 ```
