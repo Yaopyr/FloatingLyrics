@@ -109,3 +109,17 @@ SMTC 轮询 (500ms, 后台线程)
 - 部分逐字歌词需要登录，匿名获取不到的 YRC 会回退为按句时长分配。
 - 歌词层只读：不接管播放、暂停、切歌或进度拖动；小组件的播放控制通过 SMTC 转发。
 - 本工作区的目录可能带 Low 完整性标签，新构建的 exe 会被系统降权运行。症状：单文件 exe 首次启动报 `Failed to create directory ...\.net ... Error code: 5`，或 `dotnet test` 报 testhost `OpenProcess ... 拒绝访问`。解决：把 exe 发布/复制到仓库外的普通目录运行，测试在仓库外 `git worktree` 中执行；不要误判为杀毒软件拦截。
+
+## Agent skills
+
+### Issue tracker
+
+问题与 spec 放在 GitHub Issues（用 `gh` CLI）。见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+沿用默认五角色词表（`needs-triage`、`needs-info`、`ready-for-agent`、`ready-for-human`、`wontfix`）。见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+单上下文：仓库根目录的 `GLOSSARY.md` 与 `docs/adr/`。见 `docs/agents/domain.md`。
