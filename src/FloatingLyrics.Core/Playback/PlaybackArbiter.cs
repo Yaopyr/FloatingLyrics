@@ -39,7 +39,7 @@ public static class PlaybackArbiter
     public static PlaybackVerdict Arbitrate(PlaybackInputs inputs)
     {
         var memory = inputs.Memory;
-        var memoryFresh = memory is not null && IsFresh(memory, inputs.Now);
+        var memoryFresh = inputs.IsNetease && memory is not null && IsFresh(memory, inputs.Now);
         var smtcHasDuration = inputs.SmtcDuration > TimeSpan.Zero;
 
         if (memoryFresh && memory is { } mem)

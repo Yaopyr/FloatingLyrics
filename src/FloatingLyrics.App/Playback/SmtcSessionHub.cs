@@ -446,7 +446,10 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
             _lastNeteaseCapture = capture;
         }
 
-        return BuildSample(capture, _sampler.Latest, sampledAt);
+        // The memory clock only applies to the NetEase session; a non-NetEase
+        // view must never see a stale NetEase snapshot merged into its sample.
+        var memory = entry.Info.IsNetease ? _sampler.Latest : null;
+        return BuildSample(capture, memory, sampledAt);
     }
 
     /// <summary>

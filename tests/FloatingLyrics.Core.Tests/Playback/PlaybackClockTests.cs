@@ -114,6 +114,18 @@ public class PlaybackClockTests
     }
 
     [Fact]
+    public void Clock_NetEaseMemorySource_AdvancesLikeTimeline()
+    {
+        var clock = new PlaybackClock();
+        clock.TrackSong(TimeSpan.FromMinutes(4));
+
+        Assert.False(clock.Update(Snapshot(10, 240, true, Start, ClockSource.NetEaseMemory), Start));
+
+        Assert.Equal(TimeSpan.FromSeconds(12), clock.GetPosition(Start.AddSeconds(2)));
+        Assert.True(clock.IsPlaying);
+    }
+
+    [Fact]
     public void Clock_MissingDuration_StillAdvances()
     {
         var clock = new PlaybackClock();

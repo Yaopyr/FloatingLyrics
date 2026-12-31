@@ -161,6 +161,18 @@ public class PlaybackArbiterTests
     }
 
     [Fact]
+    public void Arbitrate_NonNetease_IgnoresMemoryReading()
+    {
+        var memory = Memory(status: 1, position: 65, duration: 240, sampledAt: Now.AddMilliseconds(-100));
+
+        var verdict = PlaybackArbiter.Arbitrate(
+            Inputs(isNetease: false, smtcDuration: 240, smtcPosition: 10, smtcPlaying: true, smtcUpdated: Now, memory: memory));
+
+        Assert.Equal(ClockSource.SmtcTimeline, verdict.Source);
+        Assert.Equal(TimeSpan.FromSeconds(10), verdict.Position);
+    }
+
+    [Fact]
     public void Arbitrate_NoMemory_NonNetease_NoTimeline_IsFreeRun()
     {
         var verdict = PlaybackArbiter.Arbitrate(Inputs(isNetease: false, memory: null));
