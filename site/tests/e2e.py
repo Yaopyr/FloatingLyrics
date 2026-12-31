@@ -603,7 +603,7 @@ def check_playground(browser) -> list[str]:
         if rendered != 25:
             failures.append(f"the control panel renders {rendered} controls, expected 25")
 
-        # ---- taskbar widget: three buttons and a read-only progress bar ----
+        # ---- taskbar widget: cover and three playback buttons ----
         widget = page.locator("#playground-stage .fl-widget")
         if not widget.count():
             failures.append("#playground-stage .fl-widget is missing")
@@ -615,16 +615,6 @@ def check_playground(browser) -> list[str]:
                 labels = [buttons.nth(i).get_attribute("aria-label") for i in range(3)]
                 if labels[0] != "上一曲" or labels[2] != "下一曲" or labels[1] not in ("播放", "暂停"):
                     failures.append(f"widget button labels are {labels}")
-            bars = widget.locator('[role="progressbar"]')
-            if bars.count() != 1:
-                failures.append(f"the widget has {bars.count()} progress bars, expected 1")
-            else:
-                bar = bars.first
-                for attribute in ("aria-valuemin", "aria-valuemax", "aria-valuenow"):
-                    if bar.get_attribute(attribute) is None:
-                        failures.append(f"the progress bar has no {attribute}")
-                if bar.locator("input, button, a, [tabindex]").count():
-                    failures.append("the progress bar is not read-only")
 
         try:
             page.wait_for_function(
@@ -888,7 +878,7 @@ def check_playground_reduced_motion(browser) -> list[str]:
             failures.append("reduced motion: the static layout shows no translation line")
 
         # The widget buttons are not dead controls: 「下一曲」 moves the
-        # playhead, the stage shows the next line and the progress bar follows.
+        # playhead and the stage shows the next line.
         next_button = page.locator('#playground-stage .fl-widget [data-action="next"]')
         if not next_button.count():
             failures.append("reduced motion: the widget has no next button")
@@ -913,11 +903,6 @@ def check_playground_reduced_motion(browser) -> list[str]:
                 failures.append("reduced motion: next left the playhead at 0")
             if state.get("playing"):
                 failures.append("reduced motion: next started the animation loop")
-            bar = page.locator('#playground-stage .fl-widget [role="progressbar"]')
-            if int(bar.get_attribute("aria-valuenow") or "0") <= 0:
-                failures.append(
-                    "reduced motion: the progress bar still reads "
-                    f"{bar.get_attribute('aria-valuenow')} after next")
 
             # Nothing keeps moving: the stage is still a static layout.
             settled = page.locator("#playground-stage .fl-line").count()

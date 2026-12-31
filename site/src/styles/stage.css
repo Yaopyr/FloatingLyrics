@@ -129,26 +129,6 @@
   background: linear-gradient(135deg, var(--cyan), var(--violet) 55%, var(--pink));
 }
 
-.fl-widget-meta {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-  line-height: 1.15;
-}
-
-.fl-widget-title {
-  color: var(--text);
-  font-size: var(--fs-12);
-  white-space: nowrap;
-}
-
-.fl-widget-artist {
-  color: var(--text-2);
-  font-size: var(--fs-12);
-  white-space: nowrap;
-}
-
 .fl-widget-btn {
   display: inline-flex;
   align-items: center;
@@ -170,19 +150,4 @@
 .fl-widget-btn svg {
   width: 16px;
   height: 16px;
-}
-
-.fl-widget-progress {
-  width: 120px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-999);
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.fl-widget-progress-fill {
-  width: 0;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--brand);
 }
