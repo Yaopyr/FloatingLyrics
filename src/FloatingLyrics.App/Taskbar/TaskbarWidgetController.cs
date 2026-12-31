@@ -313,7 +313,7 @@ public sealed class TaskbarWidgetController : IDisposable
         }
 
         var key = sample.Fingerprint;
-        if (!string.Equals(key, _trackKey, StringComparison.Ordinal))
+        if (!string.IsNullOrEmpty(key) && !string.Equals(key, _trackKey, StringComparison.Ordinal))
         {
             _trackKey = key;
             _clock.TrackSong(sample.Duration);

@@ -234,7 +234,7 @@ public sealed class LyricEngine : IDisposable
             _currentSample = sample;
             _overlay.SetPlaybackActive(sample.IsPlaying && !_paused);
             var key = sample.Fingerprint;
-            if (!string.Equals(key, _songKey, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(key) && !string.Equals(key, _songKey, StringComparison.Ordinal))
             {
                 _songKey = key;
                 AppLog.Info(

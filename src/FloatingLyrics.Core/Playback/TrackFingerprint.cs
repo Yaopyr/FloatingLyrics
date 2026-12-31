@@ -11,6 +11,14 @@ public static class TrackFingerprint
     {
         var trimmedTitle = (title ?? string.Empty).Trim();
         var trimmedArtist = (artist ?? string.Empty).Trim();
+
+        // Both fields are unreadable: yield an empty identity instead of the
+        // colliding "|" so two identity-less sessions do not look like one track.
+        if (trimmedTitle.Length == 0 && trimmedArtist.Length == 0)
+        {
+            return string.Empty;
+        }
+
         return $"{trimmedTitle}|{trimmedArtist}";
     }
 }
