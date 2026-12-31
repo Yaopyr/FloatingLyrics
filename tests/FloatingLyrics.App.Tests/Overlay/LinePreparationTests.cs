@@ -106,6 +106,16 @@ public class LinePreparationTests
         Assert.Equal(text, string.Concat(line.Units.Select(unit => unit.Text)));
         Assert.Equal(text, line.Text);
         Assert.Equal("翻译", line.Translation);
+
+        // Each unit's End chains to the next unit's AppearAt; the last unit runs
+        // to the synthesized line End so the preview/stage wipe has a real window.
+        for (var i = 0; i < line.Units.Count; i++)
+        {
+            var expectedEnd = i + 1 < line.Units.Count
+                ? line.Units[i + 1].AppearAt
+                : line.End;
+            Assert.Equal(expectedEnd, line.Units[i].End);
+        }
     }
 
     [StaFact]

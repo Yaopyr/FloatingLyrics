@@ -11,6 +11,7 @@ internal static class PreviewLineFactory
 {
     internal static LyricLine Create(string text, string? translation)
     {
+        var lineEnd = TimeSpan.FromSeconds(5);
         var unitCount = Math.Clamp((int)Math.Ceiling(text.Length / 2.0), 3, 5);
         unitCount = Math.Min(unitCount, text.Length);
 
@@ -26,13 +27,14 @@ internal static class PreviewLineFactory
                 continue;
             }
 
-            units.Add(new LyricUnit(
-                text.Substring(offset, length),
-                TimeSpan.FromMilliseconds(index * LinePreparation.PreviewUnitIntervalMs),
-                false));
+            var appearAt = TimeSpan.FromMilliseconds(index * LinePreparation.PreviewUnitIntervalMs);
+            var end = index + 1 < unitCount
+                ? TimeSpan.FromMilliseconds((index + 1) * LinePreparation.PreviewUnitIntervalMs)
+                : lineEnd;
+            units.Add(new LyricUnit(text.Substring(offset, length), appearAt, false, end));
             offset += length;
         }
 
-        return new LyricLine(TimeSpan.Zero, TimeSpan.FromSeconds(5), text, translation, units);
+        return new LyricLine(TimeSpan.Zero, lineEnd, text, translation, units);
     }
 }

@@ -3,6 +3,7 @@ using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
 
 namespace FloatingLyrics.App.Tests.Overlay;
 
@@ -20,27 +21,27 @@ public class LineAnimationTimelineTests
     private static readonly GlitchPersistentEffect[] AllPersistent = Enum.GetValues<GlitchPersistentEffect>();
 
     [StaFact]
-    public void Pop_AtStart_IsTransparent()
+    public void Pop_EntryOverlay_KeepsGlyphVisibleAtFullOpacity()
     {
         var timeline = CreateTimeline(CreatePlan(1));
 
         timeline.Pop(0, true, Zero);
-        var sample = timeline.Sample(Zero, 0);
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
 
-        Assert.Equal(0, sample.Glyphs[0].Opacity, 9);
-        Assert.False(sample.Glyphs[0].Visible);
+        Assert.Equal(1, glyph.Opacity, 9);
+        Assert.True(glyph.Visible);
     }
 
     [StaFact]
-    public void Pop_Midway_UsesTheQuadraticFadeInCurve()
+    public void Pop_Midway_BounceTransform_OpacityStaysFull()
     {
         var timeline = CreateTimeline(CreatePlan(1));
 
         timeline.Pop(0, true, Zero);
-        var sample = timeline.Sample(TimeSpan.FromMilliseconds(210), 0);
+        var glyph = timeline.Sample(TimeSpan.FromMilliseconds(120), 0).Glyphs[0];
 
-        Assert.Equal(0.75, sample.Glyphs[0].Opacity, 9);
-        Assert.True(sample.Glyphs[0].Visible);
+        Assert.Equal(1, glyph.Opacity, 9);
+        Assert.True(glyph.Visible);
     }
 
     [StaFact]
@@ -1042,6 +1043,119 @@ public class LineAnimationTimelineTests
         timeline.Sample(Zero, 0);
 
         Assert.True(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
+    public void SetLineProgress_FillsFollowUnitSingingWindows()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(4),
+            "AB C",
+            null,
+            [
+                new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(2)),
+                new LyricUnit("C", TimeSpan.FromSeconds(2), false, TimeSpan.FromSeconds(4)),
+            ]);
+        var timeline = CreateTimeline(CreatePlan(2));
+
+        timeline.SetLineProgress(line, TimeSpan.FromSeconds(1));
+        var first = timeline.Sample(Zero, 0).Glyphs;
+        Assert.Equal(0.5, first[0].Fill, 9);
+        Assert.Equal(0, first[1].Fill, 9);
+
+        timeline.SetLineProgress(line, TimeSpan.FromSeconds(3));
+        var second = timeline.Sample(Zero, 0).Glyphs;
+        Assert.Equal(1, second[0].Fill, 9);
+        Assert.Equal(0.5, second[1].Fill, 9);
+    }
+
+    [StaFact]
+    public void SetLineProgress_NullPosition_LeavesEveryGlyphDim()
+    {
+        var timeline = CreateTimeline(CreatePlan(2));
+
+        timeline.SetLineProgress(null, null);
+        var glyphs = timeline.Sample(Zero, 0).Glyphs;
+
+        Assert.All(glyphs, glyph => Assert.Equal(0, glyph.Fill, 9));
+    }
+
+    [StaFact]
+    public void HasActiveFrame_WipeInProgress_KeepsTheFrameLoopAlive()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(4),
+            "AB",
+            null,
+            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
+        var timeline = CreateTimeline(CreatePlan(1));
+
+        timeline.SetLineProgress(line, TimeSpan.FromSeconds(2));
+        timeline.Sample(Zero, 0);
+        Assert.True(timeline.HasActiveFrame);
+
+        timeline.SetLineProgress(line, TimeSpan.FromSeconds(4));
+        timeline.Sample(Zero, 0);
+        Assert.False(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
+    public void HasActiveFrame_StaticPosition_DoesNotKeepWipeLoopAlive()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(4),
+            "AB",
+            null,
+            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
+        var timeline = CreateTimeline(CreatePlan(1));
+
+        timeline.SetLineProgress(line, TimeSpan.FromSeconds(2));
+        timeline.Sample(Zero, 0);
+        Assert.True(timeline.HasActiveFrame);
+
+        // A paused or repeated same-time sample has a static boundary, so the
+        // wipe must not keep the frame loop alive.
+        timeline.Sample(Zero, 0);
+        Assert.False(timeline.HasActiveFrame);
+    }
+
+    [StaFact]
+    public void Pop_AllGeometryDisabled_InstallsNeutralPose()
+    {
+        var animation = CreateAnimation() with { Elastic = false, Rotate = false, FlyIn = false };
+        var timeline = CreateTimeline(CreatePlan(1), animation);
+
+        timeline.Pop(0, true, Zero);
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
+
+        Assert.Equal(1, glyph.Scale, 9);
+        Assert.Equal(0, glyph.OffsetX, 9);
+        Assert.Equal(0, glyph.OffsetY, 9);
+        Assert.True(glyph.Visible);
+    }
+
+    [StaFact]
+    public void Pop_Duration_IsUnitWindowScaledBySpeedMultiplier()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(1),
+            "字",
+            null,
+            [new LyricUnit("字", TimeSpan.Zero, false, TimeSpan.FromMilliseconds(500))]);
+        // 500 ms * 0.8 = 400 ms; speed 2 halves it to 200 ms.
+        var timeline = CreateTimeline(CreatePlan(1), CreateAnimation(speed: 2));
+        timeline.SetLineProgress(line, TimeSpan.Zero);
+
+        timeline.Pop(0, true, Zero);
+        timeline.Sample(TimeSpan.FromMilliseconds(100), 0);
+        Assert.True(timeline.HasActiveFrame);
+
+        timeline.Sample(TimeSpan.FromMilliseconds(300), 0);
+        Assert.False(timeline.HasActiveFrame);
     }
 
     private sealed class FakeEnergySource : IMusicEnergySource

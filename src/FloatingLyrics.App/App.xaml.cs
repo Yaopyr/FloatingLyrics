@@ -122,6 +122,7 @@ public partial class App : System.Windows.Application
             new LyricScheduler(),
             _overlay,
             _config);
+        _overlay.SetPlaybackPositionProvider(_engine.GetPlaybackPosition);
 
         _fullscreen = new FullscreenService();
         _fullscreen.FullscreenChanged += OnFullscreenChanged;
