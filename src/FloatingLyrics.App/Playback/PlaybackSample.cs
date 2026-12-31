@@ -1,3 +1,4 @@
+using FloatingLyrics.App.Infrastructure.NeteaseMemory;
 using FloatingLyrics.Core.Playback;
 
 namespace FloatingLyrics.App.Playback;
@@ -18,4 +19,5 @@ public sealed record PlaybackSample(
     PlaybackCapabilities Capabilities,
     ClockSource Source = ClockSource.SmtcTimeline,
     string Fingerprint = "",
-    byte[]? CoverBytes = null);
+    byte[]? CoverBytes = null,
+    MemoryClockDiagnostics? MemoryDiagnostics = null);

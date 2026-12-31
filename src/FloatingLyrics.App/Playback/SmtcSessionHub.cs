@@ -44,11 +44,18 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
     // The last set of session identifiers logged while no NetEase match existed.
     private string? _loggedSessionIds;
 
+    // The last clock source already logged; source switches are logged once.
+    private ClockSource? _lastLoggedSource;
+
     internal SmtcSessionHub(bool memoryClockEnabled = true)
     {
         _sampler = new NeteaseMemorySampler(memoryClockEnabled);
         _sampler.SnapshotHit += OnMemorySnapshot;
+        _sampler.ThirtyTwoBitDetected += () => ThirtyTwoBitDetected?.Invoke();
     }
+
+    /// <summary>Raised once per run when the sampler detects a 32-bit NetEase client.</summary>
+    internal event Action? ThirtyTwoBitDetected;
 
     /// <summary>Enables or disables the NetEase memory clock without restarting the SMTC loop.</summary>
     internal void SetMemoryClockEnabled(bool enabled) => _sampler.SetEnabled(enabled);
@@ -274,7 +281,7 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
             view.SelectedSession = selected >= 0 ? entries[selected].Session : null;
             if (selected < 0)
             {
-                view.Emit(null);
+                EmitView(view, null);
                 continue;
             }
 
@@ -313,7 +320,7 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
 
                 foreach (var view in group)
                 {
-                    view.Emit(null);
+                    EmitView(view, null);
                 }
 
                 continue;
@@ -321,7 +328,7 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
 
             foreach (var view in group)
             {
-                view.Emit(sample);
+                EmitView(view, sample);
             }
         }
 
@@ -483,7 +490,8 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
             capture.Capabilities,
             verdict.Source,
             capture.Fingerprint,
-            capture.CoverBytes);
+            capture.CoverBytes,
+            _sampler.Diagnostics);
     }
 
     private void OnMemorySnapshot()
@@ -611,7 +619,29 @@ internal sealed class SmtcSessionHub : IAsyncDisposable
     {
         foreach (var view in SnapshotViews())
         {
-            view.Emit(sample);
+            EmitView(view, sample);
+        }
+    }
+
+    private void EmitView(SmtcPlaybackView view, PlaybackSample? sample)
+    {
+        LogClockSourceTransition(sample);
+        view.Emit(sample);
+    }
+
+    /// <summary>Logs one line per clock-source switch, not per sample tick.</summary>
+    private void LogClockSourceTransition(PlaybackSample? sample)
+    {
+        var source = sample?.Source;
+        if (source == _lastLoggedSource)
+        {
+            return;
+        }
+
+        _lastLoggedSource = source;
+        if (sample is not null)
+        {
+            AppLog.Info($"Clock source: {sample.Source}.");
         }
     }
 
