@@ -2,8 +2,11 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using FloatingLyrics.App.Engine;
+using FloatingLyrics.App.Infrastructure.NeteaseMemory;
+using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Playback;
 using UserControl = System.Windows.Controls.UserControl;
 
 namespace FloatingLyrics.App.Settings.Panels;
@@ -101,6 +104,28 @@ public sealed partial class DiagnosticsFlyout : UserControl, IDisposable
         {
             SourceIdBox.Text = sourceId;
         }
+
+        RenderDiagnostics(sample);
+    }
+
+    /// <summary>
+    /// Renders the four playback-diagnostics rows from the read-only sample
+    /// snapshot: clock source, raw timeline, memory read state and CanSeek.
+    /// </summary>
+    internal void RenderDiagnostics(PlaybackSample? sample)
+    {
+        var enabled = _session?.Current.System.NeteaseMemoryClock ?? false;
+        var diagnostics = sample?.MemoryDiagnostics
+            ?? new MemoryClockDiagnostics(enabled, null, null);
+
+        ClockSourceText.Text = DiagnosticsText.ClockSourceLabel(
+            sample?.Source ?? ClockSource.NoProgress);
+        TimelineText.Text = DiagnosticsText.TimelineLine(
+            sample?.Position ?? TimeSpan.Zero,
+            sample?.Duration ?? TimeSpan.Zero,
+            sample?.SampledAt);
+        MemoryReadText.Text = DiagnosticsText.MemoryReadLabel(diagnostics);
+        CanSeekText.Text = DiagnosticsText.CanSeekValue;
     }
 
     /// <summary>

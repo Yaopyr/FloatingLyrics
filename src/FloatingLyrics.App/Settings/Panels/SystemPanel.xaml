@@ -133,6 +133,21 @@
                                           AutomationProperties.Name="跟随任意播放器" />
                         </Grid>
 
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="读取网易云播放进度（只读进程内存）" Style="{StaticResource RowLabelStyle}" />
+                            <ToggleButton x:Name="NeteaseMemoryClockToggle"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          Style="{DynamicResource ToggleButtonSwitch}"
+                                          AutomationProperties.Name="读取网易云播放进度（只读进程内存）" />
+                        </Grid>
+                        <TextBlock Text="以只读方式读取网易云客户端（64 位）的进程内存来获取播放进度，不写内存、不注入。关闭后网易云歌词将停住不滚动。"
+                                   Style="{StaticResource NoteStyle}" />
+
                         <TextBlock Text="全屏时歌词保持置顶：仅支持无边框/窗口化全屏，独占全屏无法覆盖。"
                                    Style="{StaticResource NoteStyle}" />
 
