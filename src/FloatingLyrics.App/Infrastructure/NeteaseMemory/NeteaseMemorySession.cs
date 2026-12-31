@@ -32,6 +32,9 @@ public sealed class NeteaseMemorySession : IDisposable
     /// <summary>Current backoff delay from the retry ladder.</summary>
     public TimeSpan BackoffDelay => _backoff.CurrentDelay;
 
+    /// <summary>Zero-based index of the current retry ladder tier, for diagnostics.</summary>
+    public int BackoffTierIndex => _backoff.TierIndex;
+
     public NeteaseMemoryReadResult ReadOnce()
     {
         var candidates = NeteaseProcessDiscovery.Discover();

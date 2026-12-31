@@ -58,6 +58,8 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         ShowTaskbarWidgetToggle.Unchecked += OnSystemToggleChanged;
         FollowAnyPlayerToggle.Checked += OnSystemToggleChanged;
         FollowAnyPlayerToggle.Unchecked += OnSystemToggleChanged;
+        NeteaseMemoryClockToggle.Checked += OnSystemToggleChanged;
+        NeteaseMemoryClockToggle.Unchecked += OnSystemToggleChanged;
 
         ApplyAbout();
         UpdateSaveHotkeysState();
@@ -119,6 +121,8 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         ShowTaskbarWidgetToggle.Unchecked -= OnSystemToggleChanged;
         FollowAnyPlayerToggle.Checked -= OnSystemToggleChanged;
         FollowAnyPlayerToggle.Unchecked -= OnSystemToggleChanged;
+        NeteaseMemoryClockToggle.Checked -= OnSystemToggleChanged;
+        NeteaseMemoryClockToggle.Unchecked -= OnSystemToggleChanged;
 
         _checkUpdates = null;
         _releaseUrl = null;
@@ -388,6 +392,7 @@ public sealed partial class SystemPanel : UserControl, IDisposable
             AutoStartSwitch.IsChecked = autoStart;
             ShowTaskbarWidgetToggle.IsChecked = system.ShowTaskbarWidget;
             FollowAnyPlayerToggle.IsChecked = system.FollowAnyPlayer;
+            NeteaseMemoryClockToggle.IsChecked = system.NeteaseMemoryClock;
 
             if (HotkeyLoadPolicy.ShouldApply(force, _toggleHotkey.IsDirty))
             {
@@ -492,6 +497,11 @@ public sealed partial class SystemPanel : UserControl, IDisposable
         {
             var value = FollowAnyPlayerToggle.IsChecked == true;
             _session.Update(config => config.System.FollowAnyPlayer = value);
+        }
+        else if (ReferenceEquals(sender, NeteaseMemoryClockToggle))
+        {
+            var value = NeteaseMemoryClockToggle.IsChecked == true;
+            _session.Update(config => config.System.NeteaseMemoryClock = value);
         }
     }
 

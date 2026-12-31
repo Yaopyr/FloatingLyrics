@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
+using FloatingLyrics.App.Infrastructure.NeteaseMemory;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Settings;
@@ -15,6 +16,7 @@ using FloatingLyrics.App.Settings.Theme;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Netease;
+using FloatingLyrics.Core.Playback;
 
 namespace FloatingLyrics.App.Tests.Settings;
 
@@ -280,6 +282,51 @@ public class SettingsWindowTests
         window.Diagnostics.RenderStatus("歌词已加载");
         Assert.Equal(Visibility.Collapsed, window.Diagnostics.StatusLoading.Visibility);
         Assert.False(window.Diagnostics.StatusLoading.IsRunning);
+    });
+
+    /// <summary>
+    /// The diagnostics flyout renders the four playback rows from the sample
+    /// snapshot: clock source, raw timeline, memory read state and CanSeek.
+    /// </summary>
+    [StaFact]
+    public void FlyoutDiagnostics_RenderFromSampleSnapshot() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        var sample = new PlaybackSample(
+            "晴天",
+            "周杰伦",
+            TimeSpan.FromMinutes(4),
+            TimeSpan.FromSeconds(73.25),
+            IsPlaying: true,
+            new DateTimeOffset(2026, 12, 31, 9, 5, 7, TimeSpan.FromHours(8)),
+            "netease",
+            default,
+            Source: ClockSource.NetEaseMemory,
+            MemoryDiagnostics: new MemoryClockDiagnostics(true, NeteaseMemoryStatus.Hit, null));
+
+        window.Diagnostics.RenderDiagnostics(sample);
+
+        Assert.Equal("内存时钟", window.Diagnostics.ClockSourceText.Text);
+        Assert.Equal("Position 1:13.250 · Duration 4:00.000 · LastUpdatedTime 09:05:07", window.Diagnostics.TimelineText.Text);
+        Assert.Equal("已命中", window.Diagnostics.MemoryReadText.Text);
+        Assert.Equal("false", window.Diagnostics.CanSeekText.Text);
+    });
+
+    [StaFact]
+    public void FlyoutDiagnostics_WithoutSample_ShowsNeutralDefaults() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        fixture.Config.Update(config => config.System.NeteaseMemoryClock = false);
+        window.Diagnostics.RenderDiagnostics(null);
+
+        Assert.Equal("无进度", window.Diagnostics.ClockSourceText.Text);
+        Assert.Equal("Position 0:00.000 · Duration 0:00.000 · LastUpdatedTime —", window.Diagnostics.TimelineText.Text);
+        Assert.Equal("未启用", window.Diagnostics.MemoryReadText.Text);
+        Assert.Equal("false", window.Diagnostics.CanSeekText.Text);
     });
 
     [StaFact]

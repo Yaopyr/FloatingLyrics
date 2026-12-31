@@ -111,6 +111,50 @@ public class SystemPanelTests
         Assert.Equal(AboutInfo.RepositoryUrl, fixture.Panel.RepositoryButton.Content);
     });
 
+    [StaFact]
+    public void MemoryClockSwitch_OnByDefault() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new SystemPanelFixture(
+            () => Task.FromResult(new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, null)));
+
+        Assert.True(fixture.Panel.NeteaseMemoryClockToggle.IsChecked);
+        Assert.True(fixture.Session.Current.System.NeteaseMemoryClock);
+    });
+
+    [StaFact]
+    public void MemoryClockSwitch_ToggleOff_PersistsToConfig() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new SystemPanelFixture(
+            () => Task.FromResult(new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, null)));
+
+        fixture.Panel.NeteaseMemoryClockToggle.IsChecked = false;
+
+        Assert.False(fixture.Session.Current.System.NeteaseMemoryClock);
+    });
+
+    [StaFact]
+    public void MemoryClockSwitch_ToggleOn_PersistsToConfig() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new SystemPanelFixture(
+            () => Task.FromResult(new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, null)));
+
+        fixture.Session.Update(config => config.System.NeteaseMemoryClock = false);
+        fixture.Panel.NeteaseMemoryClockToggle.IsChecked = true;
+
+        Assert.True(fixture.Session.Current.System.NeteaseMemoryClock);
+    });
+
+    [StaFact]
+    public void MemoryClockSwitch_ReloadsFromExternalConfig() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new SystemPanelFixture(
+            () => Task.FromResult(new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, null)));
+
+        fixture.Session.Update(config => config.System.NeteaseMemoryClock = false);
+
+        Assert.False(fixture.Panel.NeteaseMemoryClockToggle.IsChecked);
+    });
+
     /// <summary>
     /// A real <see cref="ConfigService"/> in a temp directory, a
     /// <see cref="SettingsSession"/> on the test host's dispatcher, a real

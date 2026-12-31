@@ -1,4 +1,7 @@
+using System.Globalization;
+using FloatingLyrics.App.Infrastructure.NeteaseMemory;
 using FloatingLyrics.App.Playback;
+using FloatingLyrics.Core.Playback;
 
 namespace FloatingLyrics.App.Settings.Controls;
 
@@ -75,4 +78,60 @@ internal static class DiagnosticsText
     /// </summary>
     public static bool ShouldShowSmtcGuide(PlaybackSample? sample, string status, TimeSpan waiting) =>
         sample is null && waiting >= SmtcGuideDelay;
+
+    /// <summary>Chinese label for the clock source the current sample is driven by.</summary>
+    public static string ClockSourceLabel(ClockSource source) => source switch
+    {
+        ClockSource.NetEaseMemory => "内存时钟",
+        ClockSource.SmtcTimeline => "SMTC 时间轴",
+        _ => "无进度",
+    };
+
+    /// <summary>
+    /// Raw SMTC timeline row: position, duration and the last-updated instant,
+    /// with an em dash placeholder when no timestamp has been read.
+    /// </summary>
+    public static string TimelineLine(TimeSpan position, TimeSpan duration, DateTimeOffset? lastUpdated)
+    {
+        var updated = lastUpdated is { } value && value != default
+            ? value.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+            : "—";
+
+        return $"Position {FormatClockTime(position)} · Duration {FormatClockTime(duration)} · LastUpdatedTime {updated}";
+    }
+
+    /// <summary>Chinese label for the memory-clock sampler's current read state.</summary>
+    public static string MemoryReadLabel(MemoryClockDiagnostics diagnostics)
+    {
+        if (!diagnostics.Enabled)
+        {
+            return "未启用";
+        }
+
+        switch (diagnostics.LastStatus)
+        {
+            case NeteaseMemoryStatus.Hit:
+                return "已命中";
+            case NeteaseMemoryStatus.ProcessNotFound:
+                return "未找到网易云进程";
+            case NeteaseMemoryStatus.ThirtyTwoBit:
+                return "32 位客户端（未读取）";
+            case NeteaseMemoryStatus.AttachFailed:
+            case NeteaseMemoryStatus.ScanFailed:
+                var seconds = diagnostics.BackoffDelay is { } delay
+                    ? (int)Math.Ceiling(delay.TotalSeconds)
+                    : 0;
+                return $"退避中（下次重试 {seconds}s）";
+            default:
+                return "未找到网易云进程";
+        }
+    }
+
+    /// <summary>Non-seekable invariant: the NetEase session never exposes a progress drag.</summary>
+    public const string CanSeekValue = "false";
+
+    private static string FormatClockTime(TimeSpan value) =>
+        value.TotalHours >= 1
+            ? value.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
+            : value.ToString(@"m\:ss\.fff", CultureInfo.InvariantCulture);
 }

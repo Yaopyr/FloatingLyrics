@@ -23,16 +23,38 @@ internal sealed class NeteaseMemorySampler : IDisposable
     private bool _sessionActive;
     private bool _disposed;
 
+    // Read-state diagnostics, read back by the hub for the flyout snapshot.
+    private NeteaseMemoryStatus? _lastStatus;
+    private TimeSpan? _lastBackoffDelay;
+    private bool _lastHit;
+    private int? _lastFailureTier;
+    private bool _thirtyTwoBitNotified;
+
     public NeteaseMemorySampler(bool enabled)
     {
         _enabled = enabled;
     }
+
+    /// <summary>Raised on the first 32-bit client detection in this run; carries no SMTC metadata.</summary>
+    public event Action? ThirtyTwoBitDetected;
 
     /// <summary>Raised on every readable memory snapshot; carries no SMTC metadata.</summary>
     public event Action? SnapshotHit;
 
     /// <summary>The latest readable snapshot, or null when none is attached.</summary>
     public MemoryClockSnapshot? Latest { get; private set; }
+
+    /// <summary>Read-only snapshot of the sampler condition for the diagnostics flyout.</summary>
+    public MemoryClockDiagnostics Diagnostics
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return new MemoryClockDiagnostics(_enabled, _lastStatus, _lastBackoffDelay);
+            }
+        }
+    }
 
     /// <summary>Enables or disables the memory clock; disabling releases the process handle at once.</summary>
     public void SetEnabled(bool enabled)
@@ -130,8 +152,11 @@ internal sealed class NeteaseMemorySampler : IDisposable
             {
                 NeteaseMemoryStatus.Hit => session.CurrentCadence,
                 NeteaseMemoryStatus.ScanFailed => session.BackoffDelay,
+                NeteaseMemoryStatus.AttachFailed => session.BackoffDelay,
                 _ => IdleRetryDelay,
             };
+
+            RecordRead(result.Status, session, result.Detail);
 
             if (result.Status == NeteaseMemoryStatus.Hit && result.Snapshot is { } snapshot)
             {
@@ -158,6 +183,73 @@ internal sealed class NeteaseMemorySampler : IDisposable
             {
                 break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Records the read classification, refreshes the diagnostics snapshot and
+    /// logs only on state transitions or backoff tier changes (never per tick).
+    /// </summary>
+    private void RecordRead(NeteaseMemoryStatus status, NeteaseMemorySession session, string detail)
+    {
+        var backoff = status is NeteaseMemoryStatus.AttachFailed or NeteaseMemoryStatus.ScanFailed;
+        var backoffDelay = backoff ? session.BackoffDelay : (TimeSpan?)null;
+
+        NeteaseMemoryStatus? previous;
+        lock (_gate)
+        {
+            previous = _lastStatus;
+            _lastStatus = status;
+            _lastBackoffDelay = backoffDelay;
+        }
+
+        if (status == NeteaseMemoryStatus.Hit)
+        {
+            if (!_lastHit)
+            {
+                AppLog.Info("NetEase memory clock read succeeded.");
+            }
+
+            _lastHit = true;
+            _lastFailureTier = null;
+            return;
+        }
+
+        _lastHit = false;
+
+        switch (status)
+        {
+            case NeteaseMemoryStatus.ThirtyTwoBit:
+                if (!_thirtyTwoBitNotified)
+                {
+                    _thirtyTwoBitNotified = true;
+                    AppLog.Warn("NetEase client is 32-bit; process memory was not read.");
+                    ThirtyTwoBitDetected?.Invoke();
+                }
+
+                break;
+
+            case NeteaseMemoryStatus.ProcessNotFound:
+                if (previous != NeteaseMemoryStatus.ProcessNotFound)
+                {
+                    AppLog.Warn($"NetEase memory clock: cloudmusic process not found ({detail}).");
+                }
+
+                _lastFailureTier = null;
+                break;
+
+            case NeteaseMemoryStatus.AttachFailed:
+            case NeteaseMemoryStatus.ScanFailed:
+                var tier = session.BackoffTierIndex;
+                if (_lastFailureTier != tier)
+                {
+                    AppLog.Warn(
+                        $"NetEase memory clock read failed: {detail}; backoff tier {tier + 1}, "
+                        + $"next retry in {session.BackoffDelay.TotalSeconds:F0}s.");
+                    _lastFailureTier = tier;
+                }
+
+                break;
         }
     }
 

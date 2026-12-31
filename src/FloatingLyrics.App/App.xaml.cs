@@ -105,6 +105,7 @@ public partial class App : System.Windows.Application
         _overlay = new OverlayManager(_monitors, _cache, _config);
 
         _sessionHub = new SmtcSessionHub(_config.Current.System.NeteaseMemoryClock);
+        _sessionHub.ThirtyTwoBitDetected += OnThirtyTwoBitDetected;
         _watcher = _sessionHub.CreateView(_config.Current.System.FollowAnyPlayer);
         _engine = new LyricEngine(
             _watcher,
@@ -372,6 +373,12 @@ public partial class App : System.Windows.Application
     {
         AppLog.Info("Second instance detected; opening settings.");
         Dispatch(OpenSettings);
+    }
+
+    private void OnThirtyTwoBitDetected()
+    {
+        Dispatch(() => _tray?.ShowWarning(
+            "检测到 32 位网易云客户端，未读取其进程内存；请使用 64 位客户端以获取播放进度。"));
     }
 
     private void OnConfigChanged(AppConfig config)
