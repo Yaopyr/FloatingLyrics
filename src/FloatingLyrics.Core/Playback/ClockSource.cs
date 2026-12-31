@@ -7,8 +7,7 @@ public enum ClockSource
 {
     /// <summary>
     /// NetEase memory clock: a fresh memory snapshot is the authoritative
-    /// reading. Wired by a later ticket; named here so the model already
-    /// expresses the full source set.
+    /// reading for the NetEase session (ADR-0001, ADR-0003).
     /// </summary>
     NetEaseMemory,
 
