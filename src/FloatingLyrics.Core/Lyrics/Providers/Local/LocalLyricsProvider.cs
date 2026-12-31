@@ -37,7 +37,7 @@ public sealed class LocalLyricsProvider : ILyricsProvider
     public LyricsCapabilities Capabilities =>
         LyricsCapabilities.LineTimed | LyricsCapabilities.WordTimed | LyricsCapabilities.Local;
 
-    public async Task<IReadOnlyList<LyricsTrackCandidate>> SearchAsync(
+    public Task<IReadOnlyList<LyricsTrackCandidate>> SearchAsync(
         NowPlayingSong song,
         CancellationToken cancellationToken)
     {
@@ -46,7 +46,7 @@ public sealed class LocalLyricsProvider : ILyricsProvider
         {
             if (!Directory.Exists(_directory))
             {
-                return [];
+                return Task.FromResult<IReadOnlyList<LyricsTrackCandidate>>([]);
             }
 
             files = Directory.GetFiles(_directory);
@@ -54,7 +54,7 @@ public sealed class LocalLyricsProvider : ILyricsProvider
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"Local lyrics scan failed: {ex.GetType().Name}: {ex.Message}");
-            return [];
+            return Task.FromResult<IReadOnlyList<LyricsTrackCandidate>>([]);
         }
 
         var matches = new List<FileMatch>();
@@ -84,9 +84,11 @@ public sealed class LocalLyricsProvider : ILyricsProvider
             .ThenBy(match => Path.GetFileName(match.Path), StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return ordered
+        var candidates = ordered
             .Select(match => new LyricsTrackCandidate(match.Path, match.Title, match.Artist, TimeSpan.Zero))
             .ToList();
+
+        return Task.FromResult<IReadOnlyList<LyricsTrackCandidate>>(candidates);
     }
 
     public Task<LyricPayload?> FetchAsync(
