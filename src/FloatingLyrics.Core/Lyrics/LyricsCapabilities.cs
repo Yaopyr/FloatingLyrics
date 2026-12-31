@@ -15,4 +15,12 @@ public enum LyricsCapabilities
 
     /// <summary>The provider can return word-timed (YRC/KRC) lyrics.</summary>
     WordTimed = 2,
+
+    /// <summary>
+    /// The provider reads from a local, non-network source (e.g. files on
+    /// disk). Such sources are exempt from the per-source timeout and the
+    /// overall resolution budget: the resolver waits for them to finish
+    /// instead of cancelling them.
+    /// </summary>
+    Local = 4,
 }
