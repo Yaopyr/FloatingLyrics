@@ -249,7 +249,7 @@ public class SettingsWindowTests
         using var window = fixture.CreateWindow();
 
         Assert.Contains("未检测到正在播放的歌曲", window.SongCapsuleText.Text);
-        Assert.Contains("等待网易云音乐播放", window.SongCapsuleText.Text);
+        Assert.Contains("等待音乐播放", window.SongCapsuleText.Text);
     });
 
     /// <summary>
