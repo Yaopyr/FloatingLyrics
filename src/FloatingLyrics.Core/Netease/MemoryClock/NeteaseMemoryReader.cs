@@ -55,67 +55,73 @@ public sealed class NeteaseMemoryReader
 
     public MemoryClockReadResult Read()
     {
-        var classification = ValidateModule();
+        var classification = ValidateModule(out var moduleReason);
         if (classification is not null)
         {
-            return MemoryClockReadResult.Miss(classification.Value);
+            return MemoryClockReadResult.Miss(classification.Value, moduleReason);
         }
 
-        if (!TryLocateTextSection(out var textBase, out var textSize))
+        if (!TryLocateTextSection(out var textBase, out var textSize, out var textReason))
         {
-            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
+            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss, textReason);
         }
 
         // Read the whole .text section in one bulk read; the pattern scan runs on
         // the local buffer instead of issuing one remote read per candidate offset.
         if (textSize == 0 || textSize > int.MaxValue)
         {
-            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
+            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss, "text-section-empty");
         }
 
         var text = new byte[(int)textSize];
         if (!_memory.TryReadBytes(textBase, text))
         {
-            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
+            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss, "text-bulk-read-fault");
         }
 
-        if (!TryResolveAnchor(AudioPlayerPattern, textBase, text, out var audioPlayer))
+        if (!TryResolveAnchor(AudioPlayerPattern, "audio-player", textBase, text, out var audioPlayer, out var anchorReason))
         {
-            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
+            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss, anchorReason);
         }
 
-        if (!TryResolveAnchor(SchedulerPattern, textBase, text, out var schedule))
+        if (!TryResolveAnchor(SchedulerPattern, "scheduler", textBase, text, out var schedule, out anchorReason))
         {
-            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss);
+            return MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss, anchorReason);
         }
 
-        var snapshot = ReadSnapshot(audioPlayer, schedule);
+        var snapshot = ReadSnapshot(audioPlayer, schedule, out var snapshotReason);
         return snapshot is null
-            ? MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss)
+            ? MemoryClockReadResult.Miss(MemoryClockReadOutcome.PatternMiss, snapshotReason)
             : new MemoryClockReadResult(MemoryClockReadOutcome.Hit, snapshot);
     }
 
-    private MemoryClockReadOutcome? ValidateModule()
+    private MemoryClockReadOutcome? ValidateModule(out string reason)
     {
+        reason = string.Empty;
+
         Span<byte> mz = stackalloc byte[2];
         if (!_memory.TryReadBytes(_module.BaseAddress, mz))
         {
+            reason = "module-mz";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
         // "MZ"
         if (mz[0] != 0x4D || mz[1] != 0x5A)
         {
+            reason = "module-mz";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
         if (!_memory.TryReadInt32(_module.BaseAddress + 0x3C, out var eLfanew))
         {
+            reason = "module-pe-offset";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
         if (eLfanew <= 0 || eLfanew > 0x10000)
         {
+            reason = "module-pe-offset";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
@@ -123,58 +129,72 @@ public sealed class NeteaseMemoryReader
         Span<byte> peSignature = stackalloc byte[4];
         if (!_memory.TryReadBytes(ntHeaders, peSignature))
         {
+            reason = "module-pe-signature";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
         // "PE\0\0"
         if (peSignature[0] != 0x50 || peSignature[1] != 0x45 || peSignature[2] != 0 || peSignature[3] != 0)
         {
+            reason = "module-pe-signature";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
         if (!TryReadUInt16(ntHeaders + 4, out var machine))
         {
+            reason = "module-machine";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
         if (machine == MachineI386)
         {
+            reason = "thirty-two-bit";
             return MemoryClockReadOutcome.ThirtyTwoBit;
         }
 
         if (machine != MachineAmd64)
         {
+            reason = "module-machine";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
         if (!TryReadUInt16(ntHeaders + 24, out var optionalMagic))
         {
+            reason = "module-magic";
             return MemoryClockReadOutcome.InvalidModule;
         }
 
-        return optionalMagic != OptionalMagicPe32Plus
-            ? MemoryClockReadOutcome.InvalidModule
-            : null;
+        if (optionalMagic != OptionalMagicPe32Plus)
+        {
+            reason = "module-magic";
+            return MemoryClockReadOutcome.InvalidModule;
+        }
+
+        return null;
     }
 
-    private bool TryLocateTextSection(out nuint textBase, out ulong textSize)
+    private bool TryLocateTextSection(out nuint textBase, out ulong textSize, out string reason)
     {
         textBase = 0;
         textSize = 0;
+        reason = string.Empty;
 
         if (!_memory.TryReadInt32(_module.BaseAddress + 0x3C, out var eLfanew))
         {
+            reason = "module-pe-offset";
             return false;
         }
 
         var ntHeaders = _module.BaseAddress + (nuint)eLfanew;
         if (!TryReadUInt16(ntHeaders + 6, out var numberOfSections))
         {
+            reason = "module-section-table";
             return false;
         }
 
         if (!TryReadUInt16(ntHeaders + 20, out var sizeOfOptionalHeader))
         {
+            reason = "module-section-table";
             return false;
         }
 
@@ -208,12 +228,20 @@ public sealed class NeteaseMemoryReader
             return true;
         }
 
+        reason = "text-section-missing";
         return false;
     }
 
-    private bool TryResolveAnchor(AobPattern pattern, nuint textBase, byte[] text, out nuint anchor)
+    private bool TryResolveAnchor(
+        AobPattern pattern,
+        string prefix,
+        nuint textBase,
+        byte[] text,
+        out nuint anchor,
+        out string reason)
     {
         anchor = 0;
+        reason = string.Empty;
         var matches = new List<nuint>();
         var patternLength = pattern.Bytes.Length;
 
@@ -227,25 +255,34 @@ public sealed class NeteaseMemoryReader
             matches.Add(textBase + (nuint)offset);
             if (matches.Count > 1)
             {
+                reason = $"{prefix}-ambiguous";
                 return false; // Ambiguous: more than one candidate.
             }
         }
 
         if (matches.Count != 1)
         {
+            reason = $"{prefix}-no-match";
             return false;
         }
 
         var match = matches[0];
         if (!_memory.TryReadInt32(match + (nuint)pattern.Disp32Offset, out var disp32))
         {
+            reason = $"{prefix}-anchor-read-fault";
             return false;
         }
 
         // The RIP-relative target is the static anchor itself; there is no second
         // pointer dereference. Verify the anchor still lands inside the module.
         anchor = match + (nuint)pattern.InstructionLength + (nuint)(nint)disp32;
-        return _module.Contains(anchor);
+        if (!_module.Contains(anchor))
+        {
+            reason = $"{prefix}-anchor-outside-module";
+            return false;
+        }
+
+        return true;
     }
 
     private static bool MatchesInBuffer(byte[] text, int offset, AobPattern pattern)
@@ -261,41 +298,56 @@ public sealed class NeteaseMemoryReader
         return true;
     }
 
-    private MemoryClockSnapshot? ReadSnapshot(nuint audioPlayer, nuint schedule)
+    private MemoryClockSnapshot? ReadSnapshot(nuint audioPlayer, nuint schedule, out string reason)
     {
+        reason = string.Empty;
+
         if (!TryReadDouble(schedule + ScheduleProgressOffset, out var position))
         {
+            reason = "snapshot-field-read-fault";
             return null;
         }
 
         if (!TryReadDouble(audioPlayer + AudioPlayerDurationOffset, out var duration))
         {
+            reason = "snapshot-field-read-fault";
             return null;
         }
 
         if (!_memory.TryReadInt32(audioPlayer + AudioPlayerStatusOffset, out var status))
         {
+            reason = "snapshot-field-read-fault";
             return null;
         }
 
-        if (!double.IsFinite(position) || !double.IsFinite(duration))
+        if (!double.IsFinite(position))
         {
+            reason = $"position-non-finite (p={position:R})";
+            return null;
+        }
+
+        if (!double.IsFinite(duration))
+        {
+            reason = $"duration-non-finite (d={duration:R})";
             return null;
         }
 
         if (duration <= 0 || duration > MaxDurationSeconds)
         {
+            reason = $"duration-out-of-range (d={duration:R})";
             return null;
         }
 
         if (status < 0 || status > 4)
         {
+            reason = $"status-out-of-range (s={status})";
             return null;
         }
 
         var deviation = position < 0 ? -position : position - duration;
         if (deviation > PositionToleranceSeconds)
         {
+            reason = $"position-out-of-range (p={position:R}, d={duration:R})";
             return null;
         }
 

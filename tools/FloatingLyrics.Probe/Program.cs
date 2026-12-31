@@ -262,8 +262,18 @@ internal static class Program
             limit = TimeSpan.FromSeconds(seconds);
         }
 
-        using var session = new NeteaseMemorySession();
-        Console.WriteLine("网易云内存时钟探针（Ctrl+C 退出），逐拍打印原始读数与分类...");
+        int? fixedProcessId = null;
+        var pidOption = GetOption(args, "--pid");
+        if (!string.IsNullOrWhiteSpace(pidOption)
+            && int.TryParse(pidOption, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid))
+        {
+            fixedProcessId = pid;
+        }
+
+        using var session = new NeteaseMemorySession(fixedProcessId);
+        Console.WriteLine(fixedProcessId is { } pidValue
+            ? $"网易云内存时钟探针（PID {pidValue}，Ctrl+C 退出），逐拍打印原始读数与分类..."
+            : "网易云内存时钟探针（Ctrl+C 退出），逐拍打印原始读数与分类...");
 
         var startedAt = Environment.TickCount64;
         while (!cancellationToken.IsCancellationRequested)
@@ -275,6 +285,8 @@ internal static class Program
             {
                 NeteaseMemoryStatus.Hit => session.CurrentCadence,
                 NeteaseMemoryStatus.ScanFailed => session.BackoffDelay,
+                NeteaseMemoryStatus.AttachFailed => session.BackoffDelay,
+                NeteaseMemoryStatus.ThirtyTwoBit => TimeSpan.FromSeconds(2),
                 _ => TimeSpan.FromSeconds(1),
             };
 
@@ -312,11 +324,11 @@ internal static class Program
                 break;
 
             case NeteaseMemoryStatus.AttachFailed:
-                Console.WriteLine($"[附加失败] {result.Detail}");
+                Console.WriteLine($"[附加失败] {result.Detail}{ReasonSuffix(result.Reason)}");
                 break;
 
             default:
-                Console.WriteLine($"[扫描失败] {result.Detail}；退避档位下次重试 {session.BackoffDelay.TotalSeconds:0}s");
+                Console.WriteLine($"[扫描失败] {result.Detail}{ReasonSuffix(result.Reason)}；退避档位下次重试 {session.BackoffDelay.TotalSeconds:0}s");
                 break;
         }
     }
@@ -327,6 +339,9 @@ internal static class Program
         2 => "暂停",
         _ => $"其他({status})",
     };
+
+    private static string ReasonSuffix(string? reason) =>
+        string.IsNullOrWhiteSpace(reason) ? string.Empty : $" ({reason})";
 
     private static void PrintLyric(string label, string? lyric)
     {
@@ -376,6 +391,6 @@ internal static class Program
         Console.WriteLine("  search --title <t> --artist <a> --duration <秒>  搜索歌曲并显示匹配结果");
         Console.WriteLine("  lyric --id <id>                                  拉取并显示歌词");
         Console.WriteLine("  audio                                            监听系统声音 10 秒，打印 Level/Punch/Available");
-        Console.WriteLine("  netease-memory [--seconds <n>]                   逐拍打印网易云内存时钟原始读数与分类");
+        Console.WriteLine("  netease-memory [--seconds <n>] [--pid <n>]        逐拍打印网易云内存时钟原始读数与分类；--pid 固定目标进程");
     }
 }
