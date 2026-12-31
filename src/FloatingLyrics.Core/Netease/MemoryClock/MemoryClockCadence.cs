@@ -19,4 +19,18 @@ public static class MemoryClockCadence
         2 => Paused,
         _ => Idle,
     };
+
+    // Freshness window = 2x the current tier interval, floored at 1s (playing),
+    // 3s (paused) and 4s (idle) per ADR-0003 / glossary.
+    private static readonly TimeSpan FreshnessPlaying = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan FreshnessPaused = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan FreshnessIdle = TimeSpan.FromSeconds(4);
+
+    /// <summary>Freshness window for a raw playback status (1 playing, 2 paused, other idle).</summary>
+    public static TimeSpan FreshnessLimitForStatus(int status) => status switch
+    {
+        1 => FreshnessPlaying,
+        2 => FreshnessPaused,
+        _ => FreshnessIdle,
+    };
 }

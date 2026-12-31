@@ -264,6 +264,34 @@ public class AppConfigTests
     }
 
     [Fact]
+    public void Defaults_EnableNeteaseMemoryClock()
+    {
+        Assert.True(AppConfig.CreateDefault().System.NeteaseMemoryClock);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Clone_CopiesNeteaseMemoryClockFlag(bool enabled)
+    {
+        var config = AppConfig.CreateDefault();
+        config.System.NeteaseMemoryClock = enabled;
+
+        Assert.Equal(enabled, config.Clone().System.NeteaseMemoryClock);
+    }
+
+    [Fact]
+    public void Normalize_PreservesNeteaseMemoryClockSwitch()
+    {
+        var config = AppConfig.CreateDefault();
+        config.System.NeteaseMemoryClock = false;
+
+        config.Normalize();
+
+        Assert.False(config.System.NeteaseMemoryClock);
+    }
+
+    [Fact]
     public void Normalize_ClampsMotionFields()
     {
         var config = new AppConfig();

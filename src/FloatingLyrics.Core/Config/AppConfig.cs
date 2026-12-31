@@ -196,6 +196,13 @@ public sealed class SystemConfig
 
     public bool ShowTaskbarWidget { get; set; } = true;
 
+    /// <summary>
+    /// Enables the NetEase memory clock. When off, the app never opens the
+    /// NetEase process; NetEase sessions fall back to safe no-progress mode
+    /// instead of wall-clock free-run (ADR-0002).
+    /// </summary>
+    public bool NeteaseMemoryClock { get; set; } = true;
+
     public string ToggleHotkey { get; set; } = DefaultToggleHotkey;
 
     public string PauseHotkey { get; set; } = DefaultPauseHotkey;
@@ -285,6 +292,7 @@ public sealed class AppConfig
             FollowAnyPlayer = System.FollowAnyPlayer,
             AutoStart = System.AutoStart,
             ShowTaskbarWidget = System.ShowTaskbarWidget,
+            NeteaseMemoryClock = System.NeteaseMemoryClock,
             ToggleHotkey = System.ToggleHotkey,
             PauseHotkey = System.PauseHotkey,
             SettingsHotkey = System.SettingsHotkey,
