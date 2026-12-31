@@ -64,7 +64,7 @@ SMTC 轮询 (500ms, 后台线程) ─┐
   → SmtcSessionHub 单次轮询 → SmtcPlaybackView.Emit(PlaybackSample)
   → LyricEngine (Dispatcher 上处理)
       → SongMatchCacheStore / NeteaseClient.SearchAsync → SongMatcher.Match
-      → NeteaseClient.GetLyricsAsync (LRC + tlyric + yrc, 30 天缓存)
+      → NeteaseClient.GetLyricsAsync (LRC + tlyric + yrc, 来源+曲目+schema 版本分键、分级 TTL 缓存：逐字 30 天 / 行级 24 小时)
       → LyricDocumentBuilder → LyricDocument (行 + 逐字 Unit + AppearAt)
       → LyricScheduler.Tick/Seek(position) → LyricEvent[]
       → OverlayManager.Handle(event)

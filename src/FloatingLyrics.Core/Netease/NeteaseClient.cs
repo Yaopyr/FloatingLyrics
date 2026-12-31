@@ -13,6 +13,7 @@ public sealed class NeteaseClient : IDisposable
     private const string PublicSearchPath = "/api/search/get/web";
     private const string LyricPath = "/api/song/lyric";
     private const string YrcEndpoint = "/api/song/lyric/v1";
+    private const string ProviderId = "netease";
     private const int MaxAttempts = 3;
     private const string BrowserUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -124,7 +125,7 @@ public sealed class NeteaseClient : IDisposable
 
     public async Task<LyricPayload?> GetLyricsAsync(long songId, CancellationToken cancellationToken)
     {
-        var cached = _lyricCache?.TryGet(songId);
+        var cached = _lyricCache?.TryGet(ProviderId, FormatId(songId));
         if (cached is not null)
         {
             return cached;
@@ -167,7 +168,7 @@ public sealed class NeteaseClient : IDisposable
                 NormalizeOptional(lrc),
                 NormalizeOptional(translation),
                 NormalizeOptional(yrc));
-            _lyricCache?.Put(songId, result);
+            _lyricCache?.Put(ProviderId, FormatId(songId), result);
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
