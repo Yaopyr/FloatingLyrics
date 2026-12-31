@@ -240,6 +240,46 @@ public class LyricsResolverTests
         return new LyricPayload(null, null, yrc, WordFormat.Yrc);
     }
 
+    private static LyricPayload KrcPayload(params string[] lines)
+    {
+        var krc = string.Join("\n", lines.Select((text, i) =>
+        {
+            var start = i * 4000;
+            var units = string.Concat(text.Select((ch, j) => $"<{j * 500},500,0>{ch}"));
+            return $"[{start},4000]{units}";
+        }));
+        return new LyricPayload(null, null, krc, WordFormat.Krc);
+    }
+
+    [Fact]
+    public async Task MatchingKrcWordCandidate_PassesCheck_UpgradesBaseline()
+    {
+        var baseline = FakeProvider.LineOnly("a", LrcPayload("背靠在树枝上", "雨滴穿过屋檐", "风吹过街巷", "夜色渐深沉"));
+        var kugou = FakeProvider.WordOnly("b", KrcPayload("背靠在树枝上", "雨滴穿过屋檐", "风吹过街巷", "夜色渐深沉"));
+
+        var resolver = new LyricsResolver([baseline, kugou]);
+        var result = await resolver.ResolveAsync(Song, default);
+
+        Assert.True(result.Found);
+        Assert.Equal("b", result.ProviderId);
+        Assert.Equal(LyricGranularity.WordTimed, result.Level);
+    }
+
+    [Fact]
+    public async Task MismatchedKrcWordCandidate_FailsCheck_KeepsLineBaseline()
+    {
+        var baseline = FakeProvider.LineOnly("a", LrcPayload("背靠在树枝上", "雨滴穿过屋檐", "风吹过街巷", "夜色渐深沉"));
+        var unrelated = FakeProvider.WordOnly("b", KrcPayload("星际穿越到银河", "量子跃迁穿越黑洞", "曲率引擎在轰鸣", "跃迁进入了虫洞"));
+
+        var resolver = new LyricsResolver([baseline, unrelated]);
+        var result = await resolver.ResolveAsync(Song, default);
+
+        Assert.True(result.Found);
+        Assert.Equal("a", result.ProviderId);
+        Assert.Equal(LyricGranularity.LineTimed, result.Level);
+        Assert.Contains(result.Notes, note => note.ProviderId == "b" && note.Reason.Contains("rejected"));
+    }
+
     private sealed class FakeProvider : ILyricsProvider
     {
         private readonly Func<NowPlayingSong, CancellationToken, Task<IReadOnlyList<LyricsTrackCandidate>>> _search;
