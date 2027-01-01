@@ -30,7 +30,7 @@ public sealed partial class OverlayManager
         Matrix3D? planeToWindow = null;
         if (applyParallax && line.Parallax.Active)
         {
-            line.Parallax.Advance();
+            line.Parallax.Advance(deltaSeconds);
             planeToWindow = line.Parallax.PlaneToWindow;
         }
 

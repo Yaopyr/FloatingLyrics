@@ -30,8 +30,9 @@ public sealed class LineAnimationTimeline
 
     // A UI-thread stall must not jump the sine phases or the music envelope, so
     // a single per-frame step is capped exactly like the former DispatcherTimer
-    // loop. Ambient motion and music energy share the same cap.
-    private const double MaxFrameStepSeconds = 0.06;
+    // loop. Ambient motion and music energy share the same cap, and the mouse
+    // parallax smoothing (ParallaxMotion.Advance) clamps to it as well.
+    internal const double MaxFrameStepSeconds = 0.06;
 
     // The dust loop is hard-capped at 2.1 s; the particles themselves are
     // owned by the compositor, this timeline only marks the start.

@@ -28,10 +28,75 @@ public static class PerspectiveLayout
     /// </summary>
     public const double TotalLimitRatio = 1.5;
 
+    /// <summary>
+    /// Time constant (seconds) of the exponential follow the mouse parallax
+    /// pose uses: each frame closes <c>1 - exp(-dt / tau)</c> of the remaining
+    /// gap to the target. Because the factor is in [0, 1] the pose approaches
+    /// the target monotonically, without overshoot or rebound.
+    /// </summary>
+    public const double SmoothingTimeConstantSeconds = 0.14;
+
+    /// <summary>
+    /// Largest per-step delta (seconds) the smoothing integrates. Matches the
+    /// App timeline's <c>LineAnimationTimeline.MaxFrameStepSeconds = 0.06</c>:
+    /// after a UI-thread stall a single step must not jump the pose.
+    /// </summary>
+    public const double MaxSmoothingStepSeconds = 0.06;
+
+    /// <summary>
+    /// Convergence threshold (degrees): the rendered pose counts as settled
+    /// once both its yaw and pitch are strictly within this gap of the target.
+    /// </summary>
+    public const double ConvergenceToleranceDegrees = 0.05;
+
     // The projected bounds of a tilted rect are not convex in the angles, so
     // the envelope samples a dense grid of the reachable angle box instead of
     // trusting the four corners alone.
     private const int EnvelopeSamplesPerAxis = 17;
+
+    /// <summary>
+    /// One deterministic exponential-smoothing step from <paramref name="current"/>
+    /// towards <paramref name="target"/>, closing
+    /// <c>1 - exp(-dt / tau)</c> of every gap (all angles in degrees,
+    /// <paramref name="deltaSeconds"/> in seconds). The step delta is clamped
+    /// to [0, <see cref="MaxSmoothingStepSeconds"/>]; zero, negative or NaN
+    /// deltas return <paramref name="current"/> unchanged. With a factor in
+    /// [0, 1] the result never passes the target on any axis, so there is no
+    /// overshoot or rebound.
+    /// </summary>
+    public static PerspectivePose SmoothPose(
+        PerspectivePose current,
+        PerspectivePose target,
+        double deltaSeconds,
+        double timeConstantSeconds = SmoothingTimeConstantSeconds)
+    {
+        if (!(deltaSeconds > 0))
+        {
+            return current;
+        }
+
+        var dt = Math.Min(deltaSeconds, MaxSmoothingStepSeconds);
+        var tau = timeConstantSeconds > 0 ? timeConstantSeconds : SmoothingTimeConstantSeconds;
+        var factor = 1 - Math.Exp(-dt / tau);
+        return new PerspectivePose(
+            current.YawDegrees + (target.YawDegrees - current.YawDegrees) * factor,
+            current.PitchDegrees + (target.PitchDegrees - current.PitchDegrees) * factor,
+            current.RollDegrees + (target.RollDegrees - current.RollDegrees) * factor,
+            current.PerspectiveStrength + (target.PerspectiveStrength - current.PerspectiveStrength) * factor);
+    }
+
+    /// <summary>
+    /// True once <paramref name="current"/> has settled onto <paramref name="target"/>:
+    /// both the yaw and the pitch gap are strictly smaller than
+    /// <paramref name="toleranceDegrees"/>. Roll and perspective strength are
+    /// not driven by the mouse and never keep a pose from converging.
+    /// </summary>
+    public static bool IsConverged(
+        PerspectivePose current,
+        PerspectivePose target,
+        double toleranceDegrees = ConvergenceToleranceDegrees) =>
+        Math.Abs(current.YawDegrees - target.YawDegrees) < toleranceDegrees
+        && Math.Abs(current.PitchDegrees - target.PitchDegrees) < toleranceDegrees;
 
     public static PerspectivePose Resolve(
         double yawMax,

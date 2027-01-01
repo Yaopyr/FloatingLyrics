@@ -6,11 +6,15 @@ using FloatingLyrics.Core.Placement;
 namespace FloatingLyrics.App.Overlay.Rendering;
 
 /// <summary>
-/// Per-line mouse parallax state: turns the cursor position into a target pose
-/// and supplies the plane-to-window matrix the compositor must use this frame.
-/// The first version follows the cursor immediately; the pose step is isolated
-/// in <see cref="Advance"/> so the exponential follow of the next ticket can
-/// replace its body without touching the callers.
+/// Per-line mouse parallax state: turns the cursor position into a target pose,
+/// follows it with the exponential smoothing of
+/// <see cref="PerspectiveLayout.SmoothPose"/> (about 140 ms time constant, no
+/// overshoot) and supplies the plane-to-window matrix the compositor must use
+/// this frame. Once the pose is converged onto the target (within
+/// <see cref="PerspectiveLayout.ConvergenceToleranceDegrees"/> on both yaw and
+/// pitch) it snaps exactly to the target once and then stops asking for frames,
+/// so a stationary cursor lets the 16 ms frame clock fall back to the slow
+/// cursor poll.
 /// </summary>
 internal sealed class ParallaxMotion
 {
@@ -56,12 +60,12 @@ internal sealed class ParallaxMotion
     public Matrix3D PlaneToWindow { get; private set; }
 
     /// <summary>
-    /// True while the rendered pose has not caught up with the cursor target,
+    /// True while the rendered pose has not converged onto the cursor target,
     /// i.e. while this line needs another frame even if nothing else animates.
-    /// With the instant follow of this version it is true only between
-    /// <see cref="SetCursor"/> and <see cref="Advance"/>.
+    /// A stationary cursor inside the influence zone leaves this false, so the
+    /// 60 ms poll neither invalidates the surface nor wakes the frame clock.
     /// </summary>
-    public bool NeedsFrame => Active && !SamePose(_current, _target);
+    public bool NeedsFrame => Active && !PerspectiveLayout.IsConverged(_current, _target);
 
     /// <summary>
     /// Updates the target pose for a cursor at
@@ -136,18 +140,39 @@ internal sealed class ParallaxMotion
     }
 
     /// <summary>
-    /// Moves the rendered pose towards the target and refreshes the matrix.
-    /// Returns true when the rendered pose changed, so the caller knows the
-    /// surface must be re-composited even if nothing else animates.
+    /// Moves the rendered pose one frame step towards the target and refreshes
+    /// the matrix. <paramref name="deltaSeconds"/> is clamped to
+    /// <see cref="LineAnimationTimeline.MaxFrameStepSeconds"/> (mirroring the
+    /// timeline's stall cap) so a late frame never jumps the pose. On the step
+    /// that reaches convergence the pose snaps exactly to the target and the
+    /// matrix is published one last time, guaranteeing the resting frame is
+    /// presented. Returns true when the rendered pose changed, so the caller
+    /// knows the surface must be re-composited even if nothing else animates.
     /// </summary>
-    public bool Advance()
+    public bool Advance(double deltaSeconds)
     {
         if (!NeedsFrame)
         {
             return false;
         }
 
-        _current = _target;
+        var step = double.IsNaN(deltaSeconds) || deltaSeconds < 0
+            ? 0
+            : Math.Min(deltaSeconds, LineAnimationTimeline.MaxFrameStepSeconds);
+        var next = PerspectiveLayout.SmoothPose(_current, _target, step);
+        if (PerspectiveLayout.IsConverged(next, _target))
+        {
+            // Settle exactly on the target so the resting pose carries no
+            // sub-threshold residual and matches the layout matrix at rest.
+            next = _target;
+        }
+
+        if (SamePose(next, _current))
+        {
+            return false;
+        }
+
+        _current = next;
         PlaneToWindow = PerspectiveProjection.BuildPlaneToWindow(_plan, _current);
         return true;
     }
