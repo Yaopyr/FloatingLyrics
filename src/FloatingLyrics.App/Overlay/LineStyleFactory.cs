@@ -28,6 +28,12 @@ public sealed record LineStyle(
 
     /// <summary>Stable seed for the per-glyph size pattern; set by the overlay prepare step.</summary>
     public int GlyphSizeSeed { get; init; }
+
+    /// <summary>Glyph fill material applied when the glyph bitmap is baked.</summary>
+    public GlyphMaterial Material { get; init; } = GlyphMaterial.Standard;
+
+    /// <summary>Material strength 0–1; 0 equals Standard and is ignored there.</summary>
+    public double MaterialStrength { get; init; } = 0.5;
 }
 
 public sealed record TranslationStyle(double Scale, double Opacity);
@@ -123,6 +129,8 @@ public sealed class LineStyleFactory
         {
             DpiScale = dpiScale > 0 ? dpiScale : 1.0,
             GlyphSizeVariation = glyphSizeVariation,
+            Material = appearance.Material,
+            MaterialStrength = Math.Clamp(appearance.MaterialStrength, 0, 1),
         };
     }
 

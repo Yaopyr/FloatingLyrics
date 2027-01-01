@@ -503,7 +503,9 @@ public static class LineLayoutBuilder
             style.OutlineColor,
             style.OutlineThickness,
             style.GlowStrength,
-            dpi);
+            dpi,
+            style.Material,
+            style.MaterialStrength);
 
     private static Color GetUnitColor(LineStyle style, int index) =>
         style.RandomColor && style.Palette.Count > 0

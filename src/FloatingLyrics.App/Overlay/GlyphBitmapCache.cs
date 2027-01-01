@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using FloatingLyrics.Core.Config;
 using Color = System.Windows.Media.Color;
 using Pen = System.Windows.Media.Pen;
 using Point = System.Windows.Point;
@@ -16,6 +17,10 @@ namespace FloatingLyrics.App.Overlay;
 /// hot rim and a wide soft halo — are accumulated additively underneath the
 /// outline and fill. The white-hot core is a narrow inner-edge band that fades
 /// back to the original fill colour toward the glyph centre.
+/// Baked glyph materials (ADR-0013) only rewrite the fill layer: the acrylic
+/// material replaces the fill with a translucent tinted fill carrying fine
+/// deterministic frost grain, a soft inner-edge highlight and a darkened outer
+/// rim, while the outer stroke and the glow halo keep the standard result.
 /// </summary>
 public sealed class GlyphBitmapCache
 {
@@ -45,6 +50,69 @@ public sealed class GlyphBitmapCache
     // A Gaussian keeps ~99.7% of its mass within 3 sigma, so the visible
     // radius maps to 3 sigma and the kernel truncates there.
     private const double SigmaExtent = 3.0;
+
+    // ---- Baked acrylic material (ADR-0013) ----
+    // Core fill opacity at 100% strength. There is deliberately no readability
+    // floor: 100% may be highly transparent and the user balances legibility
+    // with outline, glow or a lower strength.
+    private const double MaterialMinCoreAlpha = 0.12;
+
+    // Zero-mean alpha grain amplitude at full strength (scaled by strength).
+    private const double MaterialGrainAmplitude = 0.16;
+
+    // Soft inner highlight band width as a fraction of the font size.
+    private const double MaterialEdgeBandFraction = 0.05;
+
+    // White mix at the highlight peak and darkening at the outer rim, at full strength.
+    private const double MaterialHighlightMix = 0.38;
+    private const double MaterialRimDarken = 0.45;
+
+    /// <summary>Folds the glyph text and style into a deterministic grain seed.</summary>
+    private static uint MaterialSeed(string text, GlyphStyle style)
+    {
+        unchecked
+        {
+            var hash = 2166136261u;
+            foreach (var ch in text)
+            {
+                hash = (hash ^ ch) * 16777619u;
+            }
+
+            hash = (hash ^ (uint)style.Color.R) * 16777619u;
+            hash = (hash ^ (uint)style.Color.G) * 16777619u;
+            hash = (hash ^ (uint)style.Color.B) * 16777619u;
+            hash = (hash ^ (uint)style.Color.A) * 16777619u;
+            hash = (hash ^ (uint)BitConverter.SingleToInt32Bits((float)style.FontSize)) * 16777619u;
+            hash = (hash ^ (uint)BitConverter.DoubleToInt64Bits(style.DpiScale)) * 16777619u;
+            foreach (var ch in style.FontFamily)
+            {
+                hash = (hash ^ ch) * 16777619u;
+            }
+
+            return hash;
+        }
+    }
+
+    /// <summary>Deterministic per-pixel unit value in [0, 1) for the frost grain.</summary>
+    private static double HashToUnit(uint seed, int x, int y)
+    {
+        unchecked
+        {
+            var hash = seed ^ ((uint)x * 374761393u) ^ ((uint)y * 668265263u);
+            hash = (hash ^ (hash >> 13)) * 1274126177u;
+            hash ^= hash >> 16;
+            return (hash & 0xFFFFFF) / 16777216.0;
+        }
+    }
+
+    /// <summary>Smoothstep that clamps outside [edge0, edge1].</summary>
+    private static double SmoothStep(double edge0, double edge1, double value)
+    {
+        var t = Math.Clamp((value - edge0) / (edge1 - edge0), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    private static double MaterialStrengthOf(GlyphStyle style) => Math.Clamp(style.MaterialStrength, 0, 1);
 
     private readonly TextMeasurer _measurer = new();
     private readonly Dictionary<Key, LinkedListNode<Entry>> _map = new();
@@ -136,18 +204,38 @@ public sealed class GlyphBitmapCache
 
         var baseLayer = RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: false, includeStroke: true);
         var basePixels = CopyPixels(baseLayer, pixelWidth, pixelHeight);
+        float[]? fillCoverage = null;
+        byte[] pixels;
         if (style.GlowStrength <= 0)
         {
-            return new GlyphBitmap(basePixels, pixelWidth, pixelHeight, pixelWidth / dpi, pixelHeight / dpi);
+            pixels = basePixels;
+        }
+        else
+        {
+            var maskLayer = RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: true);
+            var coverage = ExtractCoverage(maskLayer, pixelWidth, pixelHeight);
+            // The inner white-hot band hugs the fill edge, so it is measured from
+            // a fill-only mask; the outline stroke stays outside the band.
+            var fillMaskLayer = RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: false);
+            fillCoverage = ExtractCoverage(fillMaskLayer, pixelWidth, pixelHeight);
+            pixels = BakeGlow(basePixels, coverage, fillCoverage, style, pixelWidth, pixelHeight, dpi);
         }
 
-        var maskLayer = RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: true);
-        var coverage = ExtractCoverage(maskLayer, pixelWidth, pixelHeight);
-        // The inner white-hot band hugs the fill edge, so it is measured from
-        // a fill-only mask; the outline stroke stays outside the band.
-        var fillMaskLayer = RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: false);
-        var fillCoverage = ExtractCoverage(fillMaskLayer, pixelWidth, pixelHeight);
-        var pixels = BakeGlow(basePixels, coverage, fillCoverage, style, pixelWidth, pixelHeight, dpi);
+        // Standard, or any material at zero strength, keeps the baseline bake
+        // byte for byte: the material pass is skipped entirely.
+        if (style.Material == GlyphMaterial.Acrylic && MaterialStrengthOf(style) > 0)
+        {
+            fillCoverage ??= ExtractCoverage(
+                RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: false),
+                pixelWidth,
+                pixelHeight);
+            var strokeOnly = CopyPixels(
+                RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: false, includeStroke: true, includeFill: false),
+                pixelWidth,
+                pixelHeight);
+            pixels = ApplyAcrylic(pixels, fillCoverage, strokeOnly, style, text, pixelWidth, pixelHeight, dpi);
+        }
+
         return new GlyphBitmap(pixels, pixelWidth, pixelHeight, pixelWidth / dpi, pixelHeight / dpi);
     }
 
@@ -158,7 +246,8 @@ public sealed class GlyphBitmapCache
         int pixelHeight,
         double padding,
         bool mask,
-        bool includeStroke)
+        bool includeStroke,
+        bool includeFill = true)
     {
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())
@@ -198,9 +287,12 @@ public sealed class GlyphBitmapCache
                     context.DrawGeometry(null, pen, geometry);
                 }
 
-                var fill = new SolidColorBrush(style.Color);
-                fill.Freeze();
-                context.DrawGeometry(fill, null, geometry);
+                if (includeFill)
+                {
+                    var fill = new SolidColorBrush(style.Color);
+                    fill.Freeze();
+                    context.DrawGeometry(fill, null, geometry);
+                }
             }
         }
 
@@ -269,6 +361,95 @@ public sealed class GlyphBitmapCache
 
         return pixels;
     }
+
+    /// <summary>
+    /// Bakes the acrylic fill layer over the standard result. Only pixels the
+    /// fill covers are rewritten: the outer stroke ring and the glow halo keep
+    /// the standard pixels. Inside the fill the result is the translucent
+    /// tinted material fill composited over the outer share of the outline
+    /// (<c>stroke × (1 − fillCoverage)</c>), so the inner half of the outline
+    /// can never show through the translucent fill. All channels stay
+    /// premultiplied because every channel is bounded by the output alpha.
+    /// </summary>
+    private static byte[] ApplyAcrylic(
+        byte[] pixels,
+        float[] fillCoverage,
+        byte[] strokePixels,
+        GlyphStyle style,
+        string text,
+        int width,
+        int height,
+        double dpi)
+    {
+        var strength = MaterialStrengthOf(style);
+
+        // Higher strength means a more transparent core, stronger grain and a
+        // stronger edge treatment; all three scale monotonically with strength.
+        var coreAlpha = 1 - (1 - MaterialMinCoreAlpha) * strength;
+        var grainAmplitude = MaterialGrainAmplitude * strength;
+        var highlightMix = MaterialHighlightMix * strength;
+        var rimDarken = MaterialRimDarken * strength;
+
+        var bandSigma = Math.Max(0.5, style.FontSize * MaterialEdgeBandFraction / SigmaExtent * dpi);
+        var smoothed = GaussianBlur(fillCoverage, width, height, bandSigma);
+
+        var seed = MaterialSeed(text, style);
+        var color = style.Color;
+
+        var result = (byte[])pixels.Clone();
+        for (var i = 0; i < fillCoverage.Length; i++)
+        {
+            var coverage = fillCoverage[i];
+            if (coverage <= 0)
+            {
+                // Outside the fill: outer stroke ring and glow halo stay as standard.
+                continue;
+            }
+
+            var idx = i * 4;
+            var band = smoothed[i];
+
+            // Soft highlight peaks a little inside the fill edge; the outer rim
+            // right at the contour is darkened for the matte slab feel.
+            var highlight = SmoothStep(0.60, 0.80, band) * (1 - SmoothStep(0.88, 0.97, band));
+            var rim = (1 - SmoothStep(0.70, 1.0, band)) * rimDarken;
+            var lift = highlight * highlightMix;
+
+            // Deterministic zero-mean frost grain modulates only alpha, so the
+            // hue stays owned by the fill colour.
+            var x = i % width;
+            var y = i / width;
+            var grain = HashToUnit(seed, x, y) * 2 - 1;
+            var alpha = Math.Clamp((coreAlpha + grain * grainAmplitude) * coverage, 0, 1);
+
+            var tintR = (color.R / 255.0 * (1 - lift) + lift) * (1 - rim);
+            var tintG = (color.G / 255.0 * (1 - lift) + lift) * (1 - rim);
+            var tintB = (color.B / 255.0 * (1 - lift) + lift) * (1 - rim);
+
+            // Only the share of the outline outside the fill survives under it;
+            // the covered share (the inner half of the stroke) is dropped.
+            var outside = 1 - coverage;
+            var bgB = strokePixels[idx] / 255.0 * outside;
+            var bgG = strokePixels[idx + 1] / 255.0 * outside;
+            var bgR = strokePixels[idx + 2] / 255.0 * outside;
+            var bgA = strokePixels[idx + 3] / 255.0 * outside;
+
+            var remain = 1 - alpha;
+            var outA = alpha + bgA * remain;
+            var outB = alpha * tintB + bgB * remain;
+            var outG = alpha * tintG + bgG * remain;
+            var outR = alpha * tintR + bgR * remain;
+
+            result[idx] = ToByte(outB);
+            result[idx + 1] = ToByte(outG);
+            result[idx + 2] = ToByte(outR);
+            result[idx + 3] = ToByte(outA);
+        }
+
+        return result;
+    }
+
+    private static byte ToByte(double value) => (byte)Math.Clamp(Math.Round(value * 255.0), 0, 255);
 
     private static void BrightenInterior(
         byte[] pixels,

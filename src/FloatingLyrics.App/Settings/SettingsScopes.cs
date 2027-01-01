@@ -81,6 +81,8 @@ internal static class SettingsScopes
         target.OutlineColor = source.OutlineColor;
         target.OutlineThickness = source.OutlineThickness;
         target.GlowStrength = source.GlowStrength;
+        target.Material = source.Material;
+        target.MaterialStrength = source.MaterialStrength;
         target.FontSizeVariation = source.FontSizeVariation;
         target.FontSizeVariationMode = source.FontSizeVariationMode;
 

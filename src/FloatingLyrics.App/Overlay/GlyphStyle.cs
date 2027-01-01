@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using FloatingLyrics.Core.Config;
 using Color = System.Windows.Media.Color;
 using FontFamily = System.Windows.Media.FontFamily;
 
@@ -13,7 +14,9 @@ public sealed record GlyphStyle(
     Color OutlineColor,
     double OutlineThickness,
     double GlowStrength,
-    double DpiScale)
+    double DpiScale,
+    GlyphMaterial Material = GlyphMaterial.Standard,
+    double MaterialStrength = 0.5)
 {
     public Typeface CreateTypeface() =>
         new(new FontFamily(FontFamily), FontStyles.Normal, Weight, FontStretches.Normal);

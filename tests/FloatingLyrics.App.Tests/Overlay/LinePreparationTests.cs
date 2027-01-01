@@ -35,8 +35,7 @@ public class LinePreparationTests
     }
 
     [StaFact]
-    public void Plan_WithOnlyPerspectiveParallax_UsesThe3DPipeline()
-    {
+    public void Plan_WithOnlyPerspectiveParallax_UsesThe3DPipeline()    {
         var config = CreateConfig();
         config.Animation.PerspectiveParallax = true;
         var line = CreateLine("让歌词漂浮在屏幕之上");
@@ -102,6 +101,43 @@ public class LinePreparationTests
 
         Assert.Equal(first.Plan.ContentSize.Width, second.Plan.ContentSize.Width, 9);
         Assert.Equal(first.Plan.ContentSize.Height, second.Plan.ContentSize.Height, 9);
+    }
+
+    [StaFact]
+    public void Plan_CarriesGlyphMaterialAndStrengthIntoTheStyle()
+    {
+        var config = CreateConfig();
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.8;
+        var line = CreateLine("让歌词漂浮在屏幕之上");
+
+        var plan = LinePreparation.Plan(
+            line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
+
+        Assert.Equal(GlyphMaterial.Acrylic, plan.Style.Material);
+        Assert.Equal(0.8, plan.Style.MaterialStrength, 6);
+    }
+
+    [StaFact]
+    public void Plan_AcrylicBakesMainAndTranslationGlyphsWithTheMaterial()
+    {
+        var line = CreateLine("你好", "翻译");
+        var standardConfig = CreateConfig();
+        standardConfig.Lyrics.ShowTranslation = true;
+        var acrylicConfig = CreateConfig();
+        acrylicConfig.Lyrics.ShowTranslation = true;
+        acrylicConfig.Appearance.Material = GlyphMaterial.Acrylic;
+        acrylicConfig.Appearance.MaterialStrength = 0.8;
+
+        var standard = LinePreparation.Plan(
+            line, 0, standardConfig, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
+        var acrylic = LinePreparation.Plan(
+            line, 0, acrylicConfig, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
+
+        Assert.NotNull(standard.Plan.Translation);
+        Assert.NotNull(acrylic.Plan.Translation);
+        Assert.NotEqual(standard.Plan.Translation!.Pixels, acrylic.Plan.Translation!.Pixels);
+        Assert.NotEqual(standard.Plan.Glyphs[0].Bitmap.Pixels, acrylic.Plan.Glyphs[0].Bitmap.Pixels);
     }
 
     [StaFact]
@@ -351,10 +387,10 @@ public class LinePreparationTests
         return config;
     }
 
-    private static LyricLine CreateLine(string text) => new(
+    private static LyricLine CreateLine(string text, string? translation = null) => new(
         TimeSpan.Zero,
         TimeSpan.FromSeconds(5),
         text,
-        null,
+        translation,
         text.Select(character => new LyricUnit(character.ToString(), TimeSpan.Zero, false)).ToArray());
 }

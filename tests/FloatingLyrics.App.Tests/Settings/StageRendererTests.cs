@@ -584,6 +584,47 @@ public class StageRendererTests
     }
 
     [StaFact]
+    public void AcrylicMaterial_RendersThroughTheSharedPathAndRebuildsOnConfigChange()
+    {
+        // A flat, motionless line that has finished popping rests in its hold
+        // phase at 5.5 s, so the frame depends only on the baked glyph style.
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
+        config.Animation.FloatAmplitude = 0;
+        config.Animation.ShakeAmplitude = 0;
+
+        using var renderer = CreateRenderer();
+        renderer.Rebuild(config);
+        var standard = new byte[Stride * Height];
+        renderer.RenderFrame(TimeSpan.Zero, 0, standard, Stride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, standard, Stride));
+        Assert.Contains(EnumerateAlphas(standard), alpha => alpha > 0);
+        var popped = renderer.FirstLinePoppedUnits;
+
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.8;
+        renderer.Rebuild(config, preservePlayback: true);
+
+        // The style rebuild keeps the played position instead of restarting.
+        Assert.Equal(popped, renderer.FirstLinePoppedUnits);
+
+        var acrylic = new byte[Stride * Height];
+        renderer.RenderFrame(TimeSpan.Zero, 0, acrylic, Stride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, acrylic, Stride));
+
+        Assert.Contains(EnumerateAlphas(acrylic), alpha => alpha > 0);
+        Assert.NotEqual(standard, acrylic);
+
+        for (var index = 0; index < acrylic.Length; index += 4)
+        {
+            var alpha = acrylic[index + 3];
+            Assert.True(
+                acrylic[index] <= alpha && acrylic[index + 1] <= alpha && acrylic[index + 2] <= alpha,
+                $"Stage pixel {index / 4} is not premultiplied with the acrylic material.");
+        }
+    }
+
+    [StaFact]
     public void LargerFont_ChangesTheVisiblePixelCount()
     {
         using var renderer = CreateRenderer();

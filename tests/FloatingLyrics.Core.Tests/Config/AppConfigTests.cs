@@ -927,4 +927,107 @@ public class AppConfigTests
 
         Assert.Equal(["qq", "netease"], c.Lyrics.Providers);
     }
+
+    [Fact]
+    public void Defaults_UseStandardGlyphMaterialAtHalfStrength()
+    {
+        var appearance = AppConfig.CreateDefault().Appearance;
+
+        Assert.Equal(GlyphMaterial.Standard, appearance.Material);
+        Assert.Equal(0.5, appearance.MaterialStrength);
+    }
+
+    [Fact]
+    public void Normalize_FallsBackToStandardForUndefinedGlyphMaterial()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.Material = (GlyphMaterial)99;
+
+        c.Normalize();
+
+        Assert.Equal(GlyphMaterial.Standard, c.Appearance.Material);
+    }
+
+    [Theory]
+    [InlineData(-0.5, 0)]
+    [InlineData(1.5, 1)]
+    [InlineData(0.8, 0.8)]
+    public void Normalize_ClampsMaterialStrengthToZeroOne(double raw, double clamped)
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.MaterialStrength = raw;
+
+        c.Normalize();
+
+        Assert.Equal(clamped, c.Appearance.MaterialStrength);
+    }
+
+    [Fact]
+    public void Normalize_NonFiniteMaterialStrength_FallsBackToHalf()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.MaterialStrength = double.NaN;
+
+        c.Normalize();
+
+        Assert.Equal(0.5, c.Appearance.MaterialStrength);
+    }
+
+    [Theory]
+    [InlineData(GlyphMaterial.Standard, 0.2)]
+    [InlineData(GlyphMaterial.Acrylic, 0.9)]
+    public void Clone_CopiesGlyphMaterialAndStrength(GlyphMaterial material, double strength)
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.Material = material;
+        c.Appearance.MaterialStrength = strength;
+
+        var clone = c.Clone();
+
+        Assert.Equal(material, clone.Appearance.Material);
+        Assert.Equal(strength, clone.Appearance.MaterialStrength);
+
+        clone.Appearance.MaterialStrength = 0.1;
+        Assert.Equal(strength, c.Appearance.MaterialStrength);
+    }
+
+    [Fact]
+    public void LegacyJson_MissingGlyphMaterialFallsBackToStandardAtHalfStrength()
+    {
+        const string json = """
+            { "appearance": { "fontSize": 36 } }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        config.Normalize();
+
+        Assert.Equal(GlyphMaterial.Standard, config.Appearance.Material);
+        Assert.Equal(0.5, config.Appearance.MaterialStrength);
+        Assert.Equal(36, config.Appearance.FontSize);
+    }
+
+    [Fact]
+    public void GlyphMaterial_PersistsThroughConfigSerialization()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.75;
+
+        // Round-trip through the production store so the assertion pins the
+        // real config file format.
+        var store = new ConfigStore(Path.Combine(Path.GetTempPath(), $"fl-{Guid.NewGuid():N}.json"));
+        store.Save(config);
+        try
+        {
+            var reloaded = store.Load();
+            Assert.Equal(GlyphMaterial.Acrylic, reloaded.Appearance.Material);
+            Assert.Equal(0.75, reloaded.Appearance.MaterialStrength);
+        }
+        finally
+        {
+            File.Delete(store.Path);
+        }
+    }
 }

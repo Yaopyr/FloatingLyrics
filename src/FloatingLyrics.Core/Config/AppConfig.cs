@@ -60,12 +60,25 @@ public enum GlitchPersistentEffect
     Static,
 }
 
+/// <summary>
+/// Baked glyph fill material (ADR-0013). Only the glyph fill layer changes;
+/// outline, glow and the rest of the appearance settings are unaffected.
+/// Standard keeps the plain opaque fill; Acrylic adds translucent tinted fill,
+/// fine frost grain and an inner-edge highlight with an outer-edge dark rim.
+/// </summary>
+public enum GlyphMaterial
+{
+    Standard,
+    Acrylic,
+}
+
 public sealed class AppearanceConfig
 {
     public const string DefaultFontFamily = "Yu Gothic";
     public const string DefaultFontWeight = "Medium";
     public const string DefaultOutlineColor = "#0000FF";
     public const string DefaultSingleColor = "#FFFFFF";
+    public const double DefaultMaterialStrength = 0.5;
 
     public string FontFamily { get; set; } = DefaultFontFamily;
 
@@ -90,6 +103,12 @@ public sealed class AppearanceConfig
     public double OutlineThickness { get; set; } = 0.52;
 
     public double GlowStrength { get; set; } = 0.5;
+
+    /// <summary>Glyph fill material; standard by default.</summary>
+    public GlyphMaterial Material { get; set; } = GlyphMaterial.Standard;
+
+    /// <summary>Material strength 0–1 (UI shows 0–100%); 0 equals Standard.</summary>
+    public double MaterialStrength { get; set; } = DefaultMaterialStrength;
 
     public double FontSizeVariation { get; set; } = 0.2;
 
@@ -254,6 +273,8 @@ public sealed class AppConfig
             OutlineColor = Appearance.OutlineColor,
             OutlineThickness = Appearance.OutlineThickness,
             GlowStrength = Appearance.GlowStrength,
+            Material = Appearance.Material,
+            MaterialStrength = Appearance.MaterialStrength,
             FontSizeVariation = Appearance.FontSizeVariation,
             FontSizeVariationMode = Appearance.FontSizeVariationMode,
         },
@@ -343,6 +364,17 @@ public sealed class AppConfig
         appearance.OutlineColor = NormalizeColor(appearance.OutlineColor, AppearanceConfig.DefaultOutlineColor);
         appearance.OutlineThickness = Math.Max(0, appearance.OutlineThickness);
         appearance.GlowStrength = Math.Clamp(appearance.GlowStrength, 0, 1);
+        if (!Enum.IsDefined(appearance.Material))
+        {
+            appearance.Material = GlyphMaterial.Standard;
+        }
+
+        if (double.IsNaN(appearance.MaterialStrength))
+        {
+            appearance.MaterialStrength = AppearanceConfig.DefaultMaterialStrength;
+        }
+
+        appearance.MaterialStrength = Math.Clamp(appearance.MaterialStrength, 0, 1);
         appearance.FontSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
         if (!Enum.IsDefined(appearance.FontSizeVariationMode))
         {

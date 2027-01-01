@@ -32,6 +32,8 @@ public class SettingsScopesTests
             "Appearance.OutlineColor",
             "Appearance.OutlineThickness",
             "Appearance.GlowStrength",
+            "Appearance.Material",
+            "Appearance.MaterialStrength",
             "Appearance.FontSizeVariation",
             "Appearance.FontSizeVariationMode",
             "Lyrics.ShowTranslation",
@@ -144,6 +146,19 @@ public class SettingsScopesTests
         SettingsScopes.Reset(SettingsScope.Appearance, config);
 
         Assert.Equal(0.5, config.Appearance.GlowStrength);
+    }
+
+    [Fact]
+    public void ResetAppearance_RestoresStandardMaterialAtHalfStrength()
+    {
+        var config = CreateFullyCustomized();
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.9;
+
+        SettingsScopes.Reset(SettingsScope.Appearance, config);
+
+        Assert.Equal(GlyphMaterial.Standard, config.Appearance.Material);
+        Assert.Equal(0.5, config.Appearance.MaterialStrength);
     }
 
     [Fact]
@@ -278,6 +293,8 @@ public class SettingsScopesTests
             OutlineColor = "#654321",
             OutlineThickness = 3,
             GlowStrength = 0.1,
+            Material = GlyphMaterial.Acrylic,
+            MaterialStrength = 0.8,
             FontSizeVariation = 0.1,
             FontSizeVariationMode = FontSizeVariationMode.PerCharacter,
         },

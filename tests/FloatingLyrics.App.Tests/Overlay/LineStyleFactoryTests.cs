@@ -97,6 +97,47 @@ public class LineStyleFactoryTests
         Assert.Equal(strength, style.GlowStrength, 6);
     }
 
+    [Fact]
+    public void GlyphMaterial_DefaultsToStandardAtHalfStrength()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1));
+
+        Assert.Equal(GlyphMaterial.Standard, style.Material);
+        Assert.Equal(0.5, style.MaterialStrength);
+    }
+
+    [Theory]
+    [InlineData(GlyphMaterial.Acrylic, 0.25)]
+    [InlineData(GlyphMaterial.Acrylic, 1.0)]
+    [InlineData(GlyphMaterial.Standard, 0.8)]
+    public void GlyphMaterialAndStrength_PassThroughUnchanged(GlyphMaterial material, double strength)
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.Material = material;
+        config.Appearance.MaterialStrength = strength;
+
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1));
+
+        Assert.Equal(material, style.Material);
+        Assert.Equal(strength, style.MaterialStrength, 6);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(2, 1)]
+    public void MaterialStrength_IsClampedToZeroOne(double raw, double clamped)
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = raw;
+
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1));
+
+        Assert.Equal(clamped, style.MaterialStrength, 6);
+    }
+
     private static AppConfig CreateConfig(FontSizeVariationMode mode, double variation)
     {
         var config = new AppConfig();

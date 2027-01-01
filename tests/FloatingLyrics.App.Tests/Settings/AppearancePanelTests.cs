@@ -232,6 +232,114 @@ public class AppearancePanelTests
     });
 
     [StaFact]
+    public void MaterialOptions_ExposeStandardAndAcrylicWithHalfStrengthDefault() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        var labels = fixture.Panel.MaterialBox.Items
+            .Cast<SettingOption>()
+            .Select(option => option.Label)
+            .ToArray();
+        Assert.Equal(new[] { "标准", "亚克力" }, labels);
+        Assert.Equal(GlyphMaterial.Standard, fixture.Panel.MaterialBox.SelectedValue);
+        Assert.Equal(50, fixture.Panel.MaterialStrengthSlider.Value, 6);
+        Assert.Equal(50, fixture.Panel.MaterialStrengthBox.Value, 6);
+        Assert.Equal("材质强度", AutomationProperties.GetName(fixture.Panel.MaterialStrengthSlider));
+    });
+
+    [StaFact]
+    public void MaterialSelection_WritesThroughSessionAndTogglesTheStrengthRow() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        // Standard disables and dims the strength row.
+        Assert.False(fixture.Panel.MaterialStrengthRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.MaterialStrengthRow.Opacity, 3);
+
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Acrylic;
+
+        Assert.Equal(GlyphMaterial.Acrylic, fixture.Config.Current.Appearance.Material);
+        Assert.True(fixture.Panel.MaterialStrengthRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.MaterialStrengthRow.Opacity, 3);
+
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Standard;
+
+        Assert.Equal(GlyphMaterial.Standard, fixture.Config.Current.Appearance.Material);
+        Assert.False(fixture.Panel.MaterialStrengthRow.IsEnabled);
+    });
+
+    [StaFact]
+    public void MaterialStrengthSliderAndBox_LinkAndClampToZeroHundredPercent() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(config =>
+        {
+            config.Appearance.Material = GlyphMaterial.Acrylic;
+            config.Appearance.MaterialStrength = 0.5;
+        });
+
+        fixture.Panel.MaterialStrengthSlider.Value = 75;
+        Assert.Equal(0.75, fixture.Config.Current.Appearance.MaterialStrength, 6);
+        Assert.Equal(75, fixture.Panel.MaterialStrengthBox.Value, 6);
+
+        fixture.Panel.MaterialStrengthBox.Value = 30;
+        Assert.Equal(0.3, fixture.Config.Current.Appearance.MaterialStrength, 6);
+        Assert.Equal(30, fixture.Panel.MaterialStrengthSlider.Value, 6);
+
+        fixture.Panel.MaterialStrengthBox.Value = 500;
+        Assert.Equal(1.0, fixture.Config.Current.Appearance.MaterialStrength, 6);
+
+        fixture.Panel.MaterialStrengthBox.Value = -50;
+        Assert.Equal(0, fixture.Config.Current.Appearance.MaterialStrength, 6);
+    });
+
+    [StaFact]
+    public void ExternalReload_RefreshesMaterialControlsWithoutWritingBack() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        var changed = 0;
+        var saving = 0;
+        fixture.Session.Changed += _ => changed++;
+        fixture.Session.SaveStatusChanged += status =>
+        {
+            if (status == SaveStatus.Saving)
+            {
+                saving++;
+            }
+        };
+
+        fixture.Config.Update(config =>
+        {
+            config.Appearance.Material = GlyphMaterial.Acrylic;
+            config.Appearance.MaterialStrength = 0.8;
+        });
+
+        Assert.Equal(1, changed);
+        Assert.Equal(0, saving);
+        Assert.Equal(GlyphMaterial.Acrylic, fixture.Panel.MaterialBox.SelectedValue);
+        Assert.Equal(80, fixture.Panel.MaterialStrengthSlider.Value, 6);
+        Assert.True(fixture.Panel.MaterialStrengthRow.IsEnabled);
+    });
+
+    [StaFact]
+    public void AppearanceScopeReset_RestoresMaterialControlsToDefaults() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(config =>
+        {
+            config.Appearance.Material = GlyphMaterial.Acrylic;
+            config.Appearance.MaterialStrength = 0.9;
+        });
+
+        fixture.Config.Update(config => SettingsScopes.Reset(SettingsScope.Appearance, config));
+
+        Assert.Equal(GlyphMaterial.Standard, fixture.Panel.MaterialBox.SelectedValue);
+        Assert.Equal(50, fixture.Panel.MaterialStrengthSlider.Value, 6);
+        Assert.Equal(50, fixture.Panel.MaterialStrengthBox.Value, 6);
+        Assert.False(fixture.Panel.MaterialStrengthRow.IsEnabled);
+    });
+
+    [StaFact]
     public void Panel_DoesNotExposeLegacyColorGlowToggle() => WpfTestHost.Run(() =>
     {
         using var fixture = new PanelFixture();

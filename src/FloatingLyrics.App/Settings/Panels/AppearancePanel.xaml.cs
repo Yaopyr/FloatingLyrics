@@ -63,6 +63,13 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         new("逐字随机", FontSizeVariationMode.PerCharacter),
     ];
 
+    // Only the materials the glyph baker implements; 磨砂 arrives in a later ticket.
+    private static readonly SettingOption[] MaterialOptions =
+    [
+        new("标准", GlyphMaterial.Standard),
+        new("亚克力", GlyphMaterial.Acrylic),
+    ];
+
     // Enumerating installed fonts is comparatively expensive and never changes
     // while the process runs, so share one sorted list across panels.
     private static readonly Lazy<IReadOnlyList<string>> SystemFontNames =
@@ -85,6 +92,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         NumericRow.Wire(OpacitySlider, OpacityBox);
         NumericRow.Wire(OutlineThicknessSlider, OutlineThicknessBox);
         NumericRow.Wire(GlowSlider, GlowBox);
+        NumericRow.Wire(MaterialStrengthSlider, MaterialStrengthBox);
         NumericRow.Wire(VariationSlider, VariationBox);
 
         _singleColorField = new ColorField(
@@ -109,6 +117,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         OpacitySlider.ValueChanged += OnNumericChanged;
         OutlineThicknessSlider.ValueChanged += OnNumericChanged;
         GlowSlider.ValueChanged += OnNumericChanged;
+        MaterialStrengthSlider.ValueChanged += OnNumericChanged;
         VariationSlider.ValueChanged += OnNumericChanged;
 
         FontBox.SelectionChanged += OnSelectionChanged;
@@ -116,6 +125,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorModeBox.SelectionChanged += OnSelectionChanged;
         PaletteBox.SelectionChanged += OnSelectionChanged;
         FontSizeVariationModeBox.SelectionChanged += OnSelectionChanged;
+        MaterialBox.SelectionChanged += OnSelectionChanged;
 
         OutlineEnabledToggle.Checked += OnToggleChanged;
         OutlineEnabledToggle.Unchecked += OnToggleChanged;
@@ -156,6 +166,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         OpacitySlider.ValueChanged -= OnNumericChanged;
         OutlineThicknessSlider.ValueChanged -= OnNumericChanged;
         GlowSlider.ValueChanged -= OnNumericChanged;
+        MaterialStrengthSlider.ValueChanged -= OnNumericChanged;
         VariationSlider.ValueChanged -= OnNumericChanged;
 
         FontBox.SelectionChanged -= OnSelectionChanged;
@@ -163,6 +174,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorModeBox.SelectionChanged -= OnSelectionChanged;
         PaletteBox.SelectionChanged -= OnSelectionChanged;
         FontSizeVariationModeBox.SelectionChanged -= OnSelectionChanged;
+        MaterialBox.SelectionChanged -= OnSelectionChanged;
 
         OutlineEnabledToggle.Checked -= OnToggleChanged;
         OutlineEnabledToggle.Unchecked -= OnToggleChanged;
@@ -213,6 +225,8 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             _outlineColorField.SelectedColor = ParseColor(appearance.OutlineColor, Colors.Blue);
             OutlineThicknessSlider.Value = Math.Clamp(appearance.OutlineThickness, 0, 5);
             GlowSlider.Value = Math.Clamp(appearance.GlowStrength * 100.0, 0, 100);
+            MaterialBox.SelectedValue = Enum.IsDefined(appearance.Material) ? appearance.Material : GlyphMaterial.Standard;
+            MaterialStrengthSlider.Value = Math.Clamp(appearance.MaterialStrength * 100.0, 0, 100);
             TranslationToggle.IsChecked = lyrics.ShowTranslation;
 
             // Apply the enable/disable rules while _syncing is still set: moving
@@ -243,6 +257,9 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         var variation = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
         SetRowEnabled(VariationRow, variation);
         VariationHint.Visibility = variation ? Visibility.Collapsed : Visibility.Visible;
+
+        // The strength slider only applies to a material other than Standard.
+        SetRowEnabled(MaterialStrengthRow, appearance.Material != GlyphMaterial.Standard);
 
         // The custom palette editor only makes sense while 调色板 = 自定义; like
         // the palette row it is disabled in single-colour mode.
@@ -290,6 +307,11 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             var value = Math.Clamp(slider.Value / 100.0, 0, 0.3);
             _session.Update(config => config.Appearance.FontSizeVariation = value);
         }
+        else if (ReferenceEquals(slider, MaterialStrengthSlider))
+        {
+            var value = Math.Clamp(slider.Value / 100.0, 0, 1);
+            _session.Update(config => config.Appearance.MaterialStrength = value);
+        }
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -333,6 +355,13 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             if (box.SelectedValue is FontSizeVariationMode mode)
             {
                 _session.Update(config => config.Appearance.FontSizeVariationMode = mode);
+            }
+        }
+        else if (ReferenceEquals(box, MaterialBox))
+        {
+            if (box.SelectedValue is GlyphMaterial material)
+            {
+                _session.Update(config => config.Appearance.Material = material);
             }
         }
     }
@@ -394,6 +423,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorModeBox.ItemsSource = ColorModeOptions;
         PaletteBox.ItemsSource = PaletteOptions;
         FontSizeVariationModeBox.ItemsSource = FontSizeVariationModeOptions;
+        MaterialBox.ItemsSource = MaterialOptions;
     }
 
     private void LoadFonts()
