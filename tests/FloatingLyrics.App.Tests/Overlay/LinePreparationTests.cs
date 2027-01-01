@@ -23,12 +23,14 @@ public class LinePreparationTests
         var config = AppConfig.CreateDefault();
         config.Animation.Perspective3D = false;
         config.Animation.PerspectiveParallax = true;
+        config.Animation.PerspectiveParallaxAmount = 0.75;
         config.Animation.PerspectiveYawMax = 42;
 
         var settings = LinePreparation.CreateAnimationSettings(config);
 
         Assert.False(settings.Perspective3D);
         Assert.True(settings.PerspectiveParallax);
+        Assert.Equal(0.75, settings.PerspectiveParallaxAmount, 9);
         Assert.Equal(42, settings.PerspectiveYawMax);
     }
 

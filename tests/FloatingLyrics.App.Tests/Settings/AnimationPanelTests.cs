@@ -69,6 +69,40 @@ public class AnimationPanelTests
     });
 
     [StaFact]
+    public void PerspectiveParallaxAmount_SliderCoversTenToHundredAndFollowsTheParallaxSwitch() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        var row = fixture.Panel.PerspectiveParallaxAmountRow;
+        var slider = fixture.Panel.PerspectiveParallaxAmountSlider;
+
+        Assert.Equal("鼠标视差幅度", AutomationProperties.GetName(slider));
+        Assert.Equal(10, slider.Minimum, 3);
+        Assert.Equal(100, slider.Maximum, 3);
+        Assert.Equal(30, slider.Value, 3);
+
+        // The row only depends on the mouse parallax switch, not on random 3D.
+        fixture.Session.Update(config => config.Animation.Perspective3D = true);
+        Assert.False(row.IsEnabled);
+        Assert.Equal(0.45, row.Opacity, 3);
+
+        fixture.Session.Update(config => config.Animation.PerspectiveParallax = true);
+        Assert.True(row.IsEnabled);
+        Assert.Equal(1.0, row.Opacity, 3);
+
+        // User edits write the 0.1–1 config value; config changes echo back.
+        slider.Value = 65;
+        Assert.Equal(0.65, fixture.Config.Current.Animation.PerspectiveParallaxAmount, 9);
+
+        fixture.Session.Update(config => config.Animation.PerspectiveParallaxAmount = 0.8);
+        Assert.Equal(80, slider.Value, 9);
+
+        fixture.Session.Update(config => config.Animation.PerspectiveParallax = false);
+        Assert.False(row.IsEnabled);
+        Assert.Equal(0.45, row.Opacity, 3);
+    });
+
+    [StaFact]
     public void ParallaxOnly_KeepsAllFourPerspectiveRowsEnabled() => WpfTestHost.Run(() =>
     {
         using var fixture = new PanelFixture();
@@ -83,10 +117,12 @@ public class AnimationPanelTests
         Assert.True(fixture.Panel.PerspectivePitchRow.IsEnabled);
         Assert.True(fixture.Panel.PerspectiveRollRow.IsEnabled);
         Assert.True(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
+        Assert.True(fixture.Panel.PerspectiveParallaxAmountRow.IsEnabled);
         Assert.Equal(1.0, fixture.Panel.PerspectiveYawRow.Opacity, 3);
         Assert.Equal(1.0, fixture.Panel.PerspectivePitchRow.Opacity, 3);
         Assert.Equal(1.0, fixture.Panel.PerspectiveRollRow.Opacity, 3);
         Assert.Equal(1.0, fixture.Panel.PerspectiveStrengthRow.Opacity, 3);
+        Assert.Equal(1.0, fixture.Panel.PerspectiveParallaxAmountRow.Opacity, 3);
         Assert.Equal(Visibility.Collapsed, fixture.Panel.PerspectiveHint.Visibility);
     });
 
@@ -105,10 +141,12 @@ public class AnimationPanelTests
         Assert.False(fixture.Panel.PerspectivePitchRow.IsEnabled);
         Assert.False(fixture.Panel.PerspectiveRollRow.IsEnabled);
         Assert.False(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectiveParallaxAmountRow.IsEnabled);
         Assert.Equal(0.45, fixture.Panel.PerspectiveYawRow.Opacity, 3);
         Assert.Equal(0.45, fixture.Panel.PerspectivePitchRow.Opacity, 3);
         Assert.Equal(0.45, fixture.Panel.PerspectiveRollRow.Opacity, 3);
         Assert.Equal(0.45, fixture.Panel.PerspectiveStrengthRow.Opacity, 3);
+        Assert.Equal(0.45, fixture.Panel.PerspectiveParallaxAmountRow.Opacity, 3);
         Assert.Equal(Visibility.Visible, fixture.Panel.PerspectiveHint.Visibility);
         Assert.Equal("需开启『3D 透视』或『鼠标视差透视』", fixture.Panel.PerspectiveHint.Text);
         Assert.True(fixture.Panel.Perspective3DToggle.IsEnabled);
@@ -119,6 +157,7 @@ public class AnimationPanelTests
 
         Assert.True(fixture.Panel.PerspectiveYawRow.IsEnabled);
         Assert.True(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
+        Assert.True(fixture.Panel.PerspectiveParallaxAmountRow.IsEnabled);
         Assert.Equal(Visibility.Collapsed, fixture.Panel.PerspectiveHint.Visibility);
     });
 

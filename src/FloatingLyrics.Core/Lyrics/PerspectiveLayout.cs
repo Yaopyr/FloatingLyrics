@@ -9,18 +9,20 @@ public readonly record struct PerspectivePose(
 public static class PerspectiveLayout
 {
     /// <summary>
-    /// Largest mouse increment per axis as a fraction of the configured slider
-    /// maximum (the mouse may contribute at most 30% of the slider limit).
+    /// Default largest mouse increment per axis as a fraction of the configured
+    /// slider maximum (30%); the user can adjust it from
+    /// <see cref="MinMouseDeltaRatio"/> to <see cref="MaxMouseDeltaRatio"/>.
     /// </summary>
-    public const double MouseDeltaRatio = 0.3;
+    public const double DefaultMouseDeltaRatio = 0.3;
+
+    /// <summary>Smallest selectable mouse parallax amount (10%).</summary>
+    public const double MinMouseDeltaRatio = 0.1;
 
     /// <summary>
-    /// Hard ceiling of the total angle per axis, as a multiple of the slider
-    /// maximum. Only reachable when a random base pose and the mouse increment
-    /// stack (#31); with the zero base of mouse parallax alone the total is at
-    /// most <see cref="MouseDeltaRatio"/> of the limit.
+    /// Largest mouse parallax amount (100%): the mouse may contribute one full
+    /// slider limit per axis.
     /// </summary>
-    public const double TotalLimitRatio = 1.5;
+    public const double MaxMouseDeltaRatio = 1.0;
 
     /// <summary>
     /// Time constant (seconds) of the exponential follow the mouse parallax
@@ -202,13 +204,13 @@ public static class PerspectiveLayout
     /// <summary>
     /// Adds the mouse increment to a base pose. The horizontal cursor position
     /// drives yaw and the vertical position drives pitch, each up to
-    /// <see cref="MouseDeltaRatio"/> of its slider maximum at full proximity.
-    /// The sign makes the line "face the cursor": the edge on the cursor side
-    /// recedes into the screen (for the WPF row-vector rotation used by the
-    /// projection, a positive yaw recedes the right edge and a positive pitch
-    /// recedes the top edge). Roll and perspective strength are never touched
-    /// by the mouse, and the total angle is clamped to
-    /// <see cref="TotalLimitRatio"/> times the slider maximum.
+    /// <paramref name="mouseDeltaRatio"/> of its slider maximum at full
+    /// proximity. The sign makes the line "face the cursor": the edge on the
+    /// cursor side recedes into the screen (for the WPF row-vector rotation
+    /// used by the projection, a positive yaw recedes the right edge and a
+    /// positive pitch recedes the top edge). Roll and perspective strength are
+    /// never touched by the mouse, and the total angle is clamped to
+    /// (1 + <paramref name="mouseDeltaRatio"/>) times the slider maximum.
     /// </summary>
     public static PerspectivePose Compose(
         PerspectivePose basePose,
@@ -216,21 +218,24 @@ public static class PerspectiveLayout
         double pitchMax,
         double normalizedHorizontal,
         double normalizedVertical,
-        double proximity)
+        double proximity,
+        double mouseDeltaRatio = DefaultMouseDeltaRatio)
     {
         var horizontal = Math.Clamp(normalizedHorizontal, -1, 1);
         var vertical = Math.Clamp(normalizedVertical, -1, 1);
         var influence = Math.Clamp(proximity, 0, 1);
         var yawLimit = Math.Max(0, yawMax);
         var pitchLimit = Math.Max(0, pitchMax);
+        var ratio = ClampRatio(mouseDeltaRatio);
+        var totalLimit = 1 + ratio;
 
-        var yaw = basePose.YawDegrees + horizontal * MouseDeltaRatio * yawLimit * influence;
-        var pitch = basePose.PitchDegrees - vertical * MouseDeltaRatio * pitchLimit * influence;
+        var yaw = basePose.YawDegrees + horizontal * ratio * yawLimit * influence;
+        var pitch = basePose.PitchDegrees - vertical * ratio * pitchLimit * influence;
 
         return basePose with
         {
-            YawDegrees = Math.Clamp(yaw, -yawLimit * TotalLimitRatio, yawLimit * TotalLimitRatio),
-            PitchDegrees = Math.Clamp(pitch, -pitchLimit * TotalLimitRatio, pitchLimit * TotalLimitRatio),
+            YawDegrees = Math.Clamp(yaw, -yawLimit * totalLimit, yawLimit * totalLimit),
+            PitchDegrees = Math.Clamp(pitch, -pitchLimit * totalLimit, pitchLimit * totalLimit),
         };
     }
 
@@ -249,11 +254,12 @@ public static class PerspectiveLayout
         double left,
         double top,
         double width,
-        double height)
+        double height,
+        double mouseDeltaRatio = DefaultMouseDeltaRatio)
     {
         var (horizontal, vertical) = NormalizeCursor(cursorX, cursorY, left, top, width, height);
         var proximity = Proximity(cursorX, cursorY, left, top, width, height);
-        return Compose(basePose, yawMax, pitchMax, horizontal, vertical, proximity);
+        return Compose(basePose, yawMax, pitchMax, horizontal, vertical, proximity, mouseDeltaRatio);
     }
 
     /// <summary>
@@ -264,9 +270,10 @@ public static class PerspectiveLayout
     public static double EnvelopeAngularStepDegrees(
         PerspectivePose basePose,
         double yawMax,
-        double pitchMax)
+        double pitchMax,
+        double mouseDeltaRatio = DefaultMouseDeltaRatio)
     {
-        var domain = ResolveEnvelopeDomain(basePose, yawMax, pitchMax);
+        var domain = ResolveEnvelopeDomain(basePose, yawMax, pitchMax, mouseDeltaRatio);
         var steps = EnvelopeSamplesPerAxis - 1;
         return Math.Max(
             (domain.YawHigh - domain.YawLow) / steps,
@@ -275,9 +282,9 @@ public static class PerspectiveLayout
 
     /// <summary>
     /// Samples every pose the mouse can reach from <paramref name="basePose"/>:
-    /// the angle box base ± <see cref="MouseDeltaRatio"/> of each limit,
-    /// clamped to the <see cref="TotalLimitRatio"/> total ceiling, with the
-    /// base roll and strength. Besides a dense grid over that box the samples
+    /// the angle box base ± <paramref name="mouseDeltaRatio"/> of each limit,
+    /// clamped to the (1 + ratio) total ceiling, with the base roll and
+    /// strength. Besides a dense grid over that box the samples
     /// include the zero-angle rows (where |sin| turns) and the curve where the
     /// projection switches from its strength distance to the eye-clearance
     /// floor (the exact non-smooth locus of <see cref="PerspectiveDistance"/>,
@@ -292,9 +299,10 @@ public static class PerspectiveLayout
         double pitchMax,
         double perspectiveWidth,
         double depthWidth,
-        double depthHeight)
+        double depthHeight,
+        double mouseDeltaRatio = DefaultMouseDeltaRatio)
     {
-        var domain = ResolveEnvelopeDomain(basePose, yawMax, pitchMax);
+        var domain = ResolveEnvelopeDomain(basePose, yawMax, pitchMax, mouseDeltaRatio);
         var roll = basePose.RollDegrees;
         var strength = basePose.PerspectiveStrength;
         var poses = new List<PerspectivePose>(
@@ -421,16 +429,22 @@ public static class PerspectiveLayout
     }
 
     private static (double BaseYaw, double BasePitch, double YawLow, double YawHigh, double PitchLow, double PitchHigh)
-        ResolveEnvelopeDomain(PerspectivePose basePose, double yawMax, double pitchMax)
+        ResolveEnvelopeDomain(
+            PerspectivePose basePose,
+            double yawMax,
+            double pitchMax,
+            double mouseDeltaRatio)
     {
         var yawLimit = Math.Max(0, yawMax);
         var pitchLimit = Math.Max(0, pitchMax);
-        var yawCeiling = yawLimit * TotalLimitRatio;
-        var pitchCeiling = pitchLimit * TotalLimitRatio;
+        var ratio = ClampRatio(mouseDeltaRatio);
+        var totalLimit = 1 + ratio;
+        var yawCeiling = yawLimit * totalLimit;
+        var pitchCeiling = pitchLimit * totalLimit;
         var baseYaw = Math.Clamp(basePose.YawDegrees, -yawCeiling, yawCeiling);
         var basePitch = Math.Clamp(basePose.PitchDegrees, -pitchCeiling, pitchCeiling);
-        var yawSpan = yawLimit * MouseDeltaRatio;
-        var pitchSpan = pitchLimit * MouseDeltaRatio;
+        var yawSpan = yawLimit * ratio;
+        var pitchSpan = pitchLimit * ratio;
         return (
             baseYaw,
             basePitch,
@@ -439,6 +453,9 @@ public static class PerspectiveLayout
             Math.Clamp(basePitch - pitchSpan, -pitchCeiling, pitchCeiling),
             Math.Clamp(basePitch + pitchSpan, -pitchCeiling, pitchCeiling));
     }
+
+    private static double ClampRatio(double mouseDeltaRatio) =>
+        Math.Clamp(mouseDeltaRatio, 0, MaxMouseDeltaRatio);
 
     private static double Lerp(double low, double high, int index, int last) =>
         low + (high - low) * index / last;

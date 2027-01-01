@@ -427,10 +427,83 @@ public class AppConfigTests
         var config = AppConfig.CreateDefault();
         Assert.True(config.Animation.Perspective3D);
         Assert.False(config.Animation.PerspectiveParallax);
+        Assert.Equal(0.3, config.Animation.PerspectiveParallaxAmount);
         Assert.Equal(30, config.Animation.PerspectiveYawMax);
         Assert.Equal(20, config.Animation.PerspectivePitchMax);
         Assert.Equal(15, config.Animation.PerspectiveRollMax);
         Assert.Equal(1, config.Animation.PerspectiveStrength);
+    }
+
+    [Theory]
+    [InlineData(0.05, 0.1)]
+    [InlineData(0.1, 0.1)]
+    [InlineData(0.65, 0.65)]
+    [InlineData(1.0, 1.0)]
+    [InlineData(1.5, 1.0)]
+    public void Normalize_ClampsPerspectiveParallaxAmount(double input, double expected)
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveParallaxAmount = input;
+
+        config.Normalize();
+
+        Assert.Equal(expected, config.Animation.PerspectiveParallaxAmount, 9);
+    }
+
+    [Fact]
+    public void Normalize_NonFinitePerspectiveParallaxAmount_FallsBackToDefault()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveParallaxAmount = double.NaN;
+
+        config.Normalize();
+
+        Assert.Equal(0.3, config.Animation.PerspectiveParallaxAmount, 9);
+    }
+
+    [Fact]
+    public void Clone_CopiesPerspectiveParallaxAmount()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveParallaxAmount = 0.85;
+
+        Assert.Equal(0.85, config.Clone().Animation.PerspectiveParallaxAmount, 9);
+    }
+
+    [Fact]
+    public void LegacyJson_MissingPerspectiveParallaxAmount_DefaultsToThirtyPercent()
+    {
+        const string json = """
+            { "animation": { "perspectiveParallax": true } }
+            """;
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        config.Normalize();
+
+        Assert.True(config.Animation.PerspectiveParallax);
+        Assert.Equal(0.3, config.Animation.PerspectiveParallaxAmount, 9);
+    }
+
+    [Fact]
+    public void PerspectiveParallaxAmount_PersistsThroughConfigSerialization()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveParallax = true;
+        config.Animation.PerspectiveParallaxAmount = 0.75;
+
+        var json = ConfigStore.Serialize(config);
+        Assert.Contains("\"perspectiveParallaxAmount\": 0.75", json);
+
+        var reloaded = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+            })!;
+        reloaded.Normalize();
+
+        Assert.Equal(0.75, reloaded.Animation.PerspectiveParallaxAmount, 9);
     }
 
     [Theory]

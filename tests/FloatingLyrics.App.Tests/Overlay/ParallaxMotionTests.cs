@@ -58,6 +58,23 @@ public class ParallaxMotionTests
         Assert.Equal(Strength, motion.Target.PerspectiveStrength, 9);
     }
 
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(1.0)]
+    public void Target_UsesTheConfiguredParallaxAmount(double amount)
+    {
+        var plan = CreatePlan(new Rect(50, 30, 100, 40));
+        var motion = new ParallaxMotion(plan, CreateAnimation(perspectiveParallaxAmount: amount));
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
+
+        Assert.True(motion.NeedsFrame);
+        Assert.Equal(YawMax * amount, motion.Target.YawDegrees, 9);
+        Assert.Equal(0, motion.Target.PitchDegrees, 9);
+        Assert.Equal(Strength, motion.Target.PerspectiveStrength, 9);
+    }
+
     [Fact]
     public void CursorFarAway_DoesNotTiltTheLine()
     {
@@ -578,7 +595,8 @@ public class ParallaxMotionTests
 
     private static AnimationSettings CreateAnimation(
         bool perspectiveParallax = true,
-        bool perspective3D = false) => new(
+        bool perspective3D = false,
+        double perspectiveParallaxAmount = 0.3) => new(
         Elastic: true,
         Rotate: false,
         FlyIn: true,
@@ -600,7 +618,8 @@ public class ParallaxMotionTests
         GlitchPersistentEffects: [],
         GlitchIntensity: 0.5,
         GlitchIntervalSeconds: 7,
-        PerspectiveParallax: perspectiveParallax);
+        PerspectiveParallax: perspectiveParallax,
+        PerspectiveParallaxAmount: perspectiveParallaxAmount);
 
     private static bool MatrixClose(Matrix3D left, Matrix3D right) =>
         Math.Abs(left.M11 - right.M11) < 1e-9

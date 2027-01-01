@@ -318,7 +318,8 @@ public static class LineLayoutBuilder
                 animation.PerspectivePitchMax,
                 layoutWidth,
                 planeWidth,
-                planeHeight);
+                planeHeight,
+                animation.PerspectiveParallaxAmount);
             foreach (var sample in samples)
             {
                 var sampleMatrix = PerspectiveProjection.CreateMatrix(
@@ -346,7 +347,8 @@ public static class LineLayoutBuilder
             var stepRadians = PerspectiveLayout.EnvelopeAngularStepDegrees(
                 pose,
                 animation.PerspectiveYawMax,
-                animation.PerspectivePitchMax) * (Math.PI / 180);
+                animation.PerspectivePitchMax,
+                animation.PerspectiveParallaxAmount) * (Math.PI / 180);
             var diagonal = Math.Sqrt(
                 contentBounds.Width * contentBounds.Width
                 + contentBounds.Height * contentBounds.Height);

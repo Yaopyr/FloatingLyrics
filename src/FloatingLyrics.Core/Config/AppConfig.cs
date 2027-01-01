@@ -116,6 +116,12 @@ public sealed class AnimationConfig
 
     public bool PerspectiveParallax { get; set; }
 
+    /// <summary>
+    /// Mouse parallax amount: 0.1–1.0 (10%–100% of the yaw/pitch slider limits).
+    /// Missing from older config files, so it falls back to the 0.3 default.
+    /// </summary>
+    public double PerspectiveParallaxAmount { get; set; } = 0.3;
+
     public double PerspectiveYawMax { get; set; } = 30;
 
     public double PerspectivePitchMax { get; set; } = 20;
@@ -262,6 +268,7 @@ public sealed class AppConfig
             FadeOutMs = Animation.FadeOutMs,
             Perspective3D = Animation.Perspective3D,
             PerspectiveParallax = Animation.PerspectiveParallax,
+            PerspectiveParallaxAmount = Animation.PerspectiveParallaxAmount,
             PerspectiveYawMax = Animation.PerspectiveYawMax,
             PerspectivePitchMax = Animation.PerspectivePitchMax,
             PerspectiveRollMax = Animation.PerspectiveRollMax,
@@ -353,6 +360,12 @@ public sealed class AppConfig
         // false (off). Normalising it here keeps every perspective field
         // explicitly covered by Normalize while preserving the loaded value.
         animation.PerspectiveParallax = animation.PerspectiveParallax is true;
+        if (double.IsNaN(animation.PerspectiveParallaxAmount))
+        {
+            animation.PerspectiveParallaxAmount = 0.3;
+        }
+
+        animation.PerspectiveParallaxAmount = Math.Clamp(animation.PerspectiveParallaxAmount, 0.1, 1);
         animation.PerspectiveYawMax = Math.Clamp(animation.PerspectiveYawMax, 0, 60);
         animation.PerspectivePitchMax = Math.Clamp(animation.PerspectivePitchMax, 0, 40);
         animation.PerspectiveRollMax = Math.Clamp(animation.PerspectiveRollMax, 0, 20);

@@ -66,7 +66,9 @@ public class PerspectiveLayoutTests
     [Fact]
     public void Compose_ZeroBase_AddsAtMost30PercentOfTheSliderLimit()
     {
-        Assert.Equal(0.3, PerspectiveLayout.MouseDeltaRatio, 12);
+        Assert.Equal(0.3, PerspectiveLayout.DefaultMouseDeltaRatio, 12);
+        Assert.Equal(0.1, PerspectiveLayout.MinMouseDeltaRatio, 12);
+        Assert.Equal(1.0, PerspectiveLayout.MaxMouseDeltaRatio, 12);
         var rest = PerspectiveLayout.RestPose(0.6);
 
         var right = PerspectiveLayout.Compose(rest, 30, 20, 1, 0, 1);
@@ -187,22 +189,48 @@ public class PerspectiveLayoutTests
     }
 
     [Fact]
-    public void Compose_WithARandomBase_ClampsTheTotalAngleTo150PercentAndKeepsRollAndStrength()
+    public void Compose_WithARandomBase_ClampsAtTheDynamicCeilingAndKeepsRollAndStrength()
     {
         var basePose = new PerspectivePose(50, -30, 7, 0.45);
 
-        // yawMax 40 -> span +-12, total limit +-60; pitchMax 20 -> span +-6, total limit +-30.
+        // yawMax 40, ratio 0.3 -> span +-12, ceiling (1 + 0.3) * 40 = +-52;
+        // pitchMax 20 -> span +-6, ceiling +-26.
         var pushed = PerspectiveLayout.Compose(basePose, 40, 20, 1, 1, 1);
-        Assert.Equal(60, pushed.YawDegrees, 9);
-        Assert.Equal(-30, pushed.PitchDegrees, 9);
+        Assert.Equal(52, pushed.YawDegrees, 9);
+        Assert.Equal(-26, pushed.PitchDegrees, 9);
         Assert.Equal(7, pushed.RollDegrees, 9);
         Assert.Equal(0.45, pushed.PerspectiveStrength, 9);
 
+        // Pulling back stays inside the ceiling and reaches the unclamped values.
         var pulledBack = PerspectiveLayout.Compose(basePose, 40, 20, -1, -1, 1);
         Assert.Equal(38, pulledBack.YawDegrees, 9);
         Assert.Equal(-24, pulledBack.PitchDegrees, 9);
         Assert.Equal(7, pulledBack.RollDegrees, 9);
         Assert.Equal(0.45, pulledBack.PerspectiveStrength, 9);
+    }
+
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(1.0)]
+    public void Compose_UsesTheConfiguredMouseDeltaRatio(double ratio)
+    {
+        var rest = PerspectiveLayout.RestPose(0.7);
+        var right = PerspectiveLayout.Compose(rest, 30, 20, 1, 0, 1, ratio);
+        var below = PerspectiveLayout.Compose(rest, 30, 20, 0, 1, 1, ratio);
+        Assert.Equal(30 * ratio, right.YawDegrees, 9);
+        Assert.Equal(-20 * ratio, below.PitchDegrees, 9);
+
+        // Dual stack: a random base at the slider limit plus the full increment
+        // reaches (1 + ratio) times the limit in every direction.
+        var basePose = new PerspectivePose(30, -20, 4, 0.7);
+        var pushed = PerspectiveLayout.Compose(basePose, 30, 20, 1, 1, 1, ratio);
+        var pulled = PerspectiveLayout.Compose(basePose, 30, 20, -1, -1, 1, ratio);
+        Assert.Equal(30 * (1 + ratio), pushed.YawDegrees, 9);
+        Assert.Equal(-20 * (1 + ratio), pushed.PitchDegrees, 9);
+        Assert.Equal(30 * (1 - ratio), pulled.YawDegrees, 9);
+        Assert.Equal(-20 * (1 - ratio), pulled.PitchDegrees, 9);
+        Assert.Equal(4, pushed.RollDegrees, 9);
+        Assert.Equal(0.7, pushed.PerspectiveStrength, 9);
     }
 
     [Fact]
@@ -376,22 +404,44 @@ public class PerspectiveLayoutTests
     }
 
     [Fact]
-    public void EnvelopePoses_ClampsAtThe150PercentTotalLimit()
+    public void EnvelopePoses_ClampsAtTheDynamicTotalCeiling()
     {
         var basePose = new PerspectivePose(55, -28, 3, 0.8);
 
-        // yawMax 40 -> span 20, limit +-60 (55 + 20 would pass it);
-        // pitchMax 20 -> span 10, limit +-30 (-28 - 10 would pass it).
+        // yawMax 40, ratio 0.3 -> span 12, ceiling (1 + 0.3) * 40 = 52 (55 + 12
+        // would pass it); pitchMax 20 -> span 6, ceiling -26 (-28 would already
+        // pass it, so the base pitch clamps to -26 before its +-6 box).
         var poses = PerspectiveLayout.EnvelopePoses(basePose, 40, 20, 400, 800, 300);
 
         Assert.All(poses, pose =>
         {
-            Assert.InRange(pose.YawDegrees, 35 - 1e-9, 60 + 1e-9);
-            Assert.InRange(pose.PitchDegrees, -30 - 1e-9, -18 + 1e-9);
+            Assert.InRange(pose.YawDegrees, 40 - 1e-9, 52 + 1e-9);
+            Assert.InRange(pose.PitchDegrees, -26 - 1e-9, -20 + 1e-9);
         });
-        Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees - 60) < 1e-9);
-        Assert.Contains(poses, pose => Math.Abs(pose.PitchDegrees + 30) < 1e-9);
-        Assert.Contains(poses, pose => Near(pose, basePose));
+        Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees - 52) < 1e-9);
+        Assert.Contains(poses, pose => Math.Abs(pose.PitchDegrees + 26) < 1e-9);
+        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(52, -26, 3, 0.8)));
+    }
+
+    [Theory]
+    [InlineData(0.1)]
+    [InlineData(1.0)]
+    public void EnvelopeAndStep_ScaleWithTheConfiguredMouseDeltaRatio(double ratio)
+    {
+        var basePose = PerspectiveLayout.Resolve(60, 40, 20, 1, 1, 1, 1);
+        var poses = PerspectiveLayout.EnvelopePoses(basePose, 60, 40, 600, 1200, 400, ratio);
+        var maxYaw = 60 * (1 + ratio);
+        var minPitch = -40 * (1 + ratio);
+
+        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(maxYaw, minPitch, 20, 1)));
+        Assert.All(poses, pose =>
+        {
+            Assert.InRange(pose.YawDegrees, 60 * (1 - ratio) - 1e-9, maxYaw + 1e-9);
+            Assert.InRange(pose.PitchDegrees, minPitch - 1e-9, -40 * (1 - ratio) + 1e-9);
+        });
+
+        // The reachable yaw box is 2 * ratio * 60 wide, split into 32 steps.
+        Assert.Equal(120 * ratio / 32, PerspectiveLayout.EnvelopeAngularStepDegrees(basePose, 60, 40, ratio), 9);
     }
 
     [Fact]

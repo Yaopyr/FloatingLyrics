@@ -24,6 +24,7 @@ internal sealed class ParallaxMotion
     private readonly PerspectivePose _basePose;
     private readonly double _yawMax;
     private readonly double _pitchMax;
+    private readonly double _mouseDeltaRatio;
     private readonly Rect _visibleRect;
     private PerspectivePose _current;
     private PerspectivePose _target;
@@ -37,8 +38,10 @@ internal sealed class ParallaxMotion
         _basePose = plan.BasePose;
         _yawMax = animation.PerspectiveYawMax;
         _pitchMax = animation.PerspectivePitchMax;
+        _mouseDeltaRatio = Math.Clamp(animation.PerspectiveParallaxAmount, 0, 1);
         _visibleRect = plan.VisibleRectDip;
         Active = animation.PerspectiveParallax
+            && _mouseDeltaRatio > 0
             && plan.PerspectiveEnabled
             && _visibleRect.Width > 0
             && _visibleRect.Height > 0;
@@ -88,7 +91,8 @@ internal sealed class ParallaxMotion
             _visibleRect.X,
             _visibleRect.Y,
             _visibleRect.Width,
-            _visibleRect.Height);
+            _visibleRect.Height,
+            _mouseDeltaRatio);
         if (SamePose(target, _target))
         {
             return false;

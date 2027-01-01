@@ -485,6 +485,37 @@
                             </Grid>
                         </StackPanel>
 
+                        <StackPanel x:Name="PerspectiveParallaxAmountRow" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="84" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="22" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="鼠标视差幅度" Style="{StaticResource RowLabelStyle}" />
+                                <Slider x:Name="PerspectiveParallaxAmountSlider"
+                                        Grid.Column="1"
+                                        Margin="6,0"
+                                        Minimum="10"
+                                        Maximum="100"
+                                        TickFrequency="1"
+                                        IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="鼠标视差幅度" />
+                                <hc:NumericUpDown x:Name="PerspectiveParallaxAmountBox"
+                                                  Grid.Column="2"
+                                                  Height="24"
+                                                  Minimum="10"
+                                                  Maximum="100"
+                                                  Increment="1"
+                                                  DecimalPlaces="0"
+                                                  ValueFormat="0"
+                                                  VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
+                            </Grid>
+                        </StackPanel>
+
                         <TextBlock x:Name="PerspectiveHint"
                                    Text="需开启『3D 透视』或『鼠标视差透视』"
                                    Style="{StaticResource HintStyle}" />

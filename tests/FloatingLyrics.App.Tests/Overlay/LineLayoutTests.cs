@@ -775,6 +775,44 @@ public class LineLayoutTests
     }
 
     [StaFact]
+    public void MouseEnvelope_ScalesWithConfiguredParallaxAmount()
+    {
+        var animation = CreateAnimation(
+            perspective3D: true,
+            perspectiveParallax: true,
+            perspectiveStrength: 1) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+            PerspectiveRollMax = 20,
+        };
+        var draws = new[] { 1.0, 1.0, 1.0 };
+        var line = CreateLine("你好世界");
+        var low = BuildLinePlan(
+            line,
+            CreateStyle(),
+            animation with { PerspectiveParallaxAmount = 0.1 },
+            motionAllowed: true,
+            random: new SequenceRandom(draws));
+        var high = BuildLinePlan(
+            line,
+            CreateStyle(),
+            animation with { PerspectiveParallaxAmount = 1.0 },
+            motionAllowed: true,
+            random: new SequenceRandom(draws));
+
+        Assert.Equal(low.BasePose, high.BasePose);
+        Assert.True(high.ContentSize.Width > low.ContentSize.Width);
+        Assert.True(high.ContentSize.Height > low.ContentSize.Height);
+
+        var extreme = PerspectiveLayout.Compose(high.BasePose, 60, 40, 1, 1, 1, 1.0);
+        Assert.Equal(120, extreme.YawDegrees, 9);
+        Assert.Equal(-80, extreme.PitchDegrees, 9);
+        AssertProjectedContentInside(high, extreme);
+        AssertEveryCursorSampleInsideContent(high, 60, 40, steps: 101, mouseDeltaRatio: 1.0);
+    }
+
+    [StaFact]
     public void MouseEnvelope_HoldsUnderADenseCursorGridForFlatLongLinesAtMaxSliders()
     {
         var animation = CreateAnimation(
@@ -1155,7 +1193,8 @@ public class LineLayoutTests
         LineLayoutPlan plan,
         double yawMax,
         double pitchMax,
-        int steps)
+        int steps,
+        double mouseDeltaRatio = 0.3)
     {
         var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);
         Point[] corners =
@@ -1172,7 +1211,14 @@ public class LineLayoutTests
             for (var j = 0; j <= steps; j++)
             {
                 var vertical = -1 + 2.0 * j / steps;
-                var pose = PerspectiveLayout.Compose(plan.BasePose, yawMax, pitchMax, horizontal, vertical, 1);
+                var pose = PerspectiveLayout.Compose(
+                    plan.BasePose,
+                    yawMax,
+                    pitchMax,
+                    horizontal,
+                    vertical,
+                    1,
+                    mouseDeltaRatio);
                 var matrix = PerspectiveProjection.BuildPlaneToWindow(plan, pose);
                 foreach (var corner in corners)
                 {
@@ -1297,7 +1343,8 @@ public class LineLayoutTests
         bool perspectiveParallax = false,
         double perspectiveStrength = 0.6,
         double jitterPixels = 0,
-        double jitterDegrees = 0) => new(
+        double jitterDegrees = 0,
+        double perspectiveParallaxAmount = 0.3) => new(
         Elastic: true,
         Rotate: false,
         FlyIn: true,
@@ -1319,5 +1366,6 @@ public class LineLayoutTests
         GlitchPersistentEffects: [],
         GlitchIntensity: 0.5,
         GlitchIntervalSeconds: 7,
-        PerspectiveParallax: perspectiveParallax);
+        PerspectiveParallax: perspectiveParallax,
+        PerspectiveParallaxAmount: perspectiveParallaxAmount);
 }

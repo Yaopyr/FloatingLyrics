@@ -101,6 +101,7 @@ internal static class SettingsScopes
         target.FadeOutMs = source.FadeOutMs;
         target.Perspective3D = source.Perspective3D;
         target.PerspectiveParallax = source.PerspectiveParallax;
+        target.PerspectiveParallaxAmount = source.PerspectiveParallaxAmount;
         target.PerspectiveYawMax = source.PerspectiveYawMax;
         target.PerspectivePitchMax = source.PerspectivePitchMax;
         target.PerspectiveRollMax = source.PerspectiveRollMax;

@@ -65,7 +65,8 @@ internal static class LinePreparation
             animation.GlitchPersistentEffects,
             animation.GlitchIntensity,
             animation.GlitchIntervalSeconds,
-            animation.PerspectiveParallax);
+            animation.PerspectiveParallax,
+            animation.PerspectiveParallaxAmount);
     }
 
     /// <summary>

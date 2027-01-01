@@ -24,4 +24,5 @@ public sealed record AnimationSettings(
     IReadOnlyList<GlitchPersistentEffect> GlitchPersistentEffects,
     double GlitchIntensity,
     double GlitchIntervalSeconds,
-    bool PerspectiveParallax = false);
+    bool PerspectiveParallax = false,
+    double PerspectiveParallaxAmount = 0.3);

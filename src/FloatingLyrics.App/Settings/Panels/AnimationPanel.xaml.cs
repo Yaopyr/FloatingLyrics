@@ -90,6 +90,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         NumericRow.Wire(PerspectivePitchSlider, PerspectivePitchBox);
         NumericRow.Wire(PerspectiveRollSlider, PerspectiveRollBox);
         NumericRow.Wire(PerspectiveStrengthSlider, PerspectiveStrengthBox);
+        NumericRow.Wire(PerspectiveParallaxAmountSlider, PerspectiveParallaxAmountBox);
         NumericRow.Wire(FloatAmplitudeSlider, FloatAmplitudeBox);
         NumericRow.Wire(FloatSpeedSlider, FloatSpeedBox);
         NumericRow.Wire(ShakeAmplitudeSlider, ShakeAmplitudeBox);
@@ -107,6 +108,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         PerspectivePitchSlider.ValueChanged += OnSliderValueChanged;
         PerspectiveRollSlider.ValueChanged += OnSliderValueChanged;
         PerspectiveStrengthSlider.ValueChanged += OnSliderValueChanged;
+        PerspectiveParallaxAmountSlider.ValueChanged += OnSliderValueChanged;
         FloatAmplitudeSlider.ValueChanged += OnSliderValueChanged;
         FloatSpeedSlider.ValueChanged += OnSliderValueChanged;
         ShakeAmplitudeSlider.ValueChanged += OnSliderValueChanged;
@@ -179,6 +181,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         PerspectivePitchSlider.ValueChanged -= OnSliderValueChanged;
         PerspectiveRollSlider.ValueChanged -= OnSliderValueChanged;
         PerspectiveStrengthSlider.ValueChanged -= OnSliderValueChanged;
+        PerspectiveParallaxAmountSlider.ValueChanged -= OnSliderValueChanged;
         FloatAmplitudeSlider.ValueChanged -= OnSliderValueChanged;
         FloatSpeedSlider.ValueChanged -= OnSliderValueChanged;
         ShakeAmplitudeSlider.ValueChanged -= OnSliderValueChanged;
@@ -258,6 +261,8 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
             PerspectiveRollSlider.Value = Math.Clamp(animation.PerspectiveRollMax, 0, 20);
             PerspectiveStrengthSlider.Value =
                 Math.Clamp(animation.PerspectiveStrength * 100.0, 0, 100);
+            PerspectiveParallaxAmountSlider.Value =
+                Math.Clamp(animation.PerspectiveParallaxAmount * 100.0, 10, 100);
 
             MotionModeBox.SelectedValue = animation.MotionMode;
             FloatAmplitudeSlider.Value = Math.Clamp(animation.FloatAmplitude, 0, 16);
@@ -292,6 +297,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         SetRowEnabled(PerspectivePitchRow, perspective);
         SetRowEnabled(PerspectiveRollRow, perspective);
         SetRowEnabled(PerspectiveStrengthRow, perspective);
+        SetRowEnabled(PerspectiveParallaxAmountRow, animation.PerspectiveParallax);
         PerspectiveHint.Visibility = perspective ? Visibility.Collapsed : Visibility.Visible;
 
         var anyGlitch = animation.GlitchBurstEffects.Count > 0
@@ -362,6 +368,11 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         {
             var value = Math.Clamp(slider.Value / 100.0, 0, 1);
             _session.Update(config => config.Animation.PerspectiveStrength = value);
+        }
+        else if (ReferenceEquals(slider, PerspectiveParallaxAmountSlider))
+        {
+            var value = Math.Clamp(slider.Value / 100.0, 0.1, 1);
+            _session.Update(config => config.Animation.PerspectiveParallaxAmount = value);
         }
         else if (ReferenceEquals(slider, FloatAmplitudeSlider))
         {
