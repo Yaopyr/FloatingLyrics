@@ -181,14 +181,6 @@ public sealed class LyricConfig
 {
     public bool ShowTranslation { get; set; }
 
-    /// <summary>
-    /// Enables the word wipe: unsung glyph parts are fully transparent and the
-    /// glyph reveals itself left-to-right over the unit's singing window. When
-    /// off, a glyph appears whole the instant its unit is due, with the entry
-    /// bounce overlay (ADR-0010).
-    /// </summary>
-    public bool WordWipeEnabled { get; set; } = true;
-
     public double SyncOffsetSeconds { get; set; }
 
     /// <summary>
@@ -301,7 +293,6 @@ public sealed class AppConfig
         Lyrics = new LyricConfig
         {
             ShowTranslation = Lyrics.ShowTranslation,
-            WordWipeEnabled = Lyrics.WordWipeEnabled,
             SyncOffsetSeconds = Lyrics.SyncOffsetSeconds,
             Providers = [.. Lyrics.Providers],
         },
