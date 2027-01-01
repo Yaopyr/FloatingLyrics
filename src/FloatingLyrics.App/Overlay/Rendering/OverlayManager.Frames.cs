@@ -35,32 +35,6 @@ public sealed partial class OverlayManager
             line.Timeline.FrameVersion);
     }
 
-    /// <summary>
-    /// Preview lines have no engine behind them, so their wipe advances by the
-    /// wall clock elapsed since the preview line was shown, clamped to its
-    /// synthesized line window.
-    /// </summary>
-    private static TimeSpan? PreviewPosition(VisibleLine line, TimeSpan now)
-    {
-        if (line.ShownAt is not { } shownAt)
-        {
-            return null;
-        }
-
-        var elapsed = now - shownAt;
-        if (elapsed < TimeSpan.Zero)
-        {
-            elapsed = TimeSpan.Zero;
-        }
-
-        if (elapsed > line.Line.End)
-        {
-            elapsed = line.Line.End;
-        }
-
-        return elapsed;
-    }
-
     private bool TryRenderLine(
         VisibleLine line,
         TimeSpan now,
@@ -102,8 +76,6 @@ public sealed partial class OverlayManager
 
             foreach (var line in _frameLines)
             {
-                line.Timeline.SetLineProgress(line.Line, _playbackPositionProvider?.Invoke());
-
                 // A line whose animation is at rest and whose pixels are already on
                 // screen needs neither a sample nor a composite this frame.
                 if (!line.Timeline.HasActiveFrame
@@ -120,9 +92,6 @@ public sealed partial class OverlayManager
 
             if (_previewLine is not null)
             {
-                _previewLine.Timeline.SetLineProgress(
-                    _previewLine.Line,
-                    PreviewPosition(_previewLine, now));
                 if ((_previewLine.Timeline.HasActiveFrame
                         || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
                     && !TryRenderLine(_previewLine, now, deltaSeconds))

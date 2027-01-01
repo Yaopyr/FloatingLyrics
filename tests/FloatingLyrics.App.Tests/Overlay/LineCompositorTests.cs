@@ -271,99 +271,6 @@ public class LineCompositorTests
     }
 
     [StaFact]
-    public void FillZero_ClipsTheWholeGlyphToTransparent()
-    {
-        // ADR-0010: the unsung glyph carries no dim base, so fill 0 clips the
-        // whole glyph to alpha 0; the feather band cannot leak an edge.
-        var bitmap = CreateBitmap(4, 4, white: true);
-        var compositor = new LineCompositor(16, 16);
-        var pixels = new byte[16 * 16 * 4];
-
-        compositor.Render(
-            pixels,
-            16 * 4,
-            CreateGlyphPlan(bitmap),
-            CreateGlyphSample(fill: 0),
-            dpiScale: 1,
-            surfaceOpacity: 1);
-
-        Assert.All(pixels, value => Assert.Equal(0, value));
-    }
-
-    [StaFact]
-    public void FillOne_PaintsTheGlyphAtFullBrightness()
-    {
-        var bitmap = CreateBitmap(4, 4, white: true);
-        var compositor = new LineCompositor(16, 16);
-        var pixels = new byte[16 * 16 * 4];
-
-        compositor.Render(
-            pixels,
-            16 * 4,
-            CreateGlyphPlan(bitmap),
-            CreateGlyphSample(fill: 1),
-            dpiScale: 1,
-            surfaceOpacity: 1);
-
-        AssertPixel(pixels, 16, 1, 1, 255, 255, 255, 255);
-    }
-
-    [StaFact]
-    public void FillHalf_WipesBrightLeftSide_KeepsRightSideTransparent()
-    {
-        var bitmap = CreateBitmap(8, 1, white: true);
-        var compositor = new LineCompositor(16, 4);
-        var pixels = new byte[16 * 4 * 4];
-
-        compositor.Render(
-            pixels,
-            16 * 4,
-            CreateGlyphPlan(bitmap),
-            CreateGlyphSample(fill: 0.5),
-            dpiScale: 1,
-            surfaceOpacity: 1);
-
-        // uv 0.06 (left) sits clear of the feather band: bright.
-        AssertPixel(pixels, 16, 0, 0, 255, 255, 255, 255);
-        // uv 0.94 (right) is fully on the unsung side: transparent.
-        AssertPixel(pixels, 16, 7, 0, 0, 0, 0, 0);
-    }
-
-    [StaFact]
-    public void FillHalf_RotatedQuad_HasBrightSungSideAndNoDimBand()
-    {
-        var bitmap = CreateBitmap(8, 1, white: true);
-        var compositor = new LineCompositor(16, 4);
-        var pixels = new byte[16 * 4 * 4];
-
-        var frame = new GlyphFrame(1, 10, 0, 0, 1, true, false, 0.5);
-        compositor.Render(
-            pixels,
-            16 * 4,
-            CreateGlyphPlan(bitmap),
-            new LineSample([frame]),
-            dpiScale: 1,
-            surfaceOpacity: 1);
-
-        var bright = false;
-        var transparent = false;
-        for (var i = 3; i < pixels.Length; i += 4)
-        {
-            if (pixels[i] > 240)
-            {
-                bright = true;
-            }
-            else if (pixels[i] == 0)
-            {
-                transparent = true;
-            }
-        }
-
-        Assert.True(bright);
-        Assert.True(transparent);
-    }
-
-    [StaFact]
     public void TransparentBitmap_LeavesTheBufferClear()
     {
         var bitmap = CreateBitmap(4, 4, white: false);
@@ -655,9 +562,9 @@ public class LineCompositorTests
             new Size(width, height));
     }
 
-    private static LineSample CreateGlyphSample(double glyphOpacity = 1, double fill = 1) =>
+    private static LineSample CreateGlyphSample(double glyphOpacity = 1) =>
         new(
-            [new GlyphFrame(1, 0, 0, 0, glyphOpacity, true, false, fill)]);
+            [new GlyphFrame(1, 0, 0, 0, glyphOpacity, true)]);
 
     private static LineSample CreateLine() => new([]);
 

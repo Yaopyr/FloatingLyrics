@@ -453,19 +453,6 @@
                                           Style="{DynamicResource ToggleButtonSwitch}"
                                           AutomationProperties.Name="翻译副行" />
                         </Grid>
-
-                        <Grid Margin="0,0,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="逐字擦亮" Style="{StaticResource RowLabelStyle}" />
-                            <ToggleButton x:Name="WordWipeToggle"
-                                          Grid.Column="1"
-                                          VerticalAlignment="Center"
-                                          Style="{DynamicResource ToggleButtonSwitch}"
-                                          AutomationProperties.Name="逐字擦亮" />
-                        </Grid>
                     </StackPanel>
                 </Border>
 

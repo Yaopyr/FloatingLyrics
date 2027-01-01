@@ -37,10 +37,10 @@ public class StageRendererTests
         renderer.Rebuild(AppConfig.CreateDefault());
         var buffer = new byte[Stride * Height];
 
-        // The stage anchors StartedAt to the first frame; at that instant every
-        // unit is fill 0 and the unsung glyphs are fully transparent (ADR-0010).
-        // Bootstrap once at Zero, then sample a short tick later so the popped
-        // unit leaves its sung side in the measured frame.
+        // The stage anchors StartedAt to the first frame; at that instant the
+        // not-yet-due glyphs are still hidden. Bootstrap once at Zero, then
+        // sample a short tick later so the popped unit leaves its ink in the
+        // measured frame.
         renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride);
         var rendered = renderer.RenderFrame(TimeSpan.FromMilliseconds(60), 0, buffer, Stride);
 
@@ -225,7 +225,7 @@ public class StageRendererTests
         Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
 
         // Jump past the synthetic line End (5 s) so every unit has finished
-        // wiping and the line rests in its hold phase (before HoldUntil ≈ 6.24 s).
+        // popping and the line rests in its hold phase (before HoldUntil ≈ 6.24 s).
         Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, Stride));
         var snapshot = (byte[])buffer.Clone();
 

@@ -87,7 +87,6 @@ internal static class SettingsScopes
         target.FontSizeVariationMode = source.FontSizeVariationMode;
 
         config.Lyrics.ShowTranslation = defaults.Lyrics.ShowTranslation;
-        config.Lyrics.WordWipeEnabled = defaults.Lyrics.WordWipeEnabled;
 
         // ColorGlow is stored under Animation but shown in the appearance section.
         config.Animation.ColorGlow = defaults.Animation.ColorGlow;
@@ -156,7 +155,7 @@ internal static class SettingsScopes
 
     private static void ResetLyrics(AppConfig config, AppConfig defaults)
     {
-        // ShowTranslation and WordWipeEnabled belong to the appearance scope.
+        // ShowTranslation belongs to the appearance scope.
         config.Lyrics.SyncOffsetSeconds = defaults.Lyrics.SyncOffsetSeconds;
     }
 }

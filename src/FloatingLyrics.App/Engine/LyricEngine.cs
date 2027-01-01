@@ -129,22 +129,6 @@ public sealed class LyricEngine : IDisposable
         });
     }
 
-    /// <summary>
-    /// Current song playback position including the sync offset, or null when
-    /// no document or sample is loaded. Pause and the safe no-progress mode
-    /// keep the last known position frozen; this method never extrapolates the
-    /// song position on its own.
-    /// </summary>
-    public TimeSpan? GetPlaybackPosition()
-    {
-        if (_document is null || _currentSample is null)
-        {
-            return null;
-        }
-
-        return _clock.GetPosition(DateTimeOffset.Now) + CurrentOffset();
-    }
-
     public void RematchCurrentSong()
     {
         Dispatch(() =>

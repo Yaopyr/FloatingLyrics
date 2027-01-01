@@ -1046,65 +1046,9 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
-    public void SetLineProgress_FillsFollowUnitSingingWindows()
+    public void UnpoppedGlyph_RemainsHiddenUntilItsUnitPops()
     {
-        var line = new LyricLine(
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(4),
-            "AB C",
-            null,
-            [
-                new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(2)),
-                new LyricUnit("C", TimeSpan.FromSeconds(2), false, TimeSpan.FromSeconds(4)),
-            ]);
-        var timeline = CreateTimeline(CreatePlan(2));
-
-        timeline.SetLineProgress(line, TimeSpan.FromSeconds(1));
-        var first = timeline.Sample(Zero, 0).Glyphs;
-        Assert.Equal(0.5, first[0].Fill, 9);
-        Assert.Equal(0, first[1].Fill, 9);
-
-        timeline.SetLineProgress(line, TimeSpan.FromSeconds(3));
-        var second = timeline.Sample(Zero, 0).Glyphs;
-        Assert.Equal(1, second[0].Fill, 9);
-        Assert.Equal(0.5, second[1].Fill, 9);
-    }
-
-    [StaFact]
-    public void SetLineProgress_NullPosition_ShowsWholeLineAtFullFill()
-    {
-        // ADR-0010: with no usable playback position the whole line shows at
-        // normal brightness instead of holding every glyph hidden.
-        var timeline = CreateTimeline(CreatePlan(2));
-
-        timeline.SetLineProgress(null, null);
-        var glyphs = timeline.Sample(Zero, 0).Glyphs;
-
-        Assert.All(glyphs, glyph => Assert.Equal(1, glyph.Fill, 9));
-    }
-
-    [StaFact]
-    public void SetLineProgress_NullPosition_ShowsWholeLineEvenWhenWipeOn()
-    {
-        var line = new LyricLine(
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(4),
-            "AB",
-            null,
-            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
-        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: true);
-
-        timeline.SetLineProgress(line, null);
-        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
-
-        Assert.Equal(1, glyph.Fill, 9);
-        Assert.True(glyph.Visible);
-    }
-
-    [StaFact]
-    public void WordWipeDisabled_UnpoppedGlyph_RemainsHiddenUntilItsUnitPops()
-    {
-        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: false);
+        var timeline = CreateTimeline(CreatePlan(1));
 
         var glyph = timeline.Sample(Zero, 0).Glyphs[0];
 
@@ -1113,77 +1057,15 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
-    public void WordWipeDisabled_PoppedGlyph_AppearsWholeAtFullFill()
+    public void PoppedGlyph_AppearsWholeAtFullOpacity()
     {
-        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: false);
+        var timeline = CreateTimeline(CreatePlan(1));
 
         timeline.Pop(0, false, Zero);
         var glyph = timeline.Sample(Zero, 0).Glyphs[0];
 
         Assert.True(glyph.Visible);
         Assert.Equal(1, glyph.Opacity, 9);
-        Assert.Equal(1, glyph.Fill, 9);
-    }
-
-    [StaFact]
-    public void WordWipeDisabled_PositionChange_DoesNotHoldTheFrameLoop()
-    {
-        var line = new LyricLine(
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(4),
-            "AB",
-            null,
-            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
-        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: false);
-        timeline.Pop(0, false, Zero);
-
-        timeline.SetLineProgress(line, TimeSpan.Zero);
-        timeline.Sample(Zero, 0);
-        timeline.SetLineProgress(line, TimeSpan.FromSeconds(2));
-        timeline.Sample(TimeSpan.FromSeconds(2), 0);
-
-        Assert.False(timeline.HasActiveFrame);
-    }
-
-    [StaFact]
-    public void HasActiveFrame_WipeInProgress_KeepsTheFrameLoopAlive()
-    {
-        var line = new LyricLine(
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(4),
-            "AB",
-            null,
-            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
-        var timeline = CreateTimeline(CreatePlan(1));
-
-        timeline.SetLineProgress(line, TimeSpan.FromSeconds(2));
-        timeline.Sample(Zero, 0);
-        Assert.True(timeline.HasActiveFrame);
-
-        timeline.SetLineProgress(line, TimeSpan.FromSeconds(4));
-        timeline.Sample(Zero, 0);
-        Assert.False(timeline.HasActiveFrame);
-    }
-
-    [StaFact]
-    public void HasActiveFrame_StaticPosition_DoesNotKeepWipeLoopAlive()
-    {
-        var line = new LyricLine(
-            TimeSpan.Zero,
-            TimeSpan.FromSeconds(4),
-            "AB",
-            null,
-            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
-        var timeline = CreateTimeline(CreatePlan(1));
-
-        timeline.SetLineProgress(line, TimeSpan.FromSeconds(2));
-        timeline.Sample(Zero, 0);
-        Assert.True(timeline.HasActiveFrame);
-
-        // A paused or repeated same-time sample has a static boundary, so the
-        // wipe must not keep the frame loop alive.
-        timeline.Sample(Zero, 0);
-        Assert.False(timeline.HasActiveFrame);
     }
 
     [StaFact]
@@ -1211,8 +1093,7 @@ public class LineAnimationTimelineTests
             null,
             [new LyricUnit("字", TimeSpan.Zero, false, TimeSpan.FromMilliseconds(500))]);
         // 500 ms * 0.8 = 400 ms; speed 2 halves it to 200 ms.
-        var timeline = CreateTimeline(CreatePlan(1), CreateAnimation(speed: 2));
-        timeline.SetLineProgress(line, TimeSpan.Zero);
+        var timeline = CreateTimeline(CreatePlan(1), CreateAnimation(speed: 2), line: line);
 
         timeline.Pop(0, true, Zero);
         timeline.Sample(TimeSpan.FromMilliseconds(100), 0);
@@ -1249,8 +1130,8 @@ public class LineAnimationTimelineTests
         AnimationSettings? animation = null,
         bool motionAllowed = false,
         int seed = 1234,
-        bool wordWipeEnabled = true) =>
-        new(plan, animation ?? CreateAnimation(), motionAllowed, seed, wordWipeEnabled: wordWipeEnabled);
+        LyricLine? line = null) =>
+        new(plan, animation ?? CreateAnimation(), motionAllowed, seed, line: line);
 
     private static LineLayoutPlan CreatePlan(
         int glyphCount,
