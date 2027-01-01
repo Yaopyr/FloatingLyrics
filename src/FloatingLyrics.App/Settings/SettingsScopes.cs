@@ -100,6 +100,7 @@ internal static class SettingsScopes
         target.JitterDegrees = source.JitterDegrees;
         target.FadeOutMs = source.FadeOutMs;
         target.Perspective3D = source.Perspective3D;
+        target.PerspectiveParallax = source.PerspectiveParallax;
         target.PerspectiveYawMax = source.PerspectiveYawMax;
         target.PerspectivePitchMax = source.PerspectivePitchMax;
         target.PerspectiveRollMax = source.PerspectiveRollMax;

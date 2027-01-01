@@ -117,6 +117,8 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         MusicReactiveToggle.Unchecked += OnToggleChanged;
         Perspective3DToggle.Checked += OnToggleChanged;
         Perspective3DToggle.Unchecked += OnToggleChanged;
+        PerspectiveParallaxToggle.Checked += OnToggleChanged;
+        PerspectiveParallaxToggle.Unchecked += OnToggleChanged;
 
         MotionModeBox.SelectionChanged += OnSelectionChanged;
 
@@ -187,6 +189,8 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         MusicReactiveToggle.Unchecked -= OnToggleChanged;
         Perspective3DToggle.Checked -= OnToggleChanged;
         Perspective3DToggle.Unchecked -= OnToggleChanged;
+        PerspectiveParallaxToggle.Checked -= OnToggleChanged;
+        PerspectiveParallaxToggle.Unchecked -= OnToggleChanged;
 
         MotionModeBox.SelectionChanged -= OnSelectionChanged;
 
@@ -248,6 +252,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
                 Math.Clamp(animation.MusicReactiveIntensity * 100.0, 0, 30);
 
             Perspective3DToggle.IsChecked = animation.Perspective3D;
+            PerspectiveParallaxToggle.IsChecked = animation.PerspectiveParallax;
             PerspectiveYawSlider.Value = Math.Clamp(animation.PerspectiveYawMax, 0, 60);
             PerspectivePitchSlider.Value = Math.Clamp(animation.PerspectivePitchMax, 0, 40);
             PerspectiveRollSlider.Value = Math.Clamp(animation.PerspectiveRollMax, 0, 20);
@@ -282,7 +287,7 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         SetRowEnabled(MusicReactiveIntensityRow, music);
         MusicReactiveIntensityHint.Visibility = music ? Visibility.Collapsed : Visibility.Visible;
 
-        var perspective = animation.Perspective3D;
+        var perspective = animation.Perspective3D || animation.PerspectiveParallax;
         SetRowEnabled(PerspectiveYawRow, perspective);
         SetRowEnabled(PerspectivePitchRow, perspective);
         SetRowEnabled(PerspectiveRollRow, perspective);
@@ -401,6 +406,11 @@ public sealed partial class AnimationPanel : UserControl, IDisposable
         {
             var value = Perspective3DToggle.IsChecked == true;
             _session.Update(config => config.Animation.Perspective3D = value);
+        }
+        else if (ReferenceEquals(sender, PerspectiveParallaxToggle))
+        {
+            var value = PerspectiveParallaxToggle.IsChecked == true;
+            _session.Update(config => config.Animation.PerspectiveParallax = value);
         }
     }
 

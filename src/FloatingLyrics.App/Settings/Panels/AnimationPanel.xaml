@@ -349,6 +349,19 @@
                                           AutomationProperties.Name="3D 透视" />
                         </Grid>
 
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="鼠标视差透视" Style="{StaticResource RowLabelStyle}" />
+                            <ToggleButton x:Name="PerspectiveParallaxToggle"
+                                          Grid.Column="1"
+                                          VerticalAlignment="Center"
+                                          Style="{DynamicResource ToggleButtonSwitch}"
+                                          AutomationProperties.Name="鼠标视差透视" />
+                        </Grid>
+
                         <StackPanel x:Name="PerspectiveYawRow" Margin="0,0,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -473,7 +486,7 @@
                         </StackPanel>
 
                         <TextBlock x:Name="PerspectiveHint"
-                                   Text="需开启「3D 透视」"
+                                   Text="需开启『3D 透视』或『鼠标视差透视』"
                                    Style="{StaticResource HintStyle}" />
 
                     </StackPanel>

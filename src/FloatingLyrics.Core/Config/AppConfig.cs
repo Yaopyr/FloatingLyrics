@@ -114,6 +114,8 @@ public sealed class AnimationConfig
 
     public bool Perspective3D { get; set; } = true;
 
+    public bool PerspectiveParallax { get; set; }
+
     public double PerspectiveYawMax { get; set; } = 30;
 
     public double PerspectivePitchMax { get; set; } = 20;
@@ -259,6 +261,7 @@ public sealed class AppConfig
             JitterDegrees = Animation.JitterDegrees,
             FadeOutMs = Animation.FadeOutMs,
             Perspective3D = Animation.Perspective3D,
+            PerspectiveParallax = Animation.PerspectiveParallax,
             PerspectiveYawMax = Animation.PerspectiveYawMax,
             PerspectivePitchMax = Animation.PerspectivePitchMax,
             PerspectiveRollMax = Animation.PerspectiveRollMax,

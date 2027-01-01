@@ -65,10 +65,15 @@ public static class LineLayoutBuilder
         ArgumentNullException.ThrowIfNull(measurer);
         ArgumentNullException.ThrowIfNull(random);
 
+        // Either 3D switch enables the 3D pipeline: the 2x texture density,
+        // the exit margin and the plane margins. Only with both off does the
+        // line keep the legacy flat 1x path.
+        var perspective = animation.Perspective3D || animation.PerspectiveParallax;
+
         // 3D lines are rasterized at roughly one texel per DIP and then sampled
         // twice (plane texture and perspective pose), so the plane is built at
         // 2x DIP; PlaneToWindow scales it back down to keep the on-screen size.
-        var textureScale = animation.Perspective3D ? 2.0 : 1.0;
+        var textureScale = perspective ? 2.0 : 1.0;
 
         // LineStyleFactory always fills DpiScale; a bare style falls back to the
         // nominal 96 DPI scale instead of touching a Visual for the real one.
@@ -120,16 +125,34 @@ public static class LineLayoutBuilder
             baseHeights[i] = bitmap.Height;
         }
 
-        var pose = animation.Perspective3D
-            ? PerspectiveLayout.Resolve(
+        PerspectivePose pose;
+        if (animation.Perspective3D)
+        {
+            pose = PerspectiveLayout.Resolve(
                 animation.PerspectiveYawMax,
                 animation.PerspectivePitchMax,
                 animation.PerspectiveRollMax,
                 animation.PerspectiveStrength,
                 0.35 + random.NextDouble() * 0.65,
                 NextRandomUnit(random),
-                NextRandomUnit(random))
-            : default;
+                NextRandomUnit(random));
+        }
+        else if (animation.PerspectiveParallax)
+        {
+            // Parallax alone starts from a flat (zero-angle) pose that keeps
+            // the configured perspective strength, and it must branch before
+            // Resolve so the jitter below reads the same random stream as the
+            // flat path.
+            pose = new PerspectivePose(
+                0,
+                0,
+                0,
+                Math.Clamp(animation.PerspectiveStrength, 0, 1));
+        }
+        else
+        {
+            pose = default;
+        }
 
         // Second pass: the per-glyph jitter. It is sampled before the plane
         // margins are known, in the same per-unit order as the original
@@ -222,8 +245,8 @@ public static class LineLayoutBuilder
         // to the texture only, not to ContentSize, so the window padding hides
         // it and font-budget sizing stays untouched.
         var exitMargin = ExitMargin * textureScale;
-        var exitMarginX = animation.Perspective3D ? exitMargin : 0;
-        var exitMarginY = animation.Perspective3D ? exitMargin : 0;
+        var exitMarginX = perspective ? exitMargin : 0;
+        var exitMarginY = perspective ? exitMargin : 0;
         var floatMargin = Math.Clamp(animation.FloatAmplitude, 0, 16) * textureScale;
         var shakeMargin = Math.Clamp(animation.ShakeAmplitude, 0, 8) * textureScale;
         var motionMarginX = motionAllowed
@@ -238,7 +261,7 @@ public static class LineLayoutBuilder
         // projecting that rect's four corners bounds every interior point even
         // after the whole space rotates around any pivot, so neither the texture
         // nor the window needs extra room for it.
-        var (pivotX, pivotY) = animation.Perspective3D
+        var (pivotX, pivotY) = perspective
             ? PerspectiveProjection.ResolvePivot(style.GlyphSizeSeed, layoutWidth, layoutHeight)
             : (layoutWidth / 2, layoutHeight / 2);
 
@@ -251,14 +274,14 @@ public static class LineLayoutBuilder
         // exit motion can extend into the window padding. In 3D the projected
         // bounds are centered on the layout, so PlaneToWindow shifts the plane
         // margin back out before projecting.
-        var contentBounds = animation.Perspective3D
+        var contentBounds = perspective
             ? new Rect(
                 -motionMarginX,
                 -motionMarginY,
                 layoutWidth + motionMarginX * 2,
                 layoutHeight + motionMarginY * 2)
             : new Rect(0, 0, planeWidth, planeHeight);
-        var projection = animation.Perspective3D
+        var projection = perspective
             ? PerspectiveProjection.CreateMatrix(
                 layoutWidth,
                 layoutHeight,
@@ -317,7 +340,7 @@ public static class LineLayoutBuilder
         //   4. move the projected bounds to the safety offset.
         // In 2D the plane itself is the content, so it maps without a shift.
         var planeToWindow = Matrix3D.Identity;
-        if (animation.Perspective3D)
+        if (perspective)
         {
             planeToWindow.Translate(new Vector3D(-planeMarginX, -planeMarginY, 0));
         }

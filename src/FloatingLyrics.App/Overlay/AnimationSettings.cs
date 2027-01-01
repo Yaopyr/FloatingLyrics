@@ -23,4 +23,5 @@ public sealed record AnimationSettings(
     IReadOnlyList<GlitchBurstEffect> GlitchBurstEffects,
     IReadOnlyList<GlitchPersistentEffect> GlitchPersistentEffects,
     double GlitchIntensity,
-    double GlitchIntervalSeconds);
+    double GlitchIntervalSeconds,
+    bool PerspectiveParallax = false);
