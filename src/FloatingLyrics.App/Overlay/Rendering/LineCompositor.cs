@@ -21,11 +21,6 @@ public sealed class LineCompositor
     // their endpoints land this close; device pixels are far coarser.
     private const double ParallelTolerance = 1e-6;
 
-    // The wipe boundary is feathered over this horizontal UV band around the
-    // unit's local progress. The unsung side is fully transparent (no dim base),
-    // the sung side blends to full brightness (ADR-0010).
-    private const double WipeFeather = 0.18;
-
     private readonly int _width;
     private readonly int _height;
 
@@ -433,7 +428,7 @@ public sealed class LineCompositor
             bottomLeft = new Point(bottomLeft.X + offsetX, bottomLeft.Y + offsetY);
         }
 
-        Draw(target, stride, bitmap, topLeft, topRight, bottomRight, bottomLeft, opacity, frame.Fill);
+        Draw(target, stride, bitmap, topLeft, topRight, bottomRight, bottomLeft, opacity);
     }
 
     private unsafe void Draw(
@@ -444,8 +439,7 @@ public sealed class LineCompositor
         Point topRight,
         Point bottomRight,
         Point bottomLeft,
-        double opacity,
-        double fill)
+        double opacity)
     {
         var minX = Math.Min(Math.Min(topLeft.X, topRight.X), Math.Min(bottomRight.X, bottomLeft.X));
         var maxX = Math.Max(Math.Max(topLeft.X, topRight.X), Math.Max(bottomRight.X, bottomLeft.X));
@@ -472,11 +466,11 @@ public sealed class LineCompositor
         // texels and hardening glyph edges.
         if (TryGetPixelAligned(topLeft, topRight, bottomRight, bottomLeft, source, out var left, out var top))
         {
-            Blit(target, stride, source, left, top, opacity, fill);
+            Blit(target, stride, source, left, top, opacity);
             return;
         }
 
-        Sample(target, stride, source, topLeft, topRight, bottomRight, bottomLeft, x0, x1, y0, y1, opacity, fill);
+        Sample(target, stride, source, topLeft, topRight, bottomRight, bottomLeft, x0, x1, y0, y1, opacity);
     }
 
     private unsafe void Blit(
@@ -485,8 +479,7 @@ public sealed class LineCompositor
         GlyphBitmap source,
         int left,
         int top,
-        double opacity,
-        double fill)
+        double opacity)
     {
         var x0 = Math.Max(0, left);
         var y0 = Math.Max(0, top);
@@ -506,14 +499,12 @@ public sealed class LineCompositor
                 for (var x = x0; x < x1; x++)
                 {
                     var index = sourceRow + (x - left) * 4;
-                    var uv = (x - left + 0.5) / source.PixelWidth;
-                    var wipe = WipeWeight(fill, uv);
                     Blend(
                         target + destinationRow + x * 4,
-                        pixels[index] * wipe,
-                        pixels[index + 1] * wipe,
-                        pixels[index + 2] * wipe,
-                        pixels[index + 3] * wipe,
+                        pixels[index],
+                        pixels[index + 1],
+                        pixels[index + 2],
+                        pixels[index + 3],
                         opacity);
                 }
             }
@@ -532,8 +523,7 @@ public sealed class LineCompositor
         int x1,
         int y0,
         int y1,
-        double opacity,
-        double fill)
+        double opacity)
     {
         if (!TryCreateInverse(topLeft, topRight, bottomRight, bottomLeft, out var inverse))
         {
@@ -604,13 +594,12 @@ public sealed class LineCompositor
                     var red = pixels[i00 + 2] * w00 + pixels[i10 + 2] * w10
                         + pixels[i01 + 2] * w01 + pixels[i11 + 2] * w11;
 
-                    var wipe = WipeWeight(fill, s);
                     Blend(
                         target + row + x * 4,
-                        blue * wipe,
-                        green * wipe,
-                        red * wipe,
-                        alpha * wipe,
+                        blue,
+                        green,
+                        red,
+                        alpha,
                         opacity);
                 }
             }
@@ -649,32 +638,6 @@ public sealed class LineCompositor
     }
 
     private static byte ToByte(double value) => (byte)Math.Min(255.0, value + 0.5);
-
-    /// <summary>
-    /// Alpha weight in [0, 1] for a glyph pixel at horizontal UV
-    /// <paramref name="uv"/> under local unit progress <paramref name="fill"/>.
-    /// The sung side (UV ≤ fill) stays opaque; the unsung side fades to fully
-    /// transparent across a <see cref="WipeFeather"/> smoothstep band around
-    /// fill. At fill 0 the whole glyph clips to alpha 0, so the feather band
-    /// cannot leak an unsung edge.
-    /// </summary>
-    private static double WipeWeight(double fill, double uv)
-    {
-        if (fill <= 0)
-        {
-            return 0;
-        }
-
-        if (fill >= 1)
-        {
-            return 1;
-        }
-
-        var half = WipeFeather / 2;
-        var t = Math.Clamp((uv - (fill - half)) / WipeFeather, 0, 1);
-        var smooth = t * t * (3 - 2 * t);
-        return 1 - smooth;
-    }
 
     private static bool TryGetPixelAligned(
         Point topLeft,

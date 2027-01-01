@@ -18,14 +18,7 @@ public readonly record struct GlyphFrame(
     double OffsetY,
     double Opacity,
     bool Visible,
-    bool TransformOffset = false,
-    double Fill = 1.0);
-
-/// <summary>
-/// Per-glyph sung ratio in [0, 1]: 0 clips the glyph to fully transparent,
-/// 1 draws it at full brightness, and in between the compositor clips the
-/// glyph's alpha along the horizontal UV with a smoothstep feather.
-/// </summary>
+    bool TransformOffset = false);
 
 /// <summary>
 /// Screen-space glitch parameters of one sampled frame, consumed by the

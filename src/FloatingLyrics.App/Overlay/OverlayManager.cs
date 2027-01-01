@@ -66,7 +66,6 @@ public sealed partial class OverlayManager : IDisposable
     private volatile bool _trimDuringPlaybackDisabled;
     private bool _userVisible = true;
     private bool _playbackActive;
-    private Func<TimeSpan?>? _playbackPositionProvider;
     private bool _disposed;
 
     public OverlayManager(MonitorService monitors, GlyphBitmapCache cache, ConfigService config)
@@ -205,14 +204,6 @@ public sealed partial class OverlayManager : IDisposable
         _playbackActive = active;
         UpdateMusicReactiveState();
     }
-
-    /// <summary>
-    /// Registers the read-only delegate the frame loop calls every frame to
-    /// pull the current song playback position for the wipe. A null provider
-    /// restores the no-progress state: every glyph holds at the dim rest state.
-    /// </summary>
-    public void SetPlaybackPositionProvider(Func<TimeSpan?>? provider) =>
-        _playbackPositionProvider = provider;
 
     private void UpdateMusicReactiveState()
     {
@@ -363,7 +354,6 @@ public sealed partial class OverlayManager : IDisposable
         }
 
         var visible = new VisibleLine(0, line, prepared, monitor.DpiScale);
-        visible.ShownAt = _clock.Now;
         _previewLine = visible;
         UpdateMusicReactiveState();
 
@@ -898,7 +888,7 @@ public sealed partial class OverlayManager : IDisposable
             _random.Next(),
             _musicEnergy,
             musicReactive,
-            config.Lyrics.WordWipeEnabled);
+            line);
 
         var anchor = anchorOverride is { } preferred
             ? FitAnchor(preferred, layout.Plan, monitor, dpiScale, config, reservedAnchor)
@@ -1345,9 +1335,6 @@ public sealed partial class OverlayManager : IDisposable
         public double DpiScale { get; }
 
         public int ShownUnitCount { get; set; }
-
-        /// <summary>Wall-clock instant the preview line was shown, driving its wipe.</summary>
-        public TimeSpan? ShownAt { get; set; }
     }
 
     private sealed record PreparedLine(
