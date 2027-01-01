@@ -81,7 +81,7 @@ SMTC 轮询 (500ms, 后台线程) ─┐
 - **开关与诊断**：`System.NeteaseMemoryClock` 默认开启；关闭后不打开网易云进程、完全不读取内存，网易云会话按无进度处理，不恢复墙钟自走。诊断浮层四行展示时钟来源、SMTC 时间轴、内存读取状态（命中/未找到进程/32 位/退避中）与 `CanSeek=false` 不变量；32 位检测在一次运行内只提示一次。
 - **歌词来源**：可插拔多源，默认顺序 `local → netease → kugou → lrclib`（QQ 仅预留接口桩，不参与）；先按来源顺序取首个合格行级歌词作为基线，逐字候选须通过一致性校验才逐字升级，否则保留行级。逐字歌词（YRC/KRC）优先于 LRC 行级降级；任一来源失败或超时按无结果处理并隔离，不能丢掉其他来源的结果。本地歌词目录 `%APPDATA%\FloatingLyrics\local-lyrics\` 内同名 `.lrc/.yrc/.krc`（逐字优先）直接读取、不进缓存；其余网络来源都经共享 `LyricCacheStore`，缓存按「来源 + 曲目 + schema 版本」分键，含逐字保留 30 天、仅行级 24 小时、空结果不缓存。`Lyrics.Providers` 来源列表在启动时读取并组装，运行中修改配置需重启生效（暂无设置 UI 实时重建 resolver 的接缝）。
 - **线程模型**：SMTC 轮询在后台线程；所有 overlay/窗口/配置变更必须回到 UI Dispatcher。后台事件通过 `Dispatcher.BeginInvoke` 编组，渲染与 surface 操作只在 UI 线程。
-- **帧调度**：`OverlayFrameClock` 是共享的 16ms DispatcherTimer，只在有活动动画/淡出/preview 时运行；每行 `LineAnimationTimeline.HasActiveFrame` 与 `FrameVersion` 决定是否需要合成新帧。动画是纯函数，输入相同则跳过合成。
+- **帧调度**：`OverlayFrameClock` 是共享的 16ms DispatcherTimer，只在有活动动画/淡出/preview/鼠标视差未收敛时运行；每行 `LineAnimationTimeline.HasActiveFrame`、`FrameVersion` 与 `ParallaxMotion.NeedsFrame` 决定是否需要合成新帧。动画是纯函数，输入相同则跳过合成。鼠标视差透视（`Animation.PerspectiveParallax`）开启且存在可见行时另有 60ms 轻量全局光标轮询负责从空闲态唤醒帧时钟；帧时钟运行期间由逐帧采样读取光标、轮询不重复读，姿态收敛且光标静止后停帧回落轮询，无可见行或隐藏时停止轮询。
 - **渲染层禁止回退到 WPF 视觉树**：1.4 起歌词直接合成到 Win32 分层窗口的 32bpp DIB（premultiplied BGRA，top-down），每行一个 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` 窗口。字形来自 `GlyphBitmapCache` 烘焙的原始像素（`byte[]`），不是 `BitmapSource`。这是 80MB vs 300MB 内存差异的来源。
 - **落点与多显示器**：`PlacementEngine` 在显示器工作区内随机放置并避让已占用矩形；所有坐标是物理像素，DIP↔像素通过每显示器 `DpiScale` 转换。显示器拓扑/DPI 变化会重建受影响的 surface 并清空字形缓存。
 - **全屏**：`FullscreenService`/`FullscreenDetector` 检测“前台窗口铺满所在显示器”。全屏时歌词不隐藏，而是每秒重压 topmost；任务栏小组件在全屏时隐藏。独占全屏无法覆盖。
