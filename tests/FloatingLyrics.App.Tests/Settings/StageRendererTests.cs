@@ -500,6 +500,83 @@ public class StageRendererTests
     }
 
     [StaFact]
+    public void CursorLeavingTheStageLayer_ClearsTheTiltSmoothlyBackToTheBasePose()
+    {
+        var config = CreateParallaxConfig(randomPerspective: false);
+        Point? cursor = null;
+        using var renderer = CreateParallaxRenderer(() => cursor);
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+        SettleRestingFrame(renderer, buffer, HoldPhase);
+        var flat = (byte[])buffer.Clone();
+
+        var rect = renderer.VisibleRectOfSlot(0);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+        ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
+        Assert.True(renderer.ParallaxPoseOfSlot(0).YawDegrees > 1);
+        Assert.NotEqual(flat, buffer);
+
+        // The view returns null once the cursor leaves the visible stage
+        // layer; the line must still glide back to flat instead of holding
+        // the last tilted pose.
+        cursor = null;
+        var returnSteps = ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
+        Assert.InRange(returnSteps, 1, 199);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).YawDegrees, 6);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).PitchDegrees, 6);
+        Assert.Equal(flat, buffer);
+        Assert.False(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
+    }
+
+    [StaFact]
+    public void ExitingLine_DropsTheMouseTiltAndIgnoresTheCursorUntilTheExitEnds()
+    {
+        var config = CreateParallaxConfig(randomPerspective: false);
+        Point? cursor = null;
+        using var tilted = CreateParallaxRenderer(() => cursor);
+        using var reference = CreateParallaxRenderer(() => new Point(-4000, -4000));
+        tilted.Rebuild(config);
+        reference.Rebuild(config);
+        var tiltedBuffer = new byte[Stride * Height];
+        var referenceBuffer = new byte[Stride * Height];
+        SettleRestingFrame(tilted, tiltedBuffer, HoldPhase);
+        SettleRestingFrame(reference, referenceBuffer, HoldPhase);
+        var flat = (byte[])tiltedBuffer.Clone();
+        Assert.Equal(flat, referenceBuffer);
+
+        var rect = tilted.VisibleRectOfSlot(0);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+        ConvergeFrames(tilted, tiltedBuffer, HoldPhase, 0.04);
+        Assert.True(tilted.ParallaxPoseOfSlot(0).YawDegrees > 1);
+        Assert.NotEqual(flat, tiltedBuffer);
+
+        // Jump past the hold phase so the line begins its exit while the
+        // cursor is still inside the lyric rect: the exit starts from the
+        // base pose and renders with the plain layout matrix, exactly like
+        // the no-cursor reference (desktop fading copies use applyParallax:false).
+        var exitStart = TimeSpan.FromSeconds(7.5);
+        Assert.True(tilted.RenderFrame(exitStart, 0.04, tiltedBuffer, Stride));
+        Assert.True(reference.RenderFrame(exitStart, 0.04, referenceBuffer, Stride));
+        Assert.Equal(0, tilted.ParallaxPoseOfSlot(0).YawDegrees, 6);
+        Assert.Equal(0, tilted.ParallaxPoseOfSlot(0).PitchDegrees, 6);
+        Assert.Equal(referenceBuffer, tiltedBuffer);
+
+        for (var step = 1; step <= 4; step++)
+        {
+            var now = exitStart + TimeSpan.FromMilliseconds(40 * step);
+            var tiltedRendered = tilted.RenderFrame(now, 0.04, tiltedBuffer, Stride);
+            var referenceRendered = reference.RenderFrame(now, 0.04, referenceBuffer, Stride);
+            Assert.Equal(referenceRendered, tiltedRendered);
+            Assert.Equal(0, tilted.ParallaxPoseOfSlot(0).YawDegrees, 6);
+            Assert.Equal(0, tilted.ParallaxPoseOfSlot(0).PitchDegrees, 6);
+            if (tiltedRendered)
+            {
+                Assert.Equal(referenceBuffer, tiltedBuffer);
+            }
+        }
+    }
+
+    [StaFact]
     public void LargerFont_ChangesTheVisiblePixelCount()
     {
         using var renderer = CreateRenderer();

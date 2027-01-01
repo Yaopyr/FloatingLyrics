@@ -36,10 +36,14 @@ public static class LineLayoutBuilder
     // the 3D texture; it belongs to the texture only, never to ContentSize.
     private const double ExitMargin = 112;
 
-    // Extra room left around the sampled mouse envelope, in DIP per side, so
-    // the projected corners stay strictly inside the content box between the
-    // envelope's grid samples.
-    private const double EnvelopeGuard = 0.25;
+    // Safety margin added per side to the sampled mouse envelope, in DIP plus
+    // a term proportional to the content diagonal and the squared angular step
+    // of the envelope samples. Between two samples the projected bounds curve
+    // by O(diagonal * step^2); the floor covers kink-localised peaks and the
+    // diagonal term scales the guard with the line, so no interpolated pose
+    // can leak past the content box.
+    private const double EnvelopeGuardDip = 0.5;
+    private const double EnvelopeStepGuardFactor = 0.25;
 
     /// <summary>
     /// Measures every unit, lays the glyphs out on the plane and derives the
@@ -311,7 +315,10 @@ public static class LineLayoutBuilder
             var samples = PerspectiveLayout.EnvelopePoses(
                 pose,
                 animation.PerspectiveYawMax,
-                animation.PerspectivePitchMax);
+                animation.PerspectivePitchMax,
+                layoutWidth,
+                planeWidth,
+                planeHeight);
             foreach (var sample in samples)
             {
                 var sampleMatrix = PerspectiveProjection.CreateMatrix(
@@ -332,8 +339,21 @@ public static class LineLayoutBuilder
                     Math.Max(centerY - sampleBounds.Top, sampleBounds.Bottom - centerY));
             }
 
-            halfWidth += EnvelopeGuard * textureScale;
-            halfHeight += EnvelopeGuard * textureScale;
+            // The samples bound every allowed pose up to the interpolation gap;
+            // the guard closes that gap. It is in texture units here and scales
+            // with the content diagonal and the squared angular step (the step
+            // is in degrees converted to radians), plus a fixed DIP floor.
+            var stepRadians = PerspectiveLayout.EnvelopeAngularStepDegrees(
+                pose,
+                animation.PerspectiveYawMax,
+                animation.PerspectivePitchMax) * (Math.PI / 180);
+            var diagonal = Math.Sqrt(
+                contentBounds.Width * contentBounds.Width
+                + contentBounds.Height * contentBounds.Height);
+            var guard = EnvelopeGuardDip * textureScale
+                + EnvelopeStepGuardFactor * diagonal * stepRadians * stepRadians;
+            halfWidth += guard;
+            halfHeight += guard;
             projectedBounds = new Rect(
                 centerX - halfWidth,
                 centerY - halfHeight,
@@ -379,30 +399,6 @@ public static class LineLayoutBuilder
             ? planeMarginY + translationTop
             : 0;
 
-        // Plane space -> window content DIPs:
-        //   1. in 3D, shift the plane margin away so the layout occupies
-        //      [0, layout] like the projected content bounds,
-        //   2. apply the perspective matrix (same one as the old 3D quad),
-        //   3. shrink the 2x texture back to DIPs,
-        //   4. move the projected bounds to the safety offset.
-        // In 2D the plane itself is the content, so it maps without a shift.
-        var planeToWindow = Matrix3D.Identity;
-        if (perspective)
-        {
-            planeToWindow.Translate(new Vector3D(-planeMarginX, -planeMarginY, 0));
-        }
-
-        planeToWindow.Append(projection);
-        if (textureScale != 1)
-        {
-            var inverse = 1 / textureScale;
-            planeToWindow.Append(new Matrix3D(
-                inverse, 0, 0, 0,
-                0, inverse, 0, 0,
-                0, 0, 1, 0,
-                0, 0, 0, 1));
-        }
-
         // The final translation puts the base projection at the safety border.
         // With a mouse envelope it centres that projection inside the enlarged
         // content instead, splitting the extra room evenly; without one the
@@ -422,7 +418,17 @@ public static class LineLayoutBuilder
                 - contentProjected.Top / textureScale;
         }
 
-        planeToWindow.Translate(new Vector3D(viewOffsetX, viewOffsetY, 0));
+        // Plane space -> window content DIPs through the same chain the
+        // per-frame matrix rebuild uses. In 2D the plane itself is the content,
+        // so it maps without the plane-margin shift (0, 0) and an identity
+        // projection.
+        var planeToWindow = PerspectiveProjection.ComposePlaneToWindow(
+            projection,
+            perspective ? planeMarginX : 0,
+            perspective ? planeMarginY : 0,
+            textureScale,
+            viewOffsetX,
+            viewOffsetY);
 
         // The visible lyric rect in window-content DIPs: the layout rect under
         // the base pose. Mouse proximity and normalisation are measured against

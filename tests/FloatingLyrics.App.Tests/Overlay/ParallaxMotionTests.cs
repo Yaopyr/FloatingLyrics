@@ -275,6 +275,30 @@ public class ParallaxMotionTests
     }
 
     [Fact]
+    public void ClearCursor_SmoothsBackToTheBasePoseWithoutSnapping()
+    {
+        var plan = CreatePlan(new Rect(50, 30, 100, 40));
+        var motion = new ParallaxMotion(plan, CreateAnimation());
+        motion.SetCursor(150, 50);
+        Assert.True(motion.NeedsFrame);
+        motion.Advance(0.06);
+        var tilted = motion.Current;
+        Assert.True(tilted.YawDegrees > 0);
+
+        Assert.True(motion.ClearCursor());
+        Assert.False(motion.ClearCursor());
+        Assert.Equal(PerspectiveLayout.RestPose(Strength), motion.Target);
+        Assert.Equal(tilted, motion.Current);
+
+        while (motion.Advance(0.06))
+        {
+        }
+
+        Assert.Equal(PerspectiveLayout.RestPose(Strength), motion.Current);
+        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+    }
+
+    [Fact]
     public void Reset_DropsTheTiltBackToTheBasePose()
     {
         var plan = CreatePlan(new Rect(50, 30, 100, 40));

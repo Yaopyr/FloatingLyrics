@@ -348,6 +348,11 @@ public sealed class AppConfig
         animation.JitterDegrees = Math.Clamp(animation.JitterDegrees, 0, 10);
         animation.FadeOutMs = Math.Max(0, animation.FadeOutMs);
 
+        // PerspectiveParallax is a plain on/off switch: there is no range to
+        // clamp, and a config file without the field already deserializes to
+        // false (off). Normalising it here keeps every perspective field
+        // explicitly covered by Normalize while preserving the loaded value.
+        animation.PerspectiveParallax = animation.PerspectiveParallax is true;
         animation.PerspectiveYawMax = Math.Clamp(animation.PerspectiveYawMax, 0, 60);
         animation.PerspectivePitchMax = Math.Clamp(animation.PerspectivePitchMax, 0, 40);
         animation.PerspectiveRollMax = Math.Clamp(animation.PerspectiveRollMax, 0, 20);

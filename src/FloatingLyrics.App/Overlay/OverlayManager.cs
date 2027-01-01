@@ -1336,16 +1336,35 @@ public sealed partial class OverlayManager : IDisposable
             line.DpiScale);
 
     /// <summary>
+    /// Whether a 60 ms parallax poll tick has to read the cursor. While the
+    /// 16 ms frame clock runs, <see cref="OnFrameTick"/> already samples the
+    /// cursor once per frame, so the poll stays quiet and does not duplicate
+    /// the read; as soon as the clock stops the next poll reads again and can
+    /// wake it when the cursor moves back into range. Hidden overlays and
+    /// stages without a visible line never poll at all.
+    /// </summary>
+    internal static bool PollShouldReadCursor(bool shouldPoll, bool frameClockRunning) =>
+        shouldPoll && !frameClockRunning;
+
+    /// <summary>
     /// Slow poll that decides when the 16 ms frame clock has to wake up for
-    /// mouse parallax. It only reads the cursor and compares the resulting
-    /// target with each line's current pose; anything that actually changed
-    /// marks the surface stale and restarts the frame clock.
+    /// mouse parallax. It only reads the cursor while the frame clock is
+    /// stopped, compares the resulting target with each line's current pose,
+    /// and anything that actually changed marks the surface stale and
+    /// restarts the frame clock.
     /// </summary>
     private void OnParallaxPollTick(object? sender, EventArgs e)
     {
         if (_disposed || !ShouldPollParallax())
         {
             UpdateParallaxPolling();
+            return;
+        }
+
+        // The 16 ms frame clock samples the cursor every frame; reading it
+        // here as well would only repeat the same probe twice per frame.
+        if (!PollShouldReadCursor(shouldPoll: true, frameClockRunning: _clock.IsRunning))
+        {
             return;
         }
 

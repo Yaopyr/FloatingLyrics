@@ -732,6 +732,81 @@ public class LineLayoutTests
     }
 
     [StaFact]
+    public void MouseEnvelope_HoldsUnderADenseCursorGridOnWrappedLongLinesAtMaxSliders()
+    {
+        // Max sliders and strength 1: the mouse can drive a random base already
+        // at the 60/40 slider limits all the way to the 90/60 degree 1.5x
+        // ceiling. Wrapping a 20-glyph line into two rows makes the layout long
+        // and off-square, and the extreme base (+60, -40, roll +20) puts the
+        // eye-clearance switch curve inside the reachable angle box. The dense
+        // cursor grid below is deliberately much finer than - and independent
+        // of - the envelope's own sampling.
+        var animation = CreateAnimation(
+            perspective3D: true,
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            perspectiveParallax: true,
+            perspectiveStrength: 1) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+            PerspectiveRollMax = 20,
+        };
+        var draws = new[] { 1.0, 1.0, 1.0 };
+
+        foreach (var seed in new[] { 1, 2, 3 })
+        {
+            var plan = BuildLinePlan(
+                CreateLine(new string('歌', 20)),
+                CreateStyle() with { GlyphSizeSeed = seed },
+                animation,
+                motionAllowed: true,
+                maxContentWidthDip: 400,
+                maxRows: 2,
+                random: new SequenceRandom(draws));
+
+            Assert.Equal(60, plan.BasePose.YawDegrees, 9);
+            Assert.Equal(-40, plan.BasePose.PitchDegrees, 9);
+            Assert.Equal(20, plan.BasePose.RollDegrees, 9);
+            Assert.True(plan.LayoutWidth > plan.LayoutHeight);
+
+            AssertEveryCursorSampleInsideContent(plan, 60, 40, steps: 161);
+        }
+    }
+
+    [StaFact]
+    public void MouseEnvelope_HoldsUnderADenseCursorGridForFlatLongLinesAtMaxSliders()
+    {
+        var animation = CreateAnimation(
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            perspectiveParallax: true,
+            perspectiveStrength: 1) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+        };
+        var line = CreateLine(new string('歌', 24));
+
+        // A single very wide row ...
+        var wide = BuildLinePlan(line, CreateStyle(), animation, motionAllowed: true);
+        Assert.True(wide.LayoutWidth > 1000);
+        AssertEveryCursorSampleInsideContent(wide, 60, 40, steps: 101);
+
+        // ... and the same line wrapped to two rows, where the layout height
+        // is no longer negligible against its width.
+        var wrapped = BuildLinePlan(
+            line,
+            CreateStyle(),
+            animation,
+            motionAllowed: true,
+            maxContentWidthDip: 400,
+            maxRows: 2);
+        Assert.True(wrapped.LayoutWidth > wrapped.LayoutHeight);
+        AssertEveryCursorSampleInsideContent(wrapped, 60, 40, steps: 161);
+    }
+
+    [StaFact]
     public void TranslationWiderThanTheLine_WidensContentSize()
     {
         const string translation = "a much wider translation than the two glyph line";
@@ -1066,6 +1141,57 @@ public class LineLayoutTests
                 y,
                 Safety - 1e-6,
                 plan.ContentSize.Height - Safety + 1e-6);
+        }
+    }
+
+    /// <summary>
+    /// Independent dense check of the mouse envelope: walks the reachable
+    /// cursor square (proximity 1) on a fine grid through the production
+    /// <see cref="PerspectiveLayout.Compose"/> + per-frame matrix path and
+    /// verifies every projected content corner stays inside the content box.
+    /// Does not reuse <see cref="PerspectiveLayout.EnvelopePoses"/>.
+    /// </summary>
+    private static void AssertEveryCursorSampleInsideContent(
+        LineLayoutPlan plan,
+        double yawMax,
+        double pitchMax,
+        int steps)
+    {
+        var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);
+        Point[] corners =
+        [
+            content.TopLeft,
+            content.TopRight,
+            content.BottomRight,
+            content.BottomLeft,
+        ];
+
+        for (var i = 0; i <= steps; i++)
+        {
+            var horizontal = -1 + 2.0 * i / steps;
+            for (var j = 0; j <= steps; j++)
+            {
+                var vertical = -1 + 2.0 * j / steps;
+                var pose = PerspectiveLayout.Compose(plan.BasePose, yawMax, pitchMax, horizontal, vertical, 1);
+                var matrix = PerspectiveProjection.BuildPlaneToWindow(plan, pose);
+                foreach (var corner in corners)
+                {
+                    var projected = matrix.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+                    Assert.True(
+                        projected.W > 0,
+                        $"Pose ({pose.YawDegrees}, {pose.PitchDegrees}) put a content corner behind the eye.");
+                    var x = projected.X / projected.W;
+                    var y = projected.Y / projected.W;
+                    Assert.InRange(
+                        x,
+                        Safety - 1e-6,
+                        plan.ContentSize.Width - Safety + 1e-6);
+                    Assert.InRange(
+                        y,
+                        Safety - 1e-6,
+                        plan.ContentSize.Height - Safety + 1e-6);
+                }
+            }
         }
     }
 

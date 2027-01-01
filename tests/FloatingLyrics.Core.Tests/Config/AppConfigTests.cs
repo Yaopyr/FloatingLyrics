@@ -433,15 +433,17 @@ public class AppConfigTests
         Assert.Equal(1, config.Animation.PerspectiveStrength);
     }
 
-    [Fact]
-    public void Normalize_PreservesPerspectiveParallaxSwitch()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Normalize_PreservesPerspectiveParallaxSwitch(bool enabled)
     {
         var config = AppConfig.CreateDefault();
-        config.Animation.PerspectiveParallax = true;
+        config.Animation.PerspectiveParallax = enabled;
 
         config.Normalize();
 
-        Assert.True(config.Animation.PerspectiveParallax);
+        Assert.Equal(enabled, config.Animation.PerspectiveParallax);
     }
 
     [Theory]

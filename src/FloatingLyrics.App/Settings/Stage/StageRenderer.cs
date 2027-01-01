@@ -228,7 +228,8 @@ internal sealed class StageRenderer : IDisposable
 
         // Feed this frame's cursor into every listening line before asking
         // whether anything changed: a cursor that entered the influence zone
-        // is exactly what wakes an otherwise idle stage.
+        // is exactly what wakes an otherwise idle stage, and one that left the
+        // stage clears the target so the pose glides back to its base.
         UpdateParallaxTargets();
 
         if (!NeedsRender(now))
@@ -258,7 +259,9 @@ internal sealed class StageRenderer : IDisposable
         // the next NeedsRender agree on what has been drawn.
         foreach (var slot in _slots)
         {
-            if (slot.Parallax.Advance(deltaSeconds))
+            // Exiting/fading lines never tilt: their pose was reset when the
+            // exit began and they keep the plain base matrix.
+            if (slot.State != SlotState.Exiting && slot.Parallax.Advance(deltaSeconds))
             {
                 slot.ParallaxVersion++;
             }
@@ -648,7 +651,9 @@ internal sealed class StageRenderer : IDisposable
     /// the transparent border (<c>OffsetX</c>/<c>OffsetY</c>), both in virtual
     /// DIPs because the stage renders at dpi 1. Nothing — not even a cursor
     /// read — happens while the switch is off, the stage has no slots or no
-    /// source was supplied.
+    /// source was supplied. A null sample (cursor outside the stage layer, or
+    /// a failed read) clears the target so the line returns to its base pose;
+    /// slots that are exiting ignore the cursor entirely.
     /// </summary>
     private void UpdateParallaxTargets()
     {
@@ -661,7 +666,7 @@ internal sealed class StageRenderer : IDisposable
         Point? cursor = null;
         foreach (var slot in _slots)
         {
-            if (!slot.Parallax.Active)
+            if (!slot.Parallax.Active || slot.State == SlotState.Exiting)
             {
                 continue;
             }
@@ -672,13 +677,15 @@ internal sealed class StageRenderer : IDisposable
                 cursor = ReadStageCursor();
             }
 
-            // A failed read (null) keeps the previous target, mirroring the
-            // desktop overlay skipping that frame.
             if (cursor is { } position)
             {
                 slot.Parallax.SetCursor(
                     position.X - (slot.Anchor.X + slot.OffsetX),
                     position.Y - (slot.Anchor.Y + slot.OffsetY));
+            }
+            else
+            {
+                slot.Parallax.ClearCursor();
             }
         }
     }
@@ -802,6 +809,11 @@ internal sealed class StageRenderer : IDisposable
         slot.ExitStartedAt = now;
         slot.Timeline.BeginExit(effect, fadeMs, now);
         slot.State = SlotState.Exiting;
+
+        // Fade-out and exit copies never participate in mouse parallax
+        // (mirroring the desktop fading copy's applyParallax: false): drop the
+        // tilt so the exit starts from the line's base pose.
+        slot.Parallax.Reset();
     }
 
     private ExitEffect PickExitEffect()
@@ -868,8 +880,11 @@ internal sealed class StageRenderer : IDisposable
             var line = _scratch.AsSpan(0, length);
 
             // Mouse parallax replaces only the projection matrix for this
-            // frame; an inactive line keeps the plan's own matrix (null).
-            Matrix3D? planeToWindow = slot.Parallax.Active ? slot.Parallax.PlaneToWindow : null;
+            // frame; an inactive line - and an exiting/fading one, which must
+            // not tilt - keeps the plan's own base matrix (null).
+            Matrix3D? planeToWindow = slot.State != SlotState.Exiting && slot.Parallax.Active
+                ? slot.Parallax.PlaneToWindow
+                : null;
             slot.Compositor.Render(
                 line,
                 slot.Width * 4,

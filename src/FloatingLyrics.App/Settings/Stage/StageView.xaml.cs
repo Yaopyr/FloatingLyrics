@@ -375,14 +375,22 @@ public partial class StageView : UserControl, IDisposable
     /// <summary>
     /// Maps a point in <see cref="StageLayer"/> DIPs to the renderer's virtual
     /// 1280x720 stage DIPs. The layer is that virtual stage scaled to fit its
-    /// slot (same 16:9 ratio), so each axis scales by its own layer extent;
-    /// points outside the layer keep their signed offset so a cursor beyond the
-    /// stage still yields a coordinate for the distance check. Returns null
-    /// before the layer has a size.
+    /// slot (same 16:9 ratio), so each axis scales by its own layer extent.
+    /// Only points inside the layer — the visible stage area — map to a stage
+    /// coordinate; anything outside (the settings window around the stage, or
+    /// outside the window entirely) returns null so it never triggers the
+    /// parallax, even when it happens to sit near a lyric line in stage DIPs.
+    /// Also returns null before the layer has a size.
     /// </summary>
     internal static Point? ToVirtualStagePoint(Point layerPoint, double layerWidth, double layerHeight)
     {
         if (!(layerWidth > 0) || !(layerHeight > 0))
+        {
+            return null;
+        }
+
+        if (!(layerPoint.X >= 0) || !(layerPoint.X <= layerWidth)
+            || !(layerPoint.Y >= 0) || !(layerPoint.Y <= layerHeight))
         {
             return null;
         }
@@ -395,11 +403,13 @@ public partial class StageView : UserControl, IDisposable
     /// <summary>
     /// Reads the real cursor for the stage parallax. <see cref="Mouse.GetPosition(UIElement)"/>
     /// returns DIPs relative to <see cref="StageLayer"/> (WPF resolves the
-    /// screen position with the per-monitor DPI and the layer's placement) and
-    /// keeps returning a signed coordinate when the cursor is outside the
-    /// window, so the renderer's distance check — not the window bounds — decides
-    /// whether a line reacts. The renderer only calls this while the switch is
-    /// on; the check here keeps a disabled stage from touching the mouse at all.
+    /// screen position with the per-monitor DPI and the layer's placement).
+    /// A cursor outside the visible stage layer yields null, which the renderer
+    /// treats as "no mouse influence" and returns the lines to their base pose;
+    /// a cursor inside the layer but up to 160 DIP from a lyric line still
+    /// reaches the renderer's distance check. The renderer only calls this while
+    /// the switch is on; the check here keeps a disabled stage from touching the
+    /// mouse at all.
     /// </summary>
     private Point? ReadStageCursor()
     {

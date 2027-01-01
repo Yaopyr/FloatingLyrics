@@ -49,10 +49,16 @@ public static class PerspectiveLayout
     /// </summary>
     public const double ConvergenceToleranceDegrees = 0.05;
 
-    // The projected bounds of a tilted rect are not convex in the angles, so
-    // the envelope samples a dense grid of the reachable angle box instead of
-    // trusting the four corners alone.
-    private const int EnvelopeSamplesPerAxis = 17;
+    // The projected bounds of a tilted rect are not convex in the angles, and
+    // the eye-distance switch (strength distance vs eye clearance) adds a kink
+    // where the two meet. The envelope therefore samples a dense grid of the
+    // reachable angle box plus the non-smooth loci (the switch curve and the
+    // zero-angle rows where |sin| turns); the layout adds a guard derived from
+    // the angular step and the content size on top of the sampled bounds.
+    private const int EnvelopeSamplesPerAxis = 33;
+    private const int EnvelopeCurveSamples = 65;
+    private const double EyeClearanceFactor = 1.15;
+    private const double AngleTolerance = 1e-9;
 
     /// <summary>
     /// One deterministic exponential-smoothing step from <paramref name="current"/>
@@ -119,6 +125,27 @@ public static class PerspectiveLayout
 
     public static double PerspectiveDistanceFactor(double strength) =>
         3.0 - 2.0 * Math.Clamp(strength, 0, 1);
+
+    /// <summary>
+    /// Eye distance the projection uses for a pose: the strength-driven
+    /// distance (3x the content width at strength 0 down to 1x at strength 1),
+    /// pushed back far enough that the whole texture plane (half extents
+    /// <paramref name="depthWidth"/> / <paramref name="depthHeight"/> after
+    /// yaw and pitch) stays in front of the eye.
+    /// </summary>
+    public static double PerspectiveDistance(
+        double perspectiveWidth,
+        double depthWidth,
+        double depthHeight,
+        PerspectivePose pose)
+    {
+        var baseDistance = Math.Max(1, perspectiveWidth * PerspectiveDistanceFactor(pose.PerspectiveStrength));
+
+        var radians = Math.PI / 180;
+        var maxDepth = depthWidth / 2 * Math.Abs(Math.Sin(pose.YawDegrees * radians))
+            + depthHeight / 2 * Math.Abs(Math.Sin(pose.PitchDegrees * radians));
+        return Math.Max(baseDistance, maxDepth * EyeClearanceFactor);
+    }
 
     /// <summary>
     /// Flat base pose that keeps the configured perspective strength, so the
@@ -243,16 +270,171 @@ public static class PerspectiveLayout
     }
 
     /// <summary>
+    /// Largest angle step (degrees) between two neighbouring samples of the
+    /// <see cref="EnvelopePoses"/> grid on either axis. Layout uses it to size
+    /// the interpolation guard between samples.
+    /// </summary>
+    public static double EnvelopeAngularStepDegrees(
+        PerspectivePose basePose,
+        double yawMax,
+        double pitchMax)
+    {
+        var domain = ResolveEnvelopeDomain(basePose, yawMax, pitchMax);
+        var steps = EnvelopeSamplesPerAxis - 1;
+        return Math.Max(
+            (domain.YawHigh - domain.YawLow) / steps,
+            (domain.PitchHigh - domain.PitchLow) / steps);
+    }
+
+    /// <summary>
     /// Samples every pose the mouse can reach from <paramref name="basePose"/>:
     /// the angle box base ± <see cref="MouseDeltaRatio"/> of each limit,
     /// clamped to the <see cref="TotalLimitRatio"/> total ceiling, with the
-    /// base roll and strength. Layout projects each sample to size the content
-    /// window so no reachable pose is ever clipped.
+    /// base roll and strength. Besides a dense grid over that box the samples
+    /// include the zero-angle rows (where |sin| turns) and the curve where the
+    /// projection switches from its strength distance to the eye-clearance
+    /// floor (the exact non-smooth locus of <see cref="PerspectiveDistance"/>,
+    /// including its crossings with the box edges), so the sampled bounds
+    /// converge quadratically everywhere and a stationary kink cannot slip
+    /// between samples. Layout projects each sample to size the content window
+    /// so no reachable pose is ever clipped.
     /// </summary>
     public static IReadOnlyList<PerspectivePose> EnvelopePoses(
         PerspectivePose basePose,
         double yawMax,
-        double pitchMax)
+        double pitchMax,
+        double perspectiveWidth,
+        double depthWidth,
+        double depthHeight)
+    {
+        var domain = ResolveEnvelopeDomain(basePose, yawMax, pitchMax);
+        var roll = basePose.RollDegrees;
+        var strength = basePose.PerspectiveStrength;
+        var poses = new List<PerspectivePose>(
+            EnvelopeSamplesPerAxis * EnvelopeSamplesPerAxis
+            + (2 * EnvelopeCurveSamples + 2 * EnvelopeSamplesPerAxis + 8)
+            + 1)
+        {
+            new PerspectivePose(domain.BaseYaw, domain.BasePitch, roll, strength),
+        };
+
+        var last = EnvelopeSamplesPerAxis - 1;
+        for (var i = 0; i < EnvelopeSamplesPerAxis; i++)
+        {
+            var yaw = Lerp(domain.YawLow, domain.YawHigh, i, last);
+            for (var j = 0; j < EnvelopeSamplesPerAxis; j++)
+            {
+                var pitch = Lerp(domain.PitchLow, domain.PitchHigh, j, last);
+                AddIfInside(yaw, pitch);
+            }
+        }
+
+        // The zero-angle rows are where |sin| turns: the eye-clearance floor is
+        // piecewise smooth on either side and a peak can sit on the row itself.
+        if (domain.YawLow <= 0 && domain.YawHigh >= 0)
+        {
+            for (var j = 0; j < EnvelopeSamplesPerAxis; j++)
+            {
+                AddIfInside(0, Lerp(domain.PitchLow, domain.PitchHigh, j, last));
+            }
+        }
+
+        if (domain.PitchLow <= 0 && domain.PitchHigh >= 0)
+        {
+            for (var i = 0; i < EnvelopeSamplesPerAxis; i++)
+            {
+                AddIfInside(Lerp(domain.YawLow, domain.YawHigh, i, last), 0);
+            }
+        }
+
+        // The eye-clearance switch: maxDepth * factor == base distance. Its
+        // curve is solved in both directions so steep stretches stay dense.
+        var baseDistance = Math.Max(1, perspectiveWidth * PerspectiveDistanceFactor(strength));
+        var targetDepth = baseDistance / EyeClearanceFactor;
+        var halfWidth = depthWidth / 2;
+        var halfHeight = depthHeight / 2;
+        var curveLast = EnvelopeCurveSamples - 1;
+
+        if (halfHeight > 0)
+        {
+            for (var i = 0; i < EnvelopeCurveSamples; i++)
+            {
+                var yaw = Lerp(domain.YawLow, domain.YawHigh, i, curveLast);
+                AddPitchSolutions(yaw, (targetDepth - halfWidth * AbsSin(yaw)) / halfHeight);
+            }
+        }
+
+        if (halfWidth > 0)
+        {
+            for (var j = 0; j < EnvelopeCurveSamples; j++)
+            {
+                var pitch = Lerp(domain.PitchLow, domain.PitchHigh, j, curveLast);
+                AddYawSolutions(pitch, (targetDepth - halfHeight * AbsSin(pitch)) / halfWidth);
+            }
+        }
+
+        // Crossings of the switch curve with the box edges: on a face the peak
+        // can sit exactly where the curve enters or leaves the box.
+        foreach (var pitch in new[] { domain.PitchLow, domain.PitchHigh })
+        {
+            if (halfWidth > 0)
+            {
+                AddYawSolutions(pitch, (targetDepth - halfHeight * AbsSin(pitch)) / halfWidth);
+            }
+        }
+
+        foreach (var yaw in new[] { domain.YawLow, domain.YawHigh })
+        {
+            if (halfHeight > 0)
+            {
+                AddPitchSolutions(yaw, (targetDepth - halfWidth * AbsSin(yaw)) / halfHeight);
+            }
+        }
+
+        return poses;
+
+        void AddIfInside(double yaw, double pitch)
+        {
+            if (yaw < domain.YawLow - AngleTolerance || yaw > domain.YawHigh + AngleTolerance
+                || pitch < domain.PitchLow - AngleTolerance || pitch > domain.PitchHigh + AngleTolerance)
+            {
+                return;
+            }
+
+            poses.Add(new PerspectivePose(
+                Math.Clamp(yaw, domain.YawLow, domain.YawHigh),
+                Math.Clamp(pitch, domain.PitchLow, domain.PitchHigh),
+                roll,
+                strength));
+        }
+
+        void AddPitchSolutions(double yaw, double sine)
+        {
+            if (sine < 0 || sine > 1)
+            {
+                return;
+            }
+
+            var magnitude = RadiansToDegrees(Math.Asin(sine));
+            AddIfInside(yaw, magnitude);
+            AddIfInside(yaw, -magnitude);
+        }
+
+        void AddYawSolutions(double pitch, double sine)
+        {
+            if (sine < 0 || sine > 1)
+            {
+                return;
+            }
+
+            var magnitude = RadiansToDegrees(Math.Asin(sine));
+            AddIfInside(magnitude, pitch);
+            AddIfInside(-magnitude, pitch);
+        }
+    }
+
+    private static (double BaseYaw, double BasePitch, double YawLow, double YawHigh, double PitchLow, double PitchHigh)
+        ResolveEnvelopeDomain(PerspectivePose basePose, double yawMax, double pitchMax)
     {
         var yawLimit = Math.Max(0, yawMax);
         var pitchLimit = Math.Max(0, pitchMax);
@@ -262,31 +444,20 @@ public static class PerspectiveLayout
         var basePitch = Math.Clamp(basePose.PitchDegrees, -pitchCeiling, pitchCeiling);
         var yawSpan = yawLimit * MouseDeltaRatio;
         var pitchSpan = pitchLimit * MouseDeltaRatio;
-        var yawLow = Math.Clamp(baseYaw - yawSpan, -yawCeiling, yawCeiling);
-        var yawHigh = Math.Clamp(baseYaw + yawSpan, -yawCeiling, yawCeiling);
-        var pitchLow = Math.Clamp(basePitch - pitchSpan, -pitchCeiling, pitchCeiling);
-        var pitchHigh = Math.Clamp(basePitch + pitchSpan, -pitchCeiling, pitchCeiling);
-
-        var poses = new List<PerspectivePose>(EnvelopeSamplesPerAxis * EnvelopeSamplesPerAxis + 1)
-        {
-            basePose with
-            {
-                YawDegrees = baseYaw,
-                PitchDegrees = basePitch,
-            },
-        };
-
-        var steps = EnvelopeSamplesPerAxis - 1;
-        for (var i = 0; i < EnvelopeSamplesPerAxis; i++)
-        {
-            var yaw = yawLow + (yawHigh - yawLow) * i / steps;
-            for (var j = 0; j < EnvelopeSamplesPerAxis; j++)
-            {
-                var pitch = pitchLow + (pitchHigh - pitchLow) * j / steps;
-                poses.Add(new PerspectivePose(yaw, pitch, basePose.RollDegrees, basePose.PerspectiveStrength));
-            }
-        }
-
-        return poses;
+        return (
+            baseYaw,
+            basePitch,
+            Math.Clamp(baseYaw - yawSpan, -yawCeiling, yawCeiling),
+            Math.Clamp(baseYaw + yawSpan, -yawCeiling, yawCeiling),
+            Math.Clamp(basePitch - pitchSpan, -pitchCeiling, pitchCeiling),
+            Math.Clamp(basePitch + pitchSpan, -pitchCeiling, pitchCeiling));
     }
+
+    private static double Lerp(double low, double high, int index, int last) =>
+        low + (high - low) * index / last;
+
+    private static double AbsSin(double degrees) =>
+        Math.Abs(Math.Sin(degrees * Math.PI / 180));
+
+    private static double RadiansToDegrees(double radians) => radians * 180 / Math.PI;
 }

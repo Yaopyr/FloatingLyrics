@@ -329,7 +329,7 @@ public class PerspectiveLayoutTests
             Assert.Equal(20, extreme.RollDegrees, 9);
             Assert.Equal(1, extreme.PerspectiveStrength, 9);
 
-            var poses = PerspectiveLayout.EnvelopePoses(basePose, 60, 40);
+            var poses = PerspectiveLayout.EnvelopePoses(basePose, 60, 40, 600, 1200, 400);
             Assert.Contains(poses, pose => Near(pose, extreme));
             Assert.Contains(poses, pose => Near(pose, basePose));
             Assert.All(poses, pose =>
@@ -348,7 +348,7 @@ public class PerspectiveLayoutTests
         var basePose = new PerspectivePose(10, -6, 5, 0.5);
 
         // yawMax 40 -> +-20 span, total limit +-60; pitchMax 20 -> +-10 span, limit +-30.
-        var poses = PerspectiveLayout.EnvelopePoses(basePose, 40, 20);
+        var poses = PerspectiveLayout.EnvelopePoses(basePose, 40, 20, 400, 800, 300);
 
         Assert.NotEmpty(poses);
         Assert.Contains(poses, pose => Near(pose, new PerspectivePose(-10, -16, 5, 0.5)));
@@ -372,7 +372,7 @@ public class PerspectiveLayoutTests
 
         // yawMax 40 -> span 20, limit +-60 (55 + 20 would pass it);
         // pitchMax 20 -> span 10, limit +-30 (-28 - 10 would pass it).
-        var poses = PerspectiveLayout.EnvelopePoses(basePose, 40, 20);
+        var poses = PerspectiveLayout.EnvelopePoses(basePose, 40, 20, 400, 800, 300);
 
         Assert.All(poses, pose =>
         {
@@ -385,9 +385,52 @@ public class PerspectiveLayoutTests
     }
 
     [Fact]
+    public void EnvelopePoses_IncludesTheEyeClearanceSwitchCurve()
+    {
+        // Flat base at max strength: the strength distance is perspectiveWidth
+        // (50), and the eye-clearance floor takes over once the 1.15x half
+        // depth reaches it. With a 400 half-height that switch sits at
+        // pitch = asin(50 / (1.15 * 400)), well inside the +/-10 degree box.
+        var basePose = PerspectiveLayout.RestPose(1);
+        var poses = PerspectiveLayout.EnvelopePoses(basePose, 30, 20, 50, 400, 800);
+        var expectedPitch = Math.Asin(50.0 / (1.15 * 400)) * 180 / Math.PI;
+
+        Assert.Contains(poses, pose =>
+            Math.Abs(pose.YawDegrees) < 1e-9
+            && Math.Abs(pose.PitchDegrees - expectedPitch) < 1e-9);
+        Assert.Contains(poses, pose =>
+            Math.Abs(pose.YawDegrees) < 1e-9
+            && Math.Abs(pose.PitchDegrees + expectedPitch) < 1e-9);
+    }
+
+    [Fact]
+    public void EnvelopePoses_IncludesZeroAngleRowsInsideAnAsymmetricBox()
+    {
+        // Base yaw 5 with a 30 degree slider gives the box [-10, 20]; the 33
+        // grid samples do not land on zero, yet the zero rows are where the
+        // eye-clearance floor turns and a peak can sit.
+        var basePose = new PerspectivePose(5, 0, 0, 0.6);
+        var poses = PerspectiveLayout.EnvelopePoses(basePose, 30, 20, 300, 600, 400);
+
+        Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees) < 1e-9);
+        Assert.Contains(poses, pose => Math.Abs(pose.PitchDegrees) < 1e-9);
+        Assert.All(poses, pose => Assert.InRange(pose.YawDegrees, -10 - 1e-9, 20 + 1e-9));
+        Assert.All(poses, pose => Assert.InRange(pose.PitchDegrees, -10 - 1e-9, 10 + 1e-9));
+    }
+
+    [Fact]
+    public void EnvelopeAngularStepDegrees_ReportsTheLargestGridStep()
+    {
+        // Flat base, max 60/40 sliders: box [-30, 30] x [-20, 20]; 33 samples
+        // per axis means 32 steps, so the largest step is 60 / 32 degrees.
+        var step = PerspectiveLayout.EnvelopeAngularStepDegrees(PerspectiveLayout.RestPose(1), 60, 40);
+        Assert.Equal(60.0 / 32, step, 9);
+    }
+
+    [Fact]
     public void EnvelopePoses_WithZeroBase_StaysWithinHalfTheSliderLimit()
     {
-        var poses = PerspectiveLayout.EnvelopePoses(PerspectiveLayout.RestPose(0.9), 30, 20);
+        var poses = PerspectiveLayout.EnvelopePoses(PerspectiveLayout.RestPose(0.9), 30, 20, 300, 600, 300);
 
         Assert.All(poses, pose =>
         {

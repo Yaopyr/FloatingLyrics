@@ -30,14 +30,7 @@ internal static class PerspectiveProjection
         double pivotX,
         double pivotY)
     {
-        var distance = Math.Max(
-            1,
-            perspectiveWidth * PerspectiveLayout.PerspectiveDistanceFactor(pose.PerspectiveStrength));
-
-        var radians = Math.PI / 180;
-        var maxDepth = depthWidth / 2 * Math.Abs(Math.Sin(pose.YawDegrees * radians))
-            + depthHeight / 2 * Math.Abs(Math.Sin(pose.PitchDegrees * radians));
-        distance = Math.Max(distance, maxDepth * 1.15);
+        var distance = PerspectiveLayout.PerspectiveDistance(perspectiveWidth, depthWidth, depthHeight, pose);
 
         var matrix = Matrix3D.Identity;
         matrix.Append(Translation(-pivotX, -pivotY, 0));
@@ -83,12 +76,43 @@ internal static class PerspectiveProjection
             plan.PivotX,
             plan.PivotY);
 
+        return ComposePlaneToWindow(
+            projection,
+            plan.PlaneMarginX,
+            plan.PlaneMarginY,
+            plan.TextureScale,
+            plan.ViewOffsetX,
+            plan.ViewOffsetY);
+    }
+
+    /// <summary>
+    /// The single plane-to-window chain shared by the layout builder and the
+    /// per-frame matrix rebuild:
+    ///   1. shift the plane margin away so the layout occupies [0, layout] like
+    ///      the projected content bounds (pass 0 for a flat 2D layout, which has
+    ///      no 3D margin shift),
+    ///   2. apply the projection matrix,
+    ///   3. shrink the 2x texture back to DIPs,
+    ///   4. move the projected bounds to <paramref name="viewOffsetX"/> /
+    ///      <paramref name="viewOffsetY"/> (the safety border, or the centre of
+    ///      the mouse envelope).
+    /// Keeping one chain means a per-frame pose matrix can never drift from the
+    /// layout matrix at the base pose.
+    /// </summary>
+    public static Matrix3D ComposePlaneToWindow(
+        Matrix3D projection,
+        double planeMarginX,
+        double planeMarginY,
+        double textureScale,
+        double viewOffsetX,
+        double viewOffsetY)
+    {
         var matrix = Matrix3D.Identity;
-        matrix.Translate(new Vector3D(-plan.PlaneMarginX, -plan.PlaneMarginY, 0));
+        matrix.Translate(new Vector3D(-planeMarginX, -planeMarginY, 0));
         matrix.Append(projection);
-        if (plan.TextureScale != 1)
+        if (textureScale != 1)
         {
-            var inverse = 1 / plan.TextureScale;
+            var inverse = 1 / textureScale;
             matrix.Append(new Matrix3D(
                 inverse, 0, 0, 0,
                 0, inverse, 0, 0,
@@ -96,7 +120,7 @@ internal static class PerspectiveProjection
                 0, 0, 0, 1));
         }
 
-        matrix.Translate(new Vector3D(plan.ViewOffsetX, plan.ViewOffsetY, 0));
+        matrix.Translate(new Vector3D(viewOffsetX, viewOffsetY, 0));
         return matrix;
     }
 

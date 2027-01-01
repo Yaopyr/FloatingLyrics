@@ -102,9 +102,19 @@ public class StageViewTests
         // Full size maps identically.
         Assert.Equal(new Point(1280, 720), StageView.ToVirtualStagePoint(new Point(1280, 720), 1280, 720));
 
-        // A cursor outside the layer keeps its signed offset, so a point beyond
-        // the stage still yields a coordinate for the distance check.
-        Assert.Equal(new Point(-128, -72), StageView.ToVirtualStagePoint(new Point(-64, -36), 640, 360));
+        // The layer edges are inclusive and map onto the virtual stage edges.
+        Assert.Equal(new Point(0, 0), StageView.ToVirtualStagePoint(new Point(0, 0), 640, 360));
+        Assert.Equal(new Point(1280, 720), StageView.ToVirtualStagePoint(new Point(640, 360), 640, 360));
+
+        // A cursor outside the visible stage area yields no coordinate at all:
+        // the settings panel around the stage and points outside the window
+        // must not trigger the parallax, even right next to a lyric line.
+        Assert.Null(StageView.ToVirtualStagePoint(new Point(-1, 180), 640, 360));
+        Assert.Null(StageView.ToVirtualStagePoint(new Point(641, 180), 640, 360));
+        Assert.Null(StageView.ToVirtualStagePoint(new Point(320, -1), 640, 360));
+        Assert.Null(StageView.ToVirtualStagePoint(new Point(320, 361), 640, 360));
+        Assert.Null(StageView.ToVirtualStagePoint(new Point(-64, -36), 640, 360));
+        Assert.Null(StageView.ToVirtualStagePoint(new Point(double.NaN, 10), 640, 360));
 
         // Before layout (or with a collapsed layer) there is no cursor.
         Assert.Null(StageView.ToVirtualStagePoint(new Point(10, 10), 0, 360));

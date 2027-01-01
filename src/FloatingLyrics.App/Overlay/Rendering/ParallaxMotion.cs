@@ -129,6 +129,24 @@ internal sealed class ParallaxMotion
     }
 
     /// <summary>
+    /// Drops the cursor influence: the target falls back to the base pose
+    /// while the rendered pose keeps smoothing towards it. Unlike
+    /// <see cref="Reset"/>, which snaps both, this lets a line whose cursor
+    /// left the valid area (or could not be read) glide back to rest instead
+    /// of holding a stale tilt. Returns true when the target changed.
+    /// </summary>
+    public bool ClearCursor()
+    {
+        if (!Active || SamePose(_target, _basePose))
+        {
+            return false;
+        }
+
+        _target = _basePose;
+        return true;
+    }
+
+    /// <summary>
     /// Drops any tilt and returns to the base pose, e.g. while the overlay is
     /// hidden so a re-shown line never flashes a stale angle.
     /// </summary>
