@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using FloatingLyrics.Core.Lyrics;
 using Color = System.Windows.Media.Color;
+using Point = System.Windows.Point;
 using Size = System.Windows.Size;
 
 namespace FloatingLyrics.App.Overlay.Rendering;
@@ -34,6 +35,11 @@ public static class LineLayoutBuilder
     // Covers the largest pop fly-in (120 DIP) so an animated glyph stays inside
     // the 3D texture; it belongs to the texture only, never to ContentSize.
     private const double ExitMargin = 112;
+
+    // Extra room left around the sampled mouse envelope, in DIP per side, so
+    // the projected corners stay strictly inside the content box between the
+    // envelope's grid samples.
+    private const double EnvelopeGuard = 0.25;
 
     /// <summary>
     /// Measures every unit, lays the glyphs out on the plane and derives the
@@ -143,11 +149,7 @@ public static class LineLayoutBuilder
             // the configured perspective strength, and it must branch before
             // Resolve so the jitter below reads the same random stream as the
             // flat path.
-            pose = new PerspectivePose(
-                0,
-                0,
-                0,
-                Math.Clamp(animation.PerspectiveStrength, 0, 1));
+            pose = PerspectiveLayout.RestPose(animation.PerspectiveStrength);
         }
         else
         {
@@ -294,11 +296,56 @@ public static class LineLayoutBuilder
             : Matrix3D.Identity;
         var contentProjected = PerspectiveProjection.ProjectBounds(projection, contentBounds);
 
+        // With mouse parallax on, the content box has to hold every pose the
+        // cursor can reach from the base pose. Project the envelope samples,
+        // then widen the box symmetrically around the base projection: the
+        // resting line keeps the exact centre it always had, and the extra room
+        // is split evenly on both sides.
+        var projectedBounds = contentProjected;
+        if (animation.PerspectiveParallax)
+        {
+            var centerX = (contentProjected.Left + contentProjected.Right) / 2;
+            var centerY = (contentProjected.Top + contentProjected.Bottom) / 2;
+            var halfWidth = contentProjected.Width / 2;
+            var halfHeight = contentProjected.Height / 2;
+            var samples = PerspectiveLayout.EnvelopePoses(
+                pose,
+                animation.PerspectiveYawMax,
+                animation.PerspectivePitchMax);
+            foreach (var sample in samples)
+            {
+                var sampleMatrix = PerspectiveProjection.CreateMatrix(
+                    layoutWidth,
+                    layoutHeight,
+                    layoutWidth,
+                    planeWidth,
+                    planeHeight,
+                    sample,
+                    pivotX,
+                    pivotY);
+                var sampleBounds = PerspectiveProjection.ProjectBounds(sampleMatrix, contentBounds);
+                halfWidth = Math.Max(
+                    halfWidth,
+                    Math.Max(centerX - sampleBounds.Left, sampleBounds.Right - centerX));
+                halfHeight = Math.Max(
+                    halfHeight,
+                    Math.Max(centerY - sampleBounds.Top, sampleBounds.Bottom - centerY));
+            }
+
+            halfWidth += EnvelopeGuard * textureScale;
+            halfHeight += EnvelopeGuard * textureScale;
+            projectedBounds = new Rect(
+                centerX - halfWidth,
+                centerY - halfHeight,
+                halfWidth * 2,
+                halfHeight * 2);
+        }
+
         // The projection works in texture-scale units; the content size and the
         // window stay in DIPs.
         var contentSize = new Size(
-            contentProjected.Width / textureScale + Safety * 2,
-            contentProjected.Height / textureScale + Safety * 2);
+            projectedBounds.Width / textureScale + Safety * 2,
+            projectedBounds.Height / textureScale + Safety * 2);
 
         var glyphs = new GlyphPlacement[unitCount];
         for (var i = 0; i < unitCount; i++)
@@ -356,10 +403,37 @@ public static class LineLayoutBuilder
                 0, 0, 0, 1));
         }
 
-        planeToWindow.Translate(new Vector3D(
-            Safety - contentProjected.Left / textureScale,
-            Safety - contentProjected.Top / textureScale,
-            0));
+        // The final translation puts the base projection at the safety border.
+        // With a mouse envelope it centres that projection inside the enlarged
+        // content instead, splitting the extra room evenly; without one the
+        // historical formula stays bit-for-bit (the base projection fills the
+        // interior exactly).
+        var viewOffsetX = Safety - contentProjected.Left / textureScale;
+        var viewOffsetY = Safety - contentProjected.Top / textureScale;
+        if (animation.PerspectiveParallax)
+        {
+            var interiorWidth = contentSize.Width - Safety * 2;
+            var interiorHeight = contentSize.Height - Safety * 2;
+            viewOffsetX = Safety
+                + (interiorWidth - contentProjected.Width / textureScale) / 2
+                - contentProjected.Left / textureScale;
+            viewOffsetY = Safety
+                + (interiorHeight - contentProjected.Height / textureScale) / 2
+                - contentProjected.Top / textureScale;
+        }
+
+        planeToWindow.Translate(new Vector3D(viewOffsetX, viewOffsetY, 0));
+
+        // The visible lyric rect in window-content DIPs: the layout rect under
+        // the base pose. Mouse proximity and normalisation are measured against
+        // it, so the transparent window padding and exit margin never count.
+        var visibleRectDip = default(Rect);
+        if (perspective)
+        {
+            visibleRectDip = ProjectRect(
+                planeToWindow,
+                new Rect(planeMarginX, planeMarginY, layoutWidth, layoutHeight));
+        }
 
         return new LineLayoutPlan(
             glyphs,
@@ -375,7 +449,37 @@ public static class LineLayoutBuilder
             planeMarginY,
             textureScale,
             planeToWindow,
-            contentSize);
+            contentSize,
+            perspective,
+            pose,
+            pivotX,
+            pivotY,
+            viewOffsetX,
+            viewOffsetY,
+            visibleRectDip);
+    }
+
+    private static Rect ProjectRect(Matrix3D matrix, Rect rect)
+    {
+        Point[] corners =
+        [
+            Map(matrix, rect.Left, rect.Top),
+            Map(matrix, rect.Right, rect.Top),
+            Map(matrix, rect.Right, rect.Bottom),
+            Map(matrix, rect.Left, rect.Bottom),
+        ];
+        var minX = corners.Min(point => point.X);
+        var minY = corners.Min(point => point.Y);
+        var maxX = corners.Max(point => point.X);
+        var maxY = corners.Max(point => point.Y);
+        return new Rect(minX, minY, maxX - minX, maxY - minY);
+
+        static Point Map(Matrix3D matrix, double x, double y)
+        {
+            var projected = matrix.Transform(new Point4D(x, y, 0, 1));
+            var w = Math.Abs(projected.W) < 1e-9 ? 1 : projected.W;
+            return new Point(projected.X / w, projected.Y / w);
+        }
     }
 
     private static GlyphStyle CreateGlyphStyle(

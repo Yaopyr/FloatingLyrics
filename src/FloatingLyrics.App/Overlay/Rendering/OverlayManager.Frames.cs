@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Infrastructure;
 
 namespace FloatingLyrics.App.Overlay;
@@ -10,7 +11,8 @@ public sealed partial class OverlayManager
     private static void RenderLine(
         VisibleLine line,
         TimeSpan now,
-        double deltaSeconds)
+        double deltaSeconds,
+        bool applyParallax = true)
     {
         var sample = line.Timeline.Sample(now, deltaSeconds);
 
@@ -21,6 +23,17 @@ public sealed partial class OverlayManager
         // reused, so the exit factor is saved before the neutral value is set.
         var exitOpacity = sample.Opacity;
         sample.Opacity = 1;
+
+        // Mouse parallax only swaps the projection matrix for this frame; the
+        // layout, the baked glyphs and the window size stay untouched. Fading
+        // and exit copies keep the line's plain matrix (applyParallax false).
+        Matrix3D? planeToWindow = null;
+        if (applyParallax && line.Parallax.Active)
+        {
+            line.Parallax.Advance();
+            planeToWindow = line.Parallax.PlaneToWindow;
+        }
+
         line.Compositor.Render(
             line.Surface.FrameBuffer,
             line.Surface.PixelWidth * 4,
@@ -29,7 +42,8 @@ public sealed partial class OverlayManager
             line.DpiScale,
             1,
             line.OffsetX,
-            line.OffsetY);
+            line.OffsetY,
+            planeToWindow);
         line.Surface.Present(
             line.StyleOpacity * exitOpacity,
             line.Timeline.FrameVersion);
@@ -38,11 +52,12 @@ public sealed partial class OverlayManager
     private bool TryRenderLine(
         VisibleLine line,
         TimeSpan now,
-        double deltaSeconds)
+        double deltaSeconds,
+        bool applyParallax = true)
     {
         try
         {
-            RenderLine(line, now, deltaSeconds);
+            RenderLine(line, now, deltaSeconds, applyParallax);
             return true;
         }
         catch (Exception ex)
@@ -74,12 +89,33 @@ public sealed partial class OverlayManager
                 _frameLines.Add(line);
             }
 
+            // One cursor read per frame serves every parallax line; sample it
+            // lazily so a frame with no parallax line never pays for it.
+            var cursorSampled = false;
+            (int X, int Y)? cursor = null;
+
             foreach (var line in _frameLines)
             {
-                // A line whose animation is at rest and whose pixels are already on
-                // screen needs neither a sample nor a composite this frame.
+                if (line.Parallax.Active)
+                {
+                    if (!cursorSampled)
+                    {
+                        cursorSampled = true;
+                        cursor = SampleCursor();
+                    }
+
+                    if (cursor is { } position)
+                    {
+                        SetParallaxCursor(line, position);
+                    }
+                }
+
+                // A line whose animation is at rest, whose pixels are already on
+                // screen and whose parallax pose has caught up needs neither a
+                // sample nor a composite this frame.
                 if (!line.Timeline.HasActiveFrame
-                    && !line.Surface.NeedsPresent(line.Timeline.FrameVersion))
+                    && !line.Surface.NeedsPresent(line.Timeline.FrameVersion)
+                    && !line.Parallax.NeedsFrame)
                 {
                     continue;
                 }
@@ -92,8 +128,23 @@ public sealed partial class OverlayManager
 
             if (_previewLine is not null)
             {
+                if (_previewLine.Parallax.Active)
+                {
+                    if (!cursorSampled)
+                    {
+                        cursorSampled = true;
+                        cursor = SampleCursor();
+                    }
+
+                    if (cursor is { } position)
+                    {
+                        SetParallaxCursor(_previewLine, position);
+                    }
+                }
+
                 if ((_previewLine.Timeline.HasActiveFrame
-                        || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
+                        || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion)
+                        || _previewLine.Parallax.NeedsFrame)
                     && !TryRenderLine(_previewLine, now, deltaSeconds))
                 {
                     _previewLine = null;
@@ -122,8 +173,10 @@ public sealed partial class OverlayManager
                         continue;
                     }
 
+                    // Fading and exit copies never tilt with the mouse: they
+                    // render with the plain layout matrix.
                     var line = fading.Line;
-                    if (!TryRenderLine(line, now, deltaSeconds)
+                    if (!TryRenderLine(line, now, deltaSeconds, applyParallax: false)
                         || line.Timeline.ExitCompleted(now))
                     {
                         _fading.Remove(line);

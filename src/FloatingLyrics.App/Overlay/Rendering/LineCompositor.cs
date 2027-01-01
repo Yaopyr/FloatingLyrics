@@ -57,6 +57,11 @@ public sealed class LineCompositor
     /// </param>
     /// <param name="offsetX">Device-pixel offset of the content inside the surface.</param>
     /// <param name="offsetY">Device-pixel offset of the content inside the surface.</param>
+    /// <param name="planeToWindowOverride">
+    /// Optional per-frame matrix substituted for <see cref="LineLayoutPlan.PlaneToWindow"/>
+    /// (mouse parallax only changes the pose, never the layout). Null keeps the
+    /// plan's own matrix.
+    /// </param>
     public unsafe void Render(
         Span<byte> target,
         int stride,
@@ -65,7 +70,8 @@ public sealed class LineCompositor
         double dpiScale,
         double surfaceOpacity,
         int offsetX = 0,
-        int offsetY = 0)
+        int offsetY = 0,
+        Matrix3D? planeToWindowOverride = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sample);
@@ -93,6 +99,7 @@ public sealed class LineCompositor
         }
 
         var planeSize = new Size(plan.PlaneWidth, plan.PlaneHeight);
+        var planeToWindow = planeToWindowOverride ?? plan.PlaneToWindow;
         fixed (byte* targetPointer = target)
         {
             var count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
@@ -117,7 +124,7 @@ public sealed class LineCompositor
                     bounds,
                     frame,
                     planeSize,
-                    plan.PlaneToWindow,
+                    planeToWindow,
                     sample,
                     dpiScale,
                     offsetX,
@@ -141,7 +148,7 @@ public sealed class LineCompositor
                     bounds,
                     frame,
                     planeSize,
-                    plan.PlaneToWindow,
+                    planeToWindow,
                     sample,
                     dpiScale,
                     offsetX,

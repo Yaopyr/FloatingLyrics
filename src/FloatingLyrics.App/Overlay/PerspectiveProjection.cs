@@ -55,6 +55,52 @@ internal static class PerspectiveProjection
     }
 
     /// <summary>
+    /// Rebuilds the plane-to-window matrix for one frame from the layout's
+    /// stored metadata: the same translation out of the plane margin, the same
+    /// projection parameters (layout size, plane extents, pivot, perspective
+    /// distance) and the same final placement and texture downscale as the
+    /// layout used, with <paramref name="pose"/> substituted for the base pose.
+    /// Only the projection segment changes, so a per-frame pose never relays
+    /// out, re-bakes glyphs or resizes the window. At the base pose the result
+    /// equals <see cref="LineLayoutPlan.PlaneToWindow"/>; a plan without a 3D
+    /// projection keeps its flat matrix.
+    /// </summary>
+    public static Matrix3D BuildPlaneToWindow(LineLayoutPlan plan, PerspectivePose pose)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (!plan.PerspectiveEnabled)
+        {
+            return plan.PlaneToWindow;
+        }
+
+        var projection = CreateMatrix(
+            plan.LayoutWidth,
+            plan.LayoutHeight,
+            plan.LayoutWidth,
+            plan.PlaneWidth,
+            plan.PlaneHeight,
+            pose,
+            plan.PivotX,
+            plan.PivotY);
+
+        var matrix = Matrix3D.Identity;
+        matrix.Translate(new Vector3D(-plan.PlaneMarginX, -plan.PlaneMarginY, 0));
+        matrix.Append(projection);
+        if (plan.TextureScale != 1)
+        {
+            var inverse = 1 / plan.TextureScale;
+            matrix.Append(new Matrix3D(
+                inverse, 0, 0, 0,
+                0, inverse, 0, 0,
+                0, 0, 1, 0,
+                0, 0, 0, 1));
+        }
+
+        matrix.Translate(new Vector3D(plan.ViewOffsetX, plan.ViewOffsetY, 0));
+        return matrix;
+    }
+
+    /// <summary>
     /// Seeded pivot for one line: a stable point inside the central 20%–80%
     /// band of the plane, so the line never spins around an extreme edge.
     /// </summary>

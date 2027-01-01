@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media.Media3D;
+using FloatingLyrics.Core.Lyrics;
 using Size = System.Windows.Size;
 
 namespace FloatingLyrics.App.Overlay.Rendering;
@@ -29,6 +30,27 @@ public sealed record GlyphPlacement(
 /// and divide by <see cref="Point4D.W"/> (the projection carries perspective).
 /// </param>
 /// <param name="ContentSize">Window content size in DIPs, including the safety offset.</param>
+/// <param name="PerspectiveEnabled">
+/// True when the layout went through the 3D projection; only then can a
+/// per-frame pose rebuild <see cref="PlaneToWindow"/> from the metadata below.
+/// </param>
+/// <param name="BasePose">
+/// Pose the layout projected with. Mouse parallax starts from it and adds its
+/// increment on top; roll and perspective strength never change.
+/// </param>
+/// <param name="PivotX">Rotation pivot in plane space, reused by every frame matrix.</param>
+/// <param name="PivotY">Rotation pivot in plane space, reused by every frame matrix.</param>
+/// <param name="ViewOffsetX">
+/// Final content-DIP translation of the projection chain. The mouse envelope
+/// leaves the base projection centred inside <see cref="ContentSize"/>.
+/// </param>
+/// <param name="ViewOffsetY">Vertical twin of <see cref="ViewOffsetX"/>.</param>
+/// <param name="VisibleRectDip">
+/// The visible lyric rect (layout rect under the base pose) in window-content
+/// DIPs, excluding the transparent window padding and the exit margin. Mouse
+/// proximity and normalisation are measured against it. Empty when the layout
+/// has no 3D projection.
+/// </param>
 public sealed record LineLayoutPlan(
     IReadOnlyList<GlyphPlacement> Glyphs,
     GlyphBitmap? Translation,
@@ -43,4 +65,11 @@ public sealed record LineLayoutPlan(
     double PlaneMarginY,
     double TextureScale,
     Matrix3D PlaneToWindow,
-    Size ContentSize);
+    Size ContentSize,
+    bool PerspectiveEnabled = false,
+    PerspectivePose BasePose = default,
+    double PivotX = 0,
+    double PivotY = 0,
+    double ViewOffsetX = 0,
+    double ViewOffsetY = 0,
+    Rect VisibleRectDip = default);

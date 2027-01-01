@@ -107,6 +107,21 @@ public sealed class LineRenderSurface : IDisposable
         !_disposed && (_dirty || frameVersion != _presentedVersion);
 
     /// <summary>
+    /// Marks the drawn pixels stale so the next present uploads them again even
+    /// though the frame version did not change. Used when only the projection
+    /// matrix moved (mouse parallax), leaving the timeline untouched.
+    /// </summary>
+    public void Invalidate()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dirty = true;
+    }
+
+    /// <summary>
     /// Presents the drawn frame at the current bounds. Whether a frame is needed
     /// is decided by the caller through <see cref="NeedsPresent"/>; calling this
     /// method always uploads, so active animation frames are never skipped after

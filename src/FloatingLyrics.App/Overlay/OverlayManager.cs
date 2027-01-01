@@ -52,6 +52,8 @@ public sealed partial class OverlayManager : IDisposable
     private readonly DispatcherTimer _monitorRefreshTimer;
     private readonly DispatcherTimer _reclaimTimer;
     private readonly DispatcherTimer _topmostTimer;
+    private readonly DispatcherTimer _parallaxPollTimer;
+    private readonly Func<(int X, int Y)?> _cursorSource;
     private readonly FrameTimingRecorder _frameTimings = new();
     private readonly Dispatcher _dispatcher;
     private VisibleLine? _previewLine;
@@ -68,12 +70,17 @@ public sealed partial class OverlayManager : IDisposable
     private bool _playbackActive;
     private bool _disposed;
 
-    public OverlayManager(MonitorService monitors, GlyphBitmapCache cache, ConfigService config)
+    public OverlayManager(
+        MonitorService monitors,
+        GlyphBitmapCache cache,
+        ConfigService config,
+        Func<(int X, int Y)?>? cursorSource = null)
     {
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _dispatcher = Dispatcher.CurrentDispatcher;
+        _cursorSource = cursorSource ?? CursorSampler.TryGetCursor;
 
         _random = CreateRandom();
 
@@ -106,6 +113,17 @@ public sealed partial class OverlayManager : IDisposable
             Interval = TimeSpan.FromSeconds(1),
         };
         _topmostTimer.Tick += OnTopmostTick;
+
+        // Cheap wake-up for mouse parallax: the 16 ms frame clock only runs
+        // while a pose still has to move, so this slow poll notices when the
+        // cursor enters a line's influence radius (or moves again) and restarts
+        // it. It only reads the cursor while the switch is on and a line is
+        // actually visible; see UpdateParallaxPolling.
+        _parallaxPollTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(60),
+        };
+        _parallaxPollTimer.Tick += OnParallaxPollTick;
 
         _clock.Tick += OnFrameTick;
     }
@@ -597,6 +615,8 @@ public sealed partial class OverlayManager : IDisposable
         _reclaimTimer.Tick -= OnReclaimTick;
         _topmostTimer.Stop();
         _topmostTimer.Tick -= OnTopmostTick;
+        _parallaxPollTimer.Stop();
+        _parallaxPollTimer.Tick -= OnParallaxPollTick;
         StopPreviewTimers();
 
         _clock.Tick -= OnFrameTick;
@@ -894,6 +914,10 @@ public sealed partial class OverlayManager : IDisposable
             ? FitAnchor(preferred, layout.Plan, monitor, dpiScale, config, reservedAnchor)
             : PlaceWindow(layout.Plan, monitor, dpiScale, config, reservedAnchor);
 
+        // Every line owns its parallax state: it is born at the base pose, so a
+        // rebuild (style change, monitor change) never carries a stale tilt.
+        var parallax = new ParallaxMotion(layout.Plan, layout.Animation);
+
         return new PreparedLine(
             surface,
             layout.Plan,
@@ -903,7 +927,8 @@ public sealed partial class OverlayManager : IDisposable
             surfaceSize.OffsetX,
             surfaceSize.OffsetY,
             layout.StyleOpacity,
-            layout.Animation.Mode);
+            layout.Animation.Mode,
+            parallax);
     }
 
     private PixelRect FitAnchor(
@@ -1157,6 +1182,9 @@ public sealed partial class OverlayManager : IDisposable
     {
         if (!_userVisible)
         {
+            // The cursor poll stops while hidden, so drop the tilt now instead
+            // of showing a stale pose when the overlay comes back.
+            line.Parallax.Reset();
             line.Surface.Hide();
             return;
         }
@@ -1213,6 +1241,8 @@ public sealed partial class OverlayManager : IDisposable
 
     private void UpdateClockState()
     {
+        UpdateParallaxPolling();
+
         if (_disposed || !_userVisible)
         {
             ReleaseFadingSurfaces();
@@ -1230,7 +1260,8 @@ public sealed partial class OverlayManager : IDisposable
         foreach (var line in _lines.Values)
         {
             if (line.Timeline.HasActiveFrame
-                || line.Surface.NeedsPresent(line.Timeline.FrameVersion))
+                || line.Surface.NeedsPresent(line.Timeline.FrameVersion)
+                || line.Parallax.NeedsFrame)
             {
                 _clock.Start();
                 return;
@@ -1239,13 +1270,120 @@ public sealed partial class OverlayManager : IDisposable
 
         if (_previewLine is not null
             && (_previewLine.Timeline.HasActiveFrame
-                || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion)))
+                || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion)
+                || _previewLine.Parallax.NeedsFrame))
         {
             _clock.Start();
             return;
         }
 
         _clock.Stop();
+    }
+
+    /// <summary>
+    /// Whether the cursor has to be polled at all: the mouse parallax switch is
+    /// on, the overlay is user-visible (the fullscreen-hide path maps to this)
+    /// and at least one line is on screen (normal lines or the live preview;
+    /// fading copies do not count).
+    /// </summary>
+    private bool ShouldPollParallax() =>
+        !_disposed
+        && _userVisible
+        && _config.Current.Animation.PerspectiveParallax
+        && (_lines.Count > 0 || _previewLine is not null);
+
+    /// <summary>
+    /// Keeps the ~60 ms cursor poll running only while <see cref="ShouldPollParallax"/>
+    /// holds; called from every clock-state update so lifecycle changes,
+    /// visibility toggles and config refreshes all land here.
+    /// </summary>
+    private void UpdateParallaxPolling()
+    {
+        if (ShouldPollParallax())
+        {
+            if (!_parallaxPollTimer.IsEnabled)
+            {
+                _parallaxPollTimer.Start();
+            }
+        }
+        else if (_parallaxPollTimer.IsEnabled)
+        {
+            _parallaxPollTimer.Stop();
+        }
+    }
+
+    private (int X, int Y)? SampleCursor()
+    {
+        try
+        {
+            return _cursorSource();
+        }
+        catch (Exception ex)
+        {
+            // A failed read must only skip this frame, never break the tick.
+            AppLog.Error("Cursor sampling failed; skipping the mouse parallax frame.", ex);
+            return null;
+        }
+    }
+
+    private static void SetParallaxCursor(VisibleLine line, (int X, int Y) cursor) =>
+        line.Parallax.SetCursorPixels(
+            cursor.X,
+            cursor.Y,
+            line.Anchor,
+            line.OffsetX,
+            line.OffsetY,
+            line.DpiScale);
+
+    /// <summary>
+    /// Slow poll that decides when the 16 ms frame clock has to wake up for
+    /// mouse parallax. It only reads the cursor and compares the resulting
+    /// target with each line's current pose; anything that actually changed
+    /// marks the surface stale and restarts the frame clock.
+    /// </summary>
+    private void OnParallaxPollTick(object? sender, EventArgs e)
+    {
+        if (_disposed || !ShouldPollParallax())
+        {
+            UpdateParallaxPolling();
+            return;
+        }
+
+        if (SampleCursor() is not { } cursor)
+        {
+            return;
+        }
+
+        var wake = false;
+        foreach (var line in _lines.Values)
+        {
+            if (!line.Parallax.Active)
+            {
+                continue;
+            }
+
+            SetParallaxCursor(line, cursor);
+            if (line.Parallax.NeedsFrame)
+            {
+                line.Surface.Invalidate();
+                wake = true;
+            }
+        }
+
+        if (_previewLine is { } preview && preview.Parallax.Active)
+        {
+            SetParallaxCursor(preview, cursor);
+            if (preview.Parallax.NeedsFrame)
+            {
+                preview.Surface.Invalidate();
+                wake = true;
+            }
+        }
+
+        if (wake)
+        {
+            _clock.Start();
+        }
     }
 
     private void StopPreviewTimers()
@@ -1306,6 +1444,7 @@ public sealed partial class OverlayManager : IDisposable
             OffsetY = prepared.OffsetY;
             StyleOpacity = prepared.StyleOpacity;
             MotionMode = prepared.MotionMode;
+            Parallax = prepared.Parallax;
             DpiScale = dpiScale;
         }
 
@@ -1332,6 +1471,9 @@ public sealed partial class OverlayManager : IDisposable
         /// <summary>Motion mode captured when the line was laid out.</summary>
         public MotionMode MotionMode { get; }
 
+        /// <summary>Mouse parallax pose and per-frame matrix of this line.</summary>
+        public ParallaxMotion Parallax { get; }
+
         public double DpiScale { get; }
 
         public int ShownUnitCount { get; set; }
@@ -1346,5 +1488,6 @@ public sealed partial class OverlayManager : IDisposable
         int OffsetX,
         int OffsetY,
         double StyleOpacity,
-        MotionMode MotionMode);
+        MotionMode MotionMode,
+        ParallaxMotion Parallax);
 }
