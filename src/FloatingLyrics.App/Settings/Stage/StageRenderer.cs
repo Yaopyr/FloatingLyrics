@@ -460,7 +460,8 @@ internal sealed class StageRenderer : IDisposable
             motionAllowed,
             _random.Next(),
             musicEnergy: null,
-            MusicReactiveOptions.Disabled);
+            MusicReactiveOptions.Disabled,
+            config.Lyrics.WordWipeEnabled);
         slot.Anchor = Place(slot, config);
         slot.LastRenderedVersion = -1;
         slot.LastSample = null;

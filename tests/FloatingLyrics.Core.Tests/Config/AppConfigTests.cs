@@ -270,6 +270,42 @@ public class AppConfigTests
         Assert.True(AppConfig.CreateDefault().System.NeteaseMemoryClock);
     }
 
+    [Fact]
+    public void Defaults_EnableWordWipe()
+    {
+        Assert.True(AppConfig.CreateDefault().Lyrics.WordWipeEnabled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Clone_CopiesWordWipeEnabledFlag(bool enabled)
+    {
+        var config = AppConfig.CreateDefault();
+        config.Lyrics.WordWipeEnabled = enabled;
+
+        Assert.Equal(enabled, config.Clone().Lyrics.WordWipeEnabled);
+    }
+
+    [Fact]
+    public void Normalize_PreservesWordWipeEnabledSwitch()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Lyrics.WordWipeEnabled = false;
+
+        config.Normalize();
+
+        Assert.False(config.Lyrics.WordWipeEnabled);
+    }
+
+    [Fact]
+    public void SerializedConfig_UsesCamelCaseWordWipeEnabledField()
+    {
+        var json = ConfigStore.Serialize(AppConfig.CreateDefault());
+
+        Assert.Contains("\"wordWipeEnabled\": true", json, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
