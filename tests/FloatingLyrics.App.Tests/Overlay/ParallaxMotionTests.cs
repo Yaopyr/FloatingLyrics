@@ -108,43 +108,170 @@ public class ParallaxMotionTests
     }
 
     [Fact]
-    public void Advance_PublishesTheFrameMatrixAndOnlyReportsRealMoves()
+    public void Advance_StepsExponentiallyTowardsTheTargetWithoutOvershoot()
     {
         var plan = CreatePlan(new Rect(50, 30, 100, 40));
         var motion = new ParallaxMotion(plan, CreateAnimation());
         var anchor = new PixelRect(0, 0, 1200, 600);
 
-        Assert.False(motion.Advance());
-        Assert.False(motion.NeedsFrame);
-        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
-
-        // Cursor on the right edge of the visible rect.
+        // Cursor on the right edge of the visible rect: the full increment.
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
         Assert.True(motion.NeedsFrame);
-        Assert.True(motion.Advance());
-        Assert.False(motion.NeedsFrame);
-        Assert.False(motion.Advance());
+        Assert.Equal(YawMax * 0.5, motion.Target.YawDegrees, 9);
 
-        Assert.Equal(YawMax * 0.5, motion.Current.YawDegrees, 9);
-        Assert.False(MatrixClose(plan.PlaneToWindow, motion.PlaneToWindow), "The tilted frame must publish a new matrix.");
+        var previous = 0.0;
+        var frames = 0;
+        var matrixMoved = false;
+        while (motion.NeedsFrame && frames < 500)
+        {
+            var yawBefore = motion.Current.YawDegrees;
+            Assert.True(motion.Advance(Frame));
+            frames++;
+
+            // Strictly closer to the target every frame, never past it.
+            Assert.InRange(motion.Current.YawDegrees, previous, YawMax * 0.5);
+            Assert.True(motion.Current.YawDegrees > yawBefore, $"Frame {frames} must make progress.");
+            Assert.True(motion.Current.YawDegrees > previous);
+            Assert.Equal(0, motion.Current.PitchDegrees, 9);
+            Assert.Equal(0, motion.Current.RollDegrees, 9);
+            Assert.Equal(Strength, motion.Current.PerspectiveStrength, 9);
+            previous = motion.Current.YawDegrees;
+            matrixMoved |= !MatrixClose(plan.PlaneToWindow, motion.PlaneToWindow);
+        }
+
+        // Full amplitude (15 deg) settles below the 0.05 deg threshold in about
+        // tau * ln(15 / 0.05) = 0.8 s, i.e. 50 frames at 16 ms.
+        Assert.InRange(frames, 30, 57);
+
+        // The converging frame snaps exactly onto the target and publishes the
+        // matching matrix; afterwards the line asks for no more frames.
+        Assert.Equal(motion.Target, motion.Current);
+        Assert.True(matrixMoved, "The tilted frames must publish new matrices.");
+        AssertSameMatrix(PerspectiveProjection.BuildPlaneToWindow(plan, motion.Target), motion.PlaneToWindow);
+        Assert.False(motion.NeedsFrame);
+        Assert.False(motion.Advance(Frame));
     }
 
     [Fact]
-    public void CursorLeavingTheRadius_ReturnsToTheFlatBasePoseImmediately()
+    public void Advance_ClampsAStalledFrameStepToSixtyMilliseconds()
+    {
+        var plan = CreatePlan(new Rect(50, 30, 100, 40));
+        var anchor = new PixelRect(0, 0, 1200, 600);
+        var capped = new ParallaxMotion(plan, CreateAnimation());
+        var stalled = new ParallaxMotion(plan, CreateAnimation());
+        foreach (var motion in new[] { capped, stalled })
+        {
+            motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
+        }
+
+        Assert.Equal(0.06, LineAnimationTimeline.MaxFrameStepSeconds, 12);
+        Assert.True(capped.Advance(LineAnimationTimeline.MaxFrameStepSeconds));
+        Assert.True(stalled.Advance(30));
+
+        // The long frame is integrated as a single 60 ms step, so it neither
+        // jumps to the target nor overshoots it.
+        Assert.Equal(capped.Current, stalled.Current);
+        Assert.InRange(stalled.Current.YawDegrees, 0.01, YawMax * 0.25);
+        Assert.True(stalled.NeedsFrame);
+    }
+
+    [Fact]
+    public void Advance_WithZeroDelta_DrawsNothing()
     {
         var plan = CreatePlan(new Rect(50, 30, 100, 40));
         var motion = new ParallaxMotion(plan, CreateAnimation());
         var anchor = new PixelRect(0, 0, 1200, 600);
 
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
-        Assert.True(motion.Advance());
-        Assert.Equal(YawMax * 0.5, motion.Current.YawDegrees, 9);
+        Assert.False(motion.Advance(0));
+        Assert.False(motion.Advance(-1));
 
-        motion.SetCursorPixels(anchor.X - 1000, anchor.Y - 1000, anchor, 120, 120, dpiScale: 1.0);
-        Assert.True(motion.NeedsFrame);
-        Assert.True(motion.Advance());
         Assert.Equal(PerspectiveLayout.RestPose(Strength), motion.Current);
         AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+        Assert.True(motion.NeedsFrame);
+    }
+
+    [Fact]
+    public void CursorLeavingTheRadius_SmoothsBackToTheFlatBasePose()
+    {
+        var plan = CreatePlan(new Rect(50, 30, 100, 40));
+        var motion = new ParallaxMotion(plan, CreateAnimation());
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
+        DriveToConvergence(motion);
+        Assert.Equal(YawMax * 0.5, motion.Current.YawDegrees, 9);
+
+        // Cursor leaves the influence radius: the target returns to the base
+        // pose and the rendered pose follows it smoothly, frame by frame.
+        Assert.True(motion.SetCursorPixels(anchor.X - 1000, anchor.Y - 1000, anchor, 120, 120, dpiScale: 1.0));
+        Assert.True(motion.NeedsFrame);
+        Assert.True(motion.Advance(Frame));
+        Assert.InRange(motion.Current.YawDegrees, 0, YawMax * 0.5);
+        Assert.True(motion.Current.YawDegrees < YawMax * 0.5, "The pose must not drop to the base in one frame.");
+        Assert.True(motion.NeedsFrame);
+
+        DriveToConvergence(motion);
+        Assert.Equal(PerspectiveLayout.RestPose(Strength), motion.Current);
+        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+        Assert.False(motion.NeedsFrame);
+        Assert.False(motion.Advance(Frame));
+    }
+
+    [Fact]
+    public void StationaryCursorInsideTheZone_AfterConvergence_DoesNotAskForFrames()
+    {
+        var plan = CreatePlan(new Rect(50, 30, 100, 40));
+        var motion = new ParallaxMotion(plan, CreateAnimation());
+        var anchor = new PixelRect(0, 0, 1200, 600);
+        var cursorX = anchor.X + 120 + 150;
+        var cursorY = anchor.Y + 120 + 50;
+
+        motion.SetCursorPixels(cursorX, cursorY, anchor, 120, 120, dpiScale: 1.0);
+        DriveToConvergence(motion);
+        var settled = motion.PlaneToWindow;
+        var settledPose = motion.Current;
+
+        // The 60 ms poll keeps reading the same stationary cursor: the target
+        // does not change, so nothing is invalidated and no frame is requested.
+        for (var tick = 0; tick < 10; tick++)
+        {
+            Assert.False(motion.SetCursorPixels(cursorX, cursorY, anchor, 120, 120, dpiScale: 1.0));
+            Assert.False(motion.NeedsFrame);
+            Assert.False(motion.Advance(0.06));
+            Assert.Equal(settledPose, motion.Current);
+            AssertSameMatrix(settled, motion.PlaneToWindow);
+        }
+    }
+
+    [Fact]
+    public void CursorMovingToTheOtherSide_WakesUpAndConvergesToTheNewTarget()
+    {
+        var plan = CreatePlan(new Rect(50, 30, 100, 40));
+        var motion = new ParallaxMotion(plan, CreateAnimation());
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
+        DriveToConvergence(motion);
+        Assert.Equal(YawMax * 0.5, motion.Current.YawDegrees, 9);
+
+        // Left edge of the visible rect: x = 120 + 50 (the rect starts at 50).
+        Assert.True(motion.SetCursorPixels(anchor.X + 120 + 50, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0));
+        Assert.True(motion.NeedsFrame);
+        Assert.Equal(-YawMax * 0.5, motion.Target.YawDegrees, 9);
+
+        var previous = motion.Current.YawDegrees;
+        while (motion.NeedsFrame)
+        {
+            Assert.True(motion.Advance(Frame));
+            Assert.InRange(motion.Current.YawDegrees, -YawMax * 0.5, previous);
+            Assert.True(motion.Current.YawDegrees < previous);
+            previous = motion.Current.YawDegrees;
+        }
+
+        Assert.Equal(motion.Target, motion.Current);
+        Assert.Equal(-YawMax * 0.5, motion.Current.YawDegrees, 9);
+        AssertSameMatrix(PerspectiveProjection.BuildPlaneToWindow(plan, motion.Target), motion.PlaneToWindow);
     }
 
     [Fact]
@@ -155,9 +282,12 @@ public class ParallaxMotionTests
         var anchor = new PixelRect(0, 0, 1200, 600);
 
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
-        Assert.True(motion.Advance());
+        DriveToConvergence(motion);
         Assert.NotEqual(PerspectiveLayout.RestPose(Strength), motion.Current);
 
+        // Reset also works from mid-convergence: no tilt may survive.
+        motion.SetCursorPixels(anchor.X - 1000, anchor.Y - 1000, anchor, 120, 120, dpiScale: 1.0);
+        Assert.True(motion.Advance(Frame));
         motion.Reset();
 
         Assert.Equal(PerspectiveLayout.RestPose(Strength), motion.Current);
@@ -176,8 +306,23 @@ public class ParallaxMotionTests
         Assert.False(motion.Active);
         Assert.False(motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0));
         Assert.False(motion.NeedsFrame);
-        Assert.False(motion.Advance());
+        Assert.False(motion.Advance(Frame));
         AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+    }
+
+    private const double Frame = 0.016;
+
+    private static int DriveToConvergence(ParallaxMotion motion, double deltaSeconds = Frame)
+    {
+        var frames = 0;
+        while (motion.NeedsFrame)
+        {
+            Assert.True(motion.Advance(deltaSeconds), $"Frame {frames} must advance the pose.");
+            frames++;
+            Assert.True(frames < 500, "The pose must converge within 500 frames.");
+        }
+
+        return frames;
     }
 
     private static LineLayoutPlan CreatePlan(Rect visibleRect)

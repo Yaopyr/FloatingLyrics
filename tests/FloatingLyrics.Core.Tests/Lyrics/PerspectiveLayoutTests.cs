@@ -223,6 +223,155 @@ public class PerspectiveLayoutTests
         Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees - 15) < 1e-9 && Math.Abs(pose.PitchDegrees - 10) < 1e-9);
     }
 
+    [Fact]
+    public void SmoothPose_HalvesTheGapAfterOneHalfLife()
+    {
+        var current = PerspectiveLayout.RestPose(0.6);
+        var target = new PerspectivePose(15, -10, 0, 0.6);
+
+        // Pick the time constant so the 60 ms frame cap is exactly one half-life:
+        // exp(-ln 2) = 0.5, so every axis keeps exactly half of its remaining gap.
+        var halfLife = PerspectiveLayout.MaxSmoothingStepSeconds;
+        var step = PerspectiveLayout.SmoothPose(
+            current,
+            target,
+            halfLife,
+            timeConstantSeconds: halfLife / Math.Log(2));
+
+        Assert.Equal(7.5, step.YawDegrees, 9);
+        Assert.Equal(-5, step.PitchDegrees, 9);
+        Assert.Equal(0, step.RollDegrees, 9);
+        Assert.Equal(0.6, step.PerspectiveStrength, 9);
+    }
+
+    [Fact]
+    public void SmoothPose_UsesThe140MillisecondTimeConstant()
+    {
+        var current = PerspectiveLayout.RestPose(0.8);
+        var target = new PerspectivePose(15, -10, 0, 0.8);
+
+        // 1 - exp(-0.06 / 0.14) = 0.3485609424689443 at the 60 ms step cap.
+        var step = PerspectiveLayout.SmoothPose(current, target, 0.06);
+
+        Assert.Equal(15 * 0.3485609424689443, step.YawDegrees, 9);
+        Assert.Equal(-10 * 0.3485609424689443, step.PitchDegrees, 9);
+        Assert.Equal(0.8, step.PerspectiveStrength, 9);
+    }
+
+    [Fact]
+    public void SmoothPose_ClampsTheStepAndIgnoresInvalidDeltas()
+    {
+        var current = PerspectiveLayout.RestPose(0.8);
+        var target = new PerspectivePose(15, -10, 0, 0.8);
+
+        // Same cap as LineAnimationTimeline.MaxFrameStepSeconds: a stalled UI
+        // thread must not jump (or overshoot) the pose in one frame.
+        Assert.Equal(0.06, PerspectiveLayout.MaxSmoothingStepSeconds, 12);
+        var capped = PerspectiveLayout.SmoothPose(current, target, PerspectiveLayout.MaxSmoothingStepSeconds);
+        Assert.Equal(capped, PerspectiveLayout.SmoothPose(current, target, 10));
+        Assert.Equal(capped, PerspectiveLayout.SmoothPose(current, target, 5));
+        Assert.True(capped.YawDegrees > 0 && capped.YawDegrees < 15);
+
+        // Zero, negative and NaN deltas make no progress at all.
+        Assert.Equal(current, PerspectiveLayout.SmoothPose(current, target, 0));
+        Assert.Equal(current, PerspectiveLayout.SmoothPose(current, target, -0.05));
+        Assert.Equal(current, PerspectiveLayout.SmoothPose(current, target, double.NaN));
+    }
+
+    [Fact]
+    public void SmoothPose_ApproachesFromEitherSideWithoutOvershoot()
+    {
+        var rest = PerspectiveLayout.RestPose(0.7);
+
+        foreach (var target in new PerspectivePose[]
+                 {
+                     new(15, -10, 0, 0.7),
+                     new(-15, 10, 0, 0.7),
+                 })
+        {
+            var pose = rest;
+            var previousYawGap = Math.Abs(target.YawDegrees - pose.YawDegrees);
+            var previousPitchGap = Math.Abs(target.PitchDegrees - pose.PitchDegrees);
+            for (var i = 0; i < 200; i++)
+            {
+                pose = PerspectiveLayout.SmoothPose(pose, target, 0.016);
+
+                // Monotonic approach: never passes the target in either axis.
+                var yawGap = Math.Abs(target.YawDegrees - pose.YawDegrees);
+                var pitchGap = Math.Abs(target.PitchDegrees - pose.PitchDegrees);
+                Assert.True(yawGap <= previousYawGap + 1e-12, "Yaw must never move away from the target.");
+                Assert.True(pitchGap <= previousPitchGap + 1e-12, "Pitch must never move away from the target.");
+                Assert.InRange(pose.YawDegrees, Math.Min(rest.YawDegrees, target.YawDegrees), Math.Max(rest.YawDegrees, target.YawDegrees));
+                Assert.InRange(pose.PitchDegrees, Math.Min(rest.PitchDegrees, target.PitchDegrees), Math.Max(rest.PitchDegrees, target.PitchDegrees));
+                previousYawGap = yawGap;
+                previousPitchGap = pitchGap;
+            }
+
+            Assert.True(PerspectiveLayout.IsConverged(pose, target));
+        }
+    }
+
+    [Fact]
+    public void IsConverged_RequiresBothYawAndPitchWithinTheTolerance()
+    {
+        Assert.Equal(0.05, PerspectiveLayout.ConvergenceToleranceDegrees, 12);
+        var target = new PerspectivePose(15, -10, 3, 0.6);
+
+        Assert.True(PerspectiveLayout.IsConverged(target, target));
+        Assert.True(PerspectiveLayout.IsConverged(target with { YawDegrees = 15 + 0.049, PitchDegrees = -10 - 0.049 }, target));
+        Assert.False(PerspectiveLayout.IsConverged(target with { YawDegrees = 15 + 0.05 }, target));
+        Assert.False(PerspectiveLayout.IsConverged(target with { PitchDegrees = -10 + 0.0501 }, target));
+        Assert.False(PerspectiveLayout.IsConverged(target with { YawDegrees = 15.3 }, target));
+
+        // Roll and strength are never driven by the mouse, so they never keep
+        // the pose from converging.
+        Assert.True(PerspectiveLayout.IsConverged(target with { RollDegrees = 9, PerspectiveStrength = 0.1 }, target));
+    }
+
+    [Fact]
+    public void SmoothPose_FullAmplitudeIsVisuallySettledByHalfASecondAndConvergesUnderNinetyMilliseconds()
+    {
+        // Default sliders: yaw max 30, pitch max 20; the mouse adds at most 50%
+        // of each limit, so the largest step is (15, -10) degrees.
+        var rest = PerspectiveLayout.RestPose(0.9);
+        var target = new PerspectivePose(15, -10, 0, 0.9);
+        const double frame = 0.016;
+        var pose = rest;
+        var convergedAt = double.NaN;
+        var yawAtHalfSecond = double.NaN;
+        var pitchAtHalfSecond = double.NaN;
+
+        for (var i = 1; i <= 200 && double.IsNaN(convergedAt); i++)
+        {
+            pose = PerspectiveLayout.SmoothPose(pose, target, frame);
+            var elapsed = i * frame;
+
+            // Never overshoot on the way down.
+            Assert.InRange(pose.YawDegrees, 0, 15);
+            Assert.InRange(pose.PitchDegrees, -10, 0);
+
+            if (double.IsNaN(yawAtHalfSecond) && elapsed >= 0.5)
+            {
+                yawAtHalfSecond = 15 - pose.YawDegrees;
+                pitchAtHalfSecond = -10 - pose.PitchDegrees;
+            }
+
+            if (PerspectiveLayout.IsConverged(pose, target))
+            {
+                convergedAt = elapsed;
+            }
+        }
+
+        // tau = 140 ms: at 0.5 s the residual is exp(-0.5 / 0.14) = 2.8% of the
+        // full amplitude, already imperceptible, well under 5%.
+        Assert.True(yawAtHalfSecond < 15 * 0.05, $"Yaw residual at 0.5 s was {yawAtHalfSecond}.");
+        Assert.True(pitchAtHalfSecond < 10 * 0.05, $"Pitch residual at 0.5 s was {pitchAtHalfSecond}.");
+
+        // Reaching the 0.05 degree convergence threshold from full amplitude
+        // takes tau * ln(15 / 0.05) = 0.799 s, i.e. 0.8-0.9 s, not 0.5 s.
+        Assert.InRange(convergedAt, 0.6, 0.9);
+    }
+
     private static bool Near(PerspectivePose pose, PerspectivePose expected) =>
         Math.Abs(pose.YawDegrees - expected.YawDegrees) < 1e-9
         && Math.Abs(pose.PitchDegrees - expected.PitchDegrees) < 1e-9
