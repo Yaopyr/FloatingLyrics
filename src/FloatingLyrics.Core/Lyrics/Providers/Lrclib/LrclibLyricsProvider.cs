@@ -18,7 +18,7 @@ public sealed class LrclibLyricsProvider : ILyricsProvider, IDisposable
     private const string BaseUrl = "https://lrclib.net";
     private const string SearchPath = "/api/search";
     private const string GetPath = "/api/get/{0}";
-    private const string UserAgent = "FloatingLyrics/2.5.0 (https://github.com/Yaopyr/FloatingLyrics)";
+    private const string UserAgent = "FloatingLyrics/2.6.0 (https://github.com/Yaopyr/FloatingLyrics)";
 
     private readonly HttpClient _http;
     private readonly LyricCacheStore? _lyricCache;
