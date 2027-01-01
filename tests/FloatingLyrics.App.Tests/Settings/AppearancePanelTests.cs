@@ -9,9 +9,11 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Settings.Panels;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using TextBox = System.Windows.Controls.TextBox;
 
 namespace FloatingLyrics.App.Tests.Settings;
@@ -348,6 +350,227 @@ public class AppearancePanelTests
         Assert.DoesNotContain(labels, text => text.Contains("彩色光晕"));
     });
 
+    [StaFact]
+    public void CoverTintToggle_DefaultsOffAndWritesThroughSession() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.False(fixture.Config.Current.Appearance.CoverTint);
+        Assert.False(fixture.Panel.CoverTintToggle.IsChecked);
+        Assert.Equal("封面取色", AutomationProperties.GetName(fixture.Panel.CoverTintToggle));
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverPaletteRow.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverTintHint.Visibility);
+
+        fixture.Panel.CoverTintToggle.IsChecked = true;
+
+        Assert.True(fixture.Config.Current.Appearance.CoverTint);
+        Assert.Equal(Visibility.Visible, fixture.Panel.CoverPaletteRow.Visibility);
+        Assert.Equal(Visibility.Visible, fixture.Panel.CoverTintHint.Visibility);
+
+        fixture.Panel.CoverTintToggle.IsChecked = false;
+
+        Assert.False(fixture.Config.Current.Appearance.CoverTint);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverPaletteRow.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverTintHint.Visibility);
+    });
+
+    [StaFact]
+    public void CoverTintOn_DisablesManualColourRowsAndReplacesModeHints() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(config =>
+        {
+            config.Appearance.ColorMode = ColorMode.SingleColor;
+            config.Appearance.Palette = PalettePreset.Custom;
+        });
+
+        fixture.Panel.CoverTintToggle.IsChecked = true;
+
+        // Single colour value, palette preset and the custom palette editor are
+        // all unavailable while cover tinting drives the colours.
+        Assert.False(fixture.Panel.SingleColorRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.SingleColorRow.Opacity, 3);
+        Assert.False(fixture.Panel.PaletteRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.PaletteRow.Opacity, 3);
+        Assert.Equal(Visibility.Visible, fixture.Panel.CustomPaletteHost.Visibility);
+        Assert.False(fixture.Panel.CustomPaletteHost.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.CustomPaletteHost.Opacity, 3);
+
+        // One dedicated cover-tint hint; the mode-based hints do not compete.
+        Assert.Equal(Visibility.Visible, fixture.Panel.CoverTintHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.SingleColorHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.PaletteHint.Visibility);
+
+        // Switching the colour mode while cover tint stays on never re-enables
+        // the manual rows nor brings the mode hints back.
+        fixture.Session.Update(config => config.Appearance.ColorMode = ColorMode.RandomColor);
+
+        Assert.False(fixture.Panel.PaletteRow.IsEnabled);
+        Assert.False(fixture.Panel.SingleColorRow.IsEnabled);
+        Assert.False(fixture.Panel.CustomPaletteHost.IsEnabled);
+        Assert.Equal(Visibility.Visible, fixture.Panel.CoverTintHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.SingleColorHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.PaletteHint.Visibility);
+    });
+
+    [StaFact]
+    public void CoverTintOff_RestoresTheColourModeEnableRules() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(config =>
+        {
+            config.Appearance.ColorMode = ColorMode.SingleColor;
+            config.Appearance.Palette = PalettePreset.Custom;
+            config.Appearance.CoverTint = true;
+        });
+
+        fixture.Panel.CoverTintToggle.IsChecked = false;
+
+        // Back to the single-colour baseline: value row live, palette and its
+        // custom editor disabled by the colour mode as before the feature.
+        Assert.True(fixture.Panel.SingleColorRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.SingleColorRow.Opacity, 3);
+        Assert.False(fixture.Panel.PaletteRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.PaletteRow.Opacity, 3);
+        Assert.Equal(Visibility.Visible, fixture.Panel.CustomPaletteHost.Visibility);
+        Assert.False(fixture.Panel.CustomPaletteHost.IsEnabled);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.SingleColorHint.Visibility);
+        Assert.Equal(Visibility.Visible, fixture.Panel.PaletteHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverTintHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverPaletteRow.Visibility);
+
+        // Random colour: palette row and the custom editor become editable.
+        fixture.Session.Update(config => config.Appearance.ColorMode = ColorMode.RandomColor);
+
+        Assert.False(fixture.Panel.SingleColorRow.IsEnabled);
+        Assert.True(fixture.Panel.PaletteRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.PaletteRow.Opacity, 3);
+        Assert.True(fixture.Panel.CustomPaletteHost.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.CustomPaletteHost.Opacity, 3);
+        Assert.Equal(Visibility.Visible, fixture.Panel.SingleColorHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.PaletteHint.Visibility);
+    });
+
+    [StaFact]
+    public void CoverTintSwatches_FollowTheColourModeAndTheDemoPalette() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Panel.CoverTintToggle.IsChecked = true;
+
+        // Single colour: one swatch, the demo palette primary.
+        Assert.Equal(new[] { ToWpf(DemoCoverPalette.Default.Primary) }, SwatchColors(fixture.Panel));
+
+        // Random colour: all five demo colours in palette order.
+        fixture.Session.Update(config => config.Appearance.ColorMode = ColorMode.RandomColor);
+
+        Assert.Equal(DemoCoverPalette.Default.Colors.Select(ToWpf), SwatchColors(fixture.Panel));
+
+        fixture.Session.Update(config => config.Appearance.ColorMode = ColorMode.SingleColor);
+
+        Assert.Equal(new[] { ToWpf(DemoCoverPalette.Default.Primary) }, SwatchColors(fixture.Panel));
+    });
+
+    [StaFact]
+    public void CoverTintSwatches_UseTheInjectedPaletteAndRefreshWhenItChanges() => WpfTestHost.Run(() =>
+    {
+        var paletteA = CreateCoverPalette(0xE8, 0x5D, 0x3A);
+        var paletteB = CreateCoverPalette(0x2F, 0x6F, 0xE0);
+        var source = new CoverPaletteSource { Current = paletteA };
+        using var fixture = new PanelFixture(source);
+        fixture.Session.Update(config =>
+        {
+            config.Appearance.CoverTint = true;
+            config.Appearance.ColorMode = ColorMode.SingleColor;
+        });
+
+        Assert.Equal(new[] { ToWpf(paletteA.Primary) }, SwatchColors(fixture.Panel));
+
+        fixture.Session.Update(config => config.Appearance.ColorMode = ColorMode.RandomColor);
+        Assert.Equal(paletteA.Colors.Select(ToWpf), SwatchColors(fixture.Panel));
+
+        // A track change raises Changed: the swatches follow the new palette.
+        source.Current = paletteB;
+        Assert.Equal(paletteB.Colors.Select(ToWpf), SwatchColors(fixture.Panel));
+
+        // No palette available: the swatches fall back to the demo palette.
+        source.Current = null;
+        Assert.Equal(DemoCoverPalette.Default.Colors.Select(ToWpf), SwatchColors(fixture.Panel));
+    });
+
+    [StaFact]
+    public void ExternalReload_RefreshesCoverTintControlsAndSwatchesWithoutWritingBack() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        var changed = 0;
+        var saving = 0;
+        fixture.Session.Changed += _ => changed++;
+        fixture.Session.SaveStatusChanged += status =>
+        {
+            if (status == SaveStatus.Saving)
+            {
+                saving++;
+            }
+        };
+
+        fixture.Config.Update(config =>
+        {
+            config.Appearance.CoverTint = true;
+            config.Appearance.ColorMode = ColorMode.RandomColor;
+        });
+
+        Assert.Equal(1, changed);
+        Assert.Equal(0, saving);
+        Assert.True(fixture.Panel.CoverTintToggle.IsChecked);
+        Assert.Equal(Visibility.Visible, fixture.Panel.CoverPaletteRow.Visibility);
+        Assert.Equal(DemoCoverPalette.Default.Colors.Select(ToWpf), SwatchColors(fixture.Panel));
+        Assert.False(fixture.Panel.PaletteRow.IsEnabled);
+        Assert.False(fixture.Panel.SingleColorRow.IsEnabled);
+    });
+
+    [StaFact]
+    public void AppearanceScopeReset_RestoresCoverTintOffAndManualControls() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+        fixture.Session.Update(config =>
+        {
+            config.Appearance.CoverTint = true;
+            config.Appearance.ColorMode = ColorMode.RandomColor;
+        });
+
+        Assert.Equal(Visibility.Visible, fixture.Panel.CoverPaletteRow.Visibility);
+
+        fixture.Config.Update(config => SettingsScopes.Reset(SettingsScope.Appearance, config));
+
+        Assert.False(fixture.Config.Current.Appearance.CoverTint);
+        Assert.False(fixture.Panel.CoverTintToggle.IsChecked);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverPaletteRow.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.CoverTintHint.Visibility);
+
+        // Defaults are single colour: the value row is live again and the
+        // palette row is disabled by the mode rule, not by cover tinting.
+        Assert.True(fixture.Panel.SingleColorRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.SingleColorRow.Opacity, 3);
+        Assert.False(fixture.Panel.PaletteRow.IsEnabled);
+        Assert.Equal(Visibility.Visible, fixture.Panel.PaletteHint.Visibility);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.SingleColorHint.Visibility);
+    });
+
+    private static Color[] SwatchColors(AppearancePanel panel) =>
+        panel.CoverPaletteSwatches.Children
+            .OfType<Border>()
+            .Select(border => Assert.IsType<SolidColorBrush>(border.Background).Color)
+            .ToArray();
+
+    private static Color ToWpf(CoverColor color) => Color.FromRgb(color.Red, color.Green, color.Blue);
+
+    /// <summary>Five distinct opaque colours whose primary is the given RGB.</summary>
+    private static CoverPalette CreateCoverPalette(byte red, byte green, byte blue) => new(
+        new CoverColor(red, green, blue),
+        new CoverColor(0x1F, 0xB8, 0xA6),
+        new CoverColor(0xD9, 0x4F, 0xE0),
+        new CoverColor(0x7A, 0xC9, 0x43),
+        new CoverColor(0xE0, 0xC4, 0x3A));
+
     private static IEnumerable<string> CollectPanelTexts(DependencyObject root)
     {
         foreach (var node in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
@@ -391,7 +614,7 @@ public class AppearancePanelTests
     {
         private readonly TempWorkspace _workspace;
 
-        public PanelFixture()
+        public PanelFixture(ICoverPaletteSource? paletteSource = null)
         {
             _workspace = new TempWorkspace();
             Config = new ConfigService(
@@ -399,7 +622,7 @@ public class AppearancePanelTests
                 Dispatcher.CurrentDispatcher);
             Session = new SettingsSession(Config);
             Panel = new AppearancePanel();
-            Panel.Initialize(Session);
+            Panel.Initialize(Session, paletteSource);
         }
 
         public ConfigService Config { get; }

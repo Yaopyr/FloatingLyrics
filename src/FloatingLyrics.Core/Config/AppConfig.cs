@@ -110,6 +110,13 @@ public sealed class AppearanceConfig
     /// <summary>Material strength 0–1 (UI shows 0–100%); 0 equals Standard.</summary>
     public double MaterialStrength { get; set; } = DefaultMaterialStrength;
 
+    /// <summary>
+    /// 封面取色 (cover tinting): use the current track's cover palette as the
+    /// glyph base fill instead of the manual colours. Falls back to the manual
+    /// colours whenever no cover palette is available.
+    /// </summary>
+    public bool CoverTint { get; set; }
+
     public double FontSizeVariation { get; set; } = 0.2;
 
     public FontSizeVariationMode FontSizeVariationMode { get; set; } = FontSizeVariationMode.WholeLine;
@@ -275,6 +282,7 @@ public sealed class AppConfig
             GlowStrength = Appearance.GlowStrength,
             Material = Appearance.Material,
             MaterialStrength = Appearance.MaterialStrength,
+            CoverTint = Appearance.CoverTint,
             FontSizeVariation = Appearance.FontSizeVariation,
             FontSizeVariationMode = Appearance.FontSizeVariationMode,
         },
@@ -375,6 +383,11 @@ public sealed class AppConfig
         }
 
         appearance.MaterialStrength = Math.Clamp(appearance.MaterialStrength, 0, 1);
+
+        // CoverTint is a plain on/off switch: a config file without the field
+        // already deserializes to false (off); pinning it here keeps the field
+        // explicitly covered by Normalize while preserving the loaded value.
+        appearance.CoverTint = appearance.CoverTint is true;
         appearance.FontSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
         if (!Enum.IsDefined(appearance.FontSizeVariationMode))
         {

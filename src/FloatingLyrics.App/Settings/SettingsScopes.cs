@@ -83,6 +83,7 @@ internal static class SettingsScopes
         target.GlowStrength = source.GlowStrength;
         target.Material = source.Material;
         target.MaterialStrength = source.MaterialStrength;
+        target.CoverTint = source.CoverTint;
         target.FontSizeVariation = source.FontSizeVariation;
         target.FontSizeVariationMode = source.FontSizeVariationMode;
 

@@ -1030,4 +1030,73 @@ public class AppConfigTests
             File.Delete(store.Path);
         }
     }
+
+    [Fact]
+    public void Defaults_CoverTintIsOff()
+    {
+        Assert.False(AppConfig.CreateDefault().Appearance.CoverTint);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Normalize_KeepsCoverTintSwitch(bool value)
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.CoverTint = value;
+
+        c.Normalize();
+
+        Assert.Equal(value, c.Appearance.CoverTint);
+    }
+
+    [Fact]
+    public void Clone_CopiesCoverTintIndependently()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.CoverTint = true;
+
+        var clone = c.Clone();
+
+        Assert.True(clone.Appearance.CoverTint);
+        clone.Appearance.CoverTint = false;
+        Assert.True(c.Appearance.CoverTint);
+    }
+
+    [Fact]
+    public void LegacyJson_MissingCoverTintFallsBackToOff()
+    {
+        const string json = """
+            { "appearance": { "fontSize": 36 } }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        config.Normalize();
+
+        Assert.False(config.Appearance.CoverTint);
+        Assert.Equal(36, config.Appearance.FontSize);
+    }
+
+    [Fact]
+    public void CoverTint_PersistsThroughConfigSerialization()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Appearance.CoverTint = true;
+
+        // Round-trip through the production store so the assertion pins the
+        // real config file format.
+        var store = new ConfigStore(Path.Combine(Path.GetTempPath(), $"fl-{Guid.NewGuid():N}.json"));
+        store.Save(config);
+        try
+        {
+            var reloaded = store.Load();
+            Assert.True(reloaded.Appearance.CoverTint);
+        }
+        finally
+        {
+            File.Delete(store.Path);
+        }
+    }
 }

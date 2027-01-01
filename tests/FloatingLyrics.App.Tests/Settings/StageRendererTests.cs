@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Stage;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
 using Xunit.Abstractions;
 using Point = System.Windows.Point;
@@ -21,6 +23,24 @@ public class StageRendererTests
     private const int Width = 640;
     private const int Height = 360;
     private const int Stride = Width * 4;
+
+    // The 1:1 stage size used by the colour assertions.
+    private const int FullStride = StageRenderer.VirtualWidth * 4;
+    private const int FullHeight = StageRenderer.VirtualHeight;
+
+    private static readonly CoverPalette PaletteA = new(
+        new CoverColor(0xE8, 0x5D, 0x3A),
+        new CoverColor(0x1F, 0xB8, 0xA6),
+        new CoverColor(0xD9, 0x4F, 0xE0),
+        new CoverColor(0x7A, 0xC9, 0x43),
+        new CoverColor(0xE0, 0xC4, 0x3A));
+
+    private static readonly CoverPalette PaletteB = new(
+        new CoverColor(0x2F, 0x6F, 0xE0),
+        new CoverColor(0xC9, 0xA2, 0x27),
+        new CoverColor(0x2B, 0xB6, 0x73),
+        new CoverColor(0xE2, 0x3E, 0x8C),
+        new CoverColor(0x8E, 0x6B, 0xE8));
 
     private readonly ITestOutputHelper _output;
 
@@ -625,6 +645,79 @@ public class StageRendererTests
     }
 
     [StaFact]
+    public void CoverTint_RendersWithTheInjectedPaletteColours()
+    {
+        var source = new CoverPaletteSource { Current = PaletteA };
+        var config = CreateCoverTintConfig(manualColor: "#123456");
+        using var renderer = CreateCoverTintRenderer(source);
+
+        var frame = RenderRestingFrame(renderer, config, preservePlayback: false);
+
+        Assert.True(
+            ContainsColor(frame, PaletteA.Primary),
+            "Expected the stage frame to be filled with the injected cover primary.");
+        Assert.False(
+            ContainsColor(frame, new CoverColor(0x12, 0x34, 0x56)),
+            "The manual single colour must not be used while cover tinting is on.");
+    }
+
+    [StaFact]
+    public void CoverTint_DifferentPalettesRenderDifferentFrames_AndRebuildFollowsTheSource()
+    {
+        var source = new CoverPaletteSource { Current = PaletteA };
+        var config = CreateCoverTintConfig(manualColor: "#123456");
+        using var renderer = CreateCoverTintRenderer(source);
+
+        var frameA = RenderRestingFrame(renderer, config, preservePlayback: false);
+        Assert.True(ContainsColor(frameA, PaletteA.Primary));
+        Assert.False(ContainsColor(frameA, PaletteB.Primary));
+        var popped = renderer.FirstLinePoppedUnits;
+
+        // A track change points the source at another palette; the rebuild
+        // keeps the played position, exactly like StageView.Refresh does.
+        source.Current = PaletteB;
+        var frameB = RenderRestingFrame(renderer, config, preservePlayback: true);
+
+        Assert.Equal(popped, renderer.FirstLinePoppedUnits);
+        Assert.True(ContainsColor(frameB, PaletteB.Primary));
+        Assert.False(ContainsColor(frameB, PaletteA.Primary));
+        Assert.NotEqual(frameA, frameB);
+    }
+
+    [StaFact]
+    public void CoverTintOff_IgnoresTheInjectedPalette()
+    {
+        var config = CreateCoverTintConfig(manualColor: "#33AA55", coverTint: false);
+        using var withSource = CreateCoverTintRenderer(new CoverPaletteSource { Current = PaletteA });
+        using var withoutSource = CreateCoverTintRenderer(null);
+
+        var withSourceFrame = RenderRestingFrame(withSource, config, preservePlayback: false);
+        var withoutSourceFrame = RenderRestingFrame(withoutSource, config, preservePlayback: false);
+
+        Assert.Equal(withoutSourceFrame, withSourceFrame);
+        Assert.True(ContainsColor(withSourceFrame, new CoverColor(0x33, 0xAA, 0x55)));
+        Assert.False(ContainsColor(withSourceFrame, PaletteA.Primary));
+    }
+
+    [StaFact]
+    public void CoverTintWithoutPalette_FallsBackToTheDemoCoverPalette()
+    {
+        var config = CreateCoverTintConfig(manualColor: "#123456");
+        using var noSource = CreateCoverTintRenderer(null);
+        using var emptySource = CreateCoverTintRenderer(new CoverPaletteSource());
+        using var demoSource = CreateCoverTintRenderer(new CoverPaletteSource { Current = DemoCoverPalette.Default });
+
+        var noSourceFrame = RenderRestingFrame(noSource, config, preservePlayback: false);
+        var emptySourceFrame = RenderRestingFrame(emptySource, config, preservePlayback: false);
+        var demoFrame = RenderRestingFrame(demoSource, config, preservePlayback: false);
+
+        Assert.True(ContainsColor(noSourceFrame, DemoCoverPalette.Default.Primary));
+        Assert.False(ContainsColor(noSourceFrame, new CoverColor(0x12, 0x34, 0x56)));
+        Assert.Equal(demoFrame, noSourceFrame);
+        Assert.Equal(demoFrame, emptySourceFrame);
+    }
+
+    [StaFact]
     public void LargerFont_ChangesTheVisiblePixelCount()
     {
         using var renderer = CreateRenderer();
@@ -694,6 +787,64 @@ public class StageRendererTests
         Assert.Equal(255, target[(0 * 2 + 0) * 4 + 2]);
         Assert.Equal(255, target[(1 * 2 + 0) * 4 + 0]);
         Assert.Equal(0, target[(1 * 2 + 0) * 4 + 2]);
+    }
+
+    /// <summary>
+    /// One flat, motionless line whose glyph fill is the only colour change:
+    /// 3D and glow are off so opaque glyph pixels keep the palette colour, and
+    /// the manual single colour stays far from every fixture palette colour.
+    /// </summary>
+    private static AppConfig CreateCoverTintConfig(string manualColor, bool coverTint = true)
+    {
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
+        config.Animation.FloatAmplitude = 0;
+        config.Animation.ShakeAmplitude = 0;
+        config.Animation.Perspective3D = false;
+        config.Appearance.GlowStrength = 0;
+        config.Appearance.ColorMode = ColorMode.SingleColor;
+        config.Appearance.SingleColor = manualColor;
+        config.Appearance.CoverTint = coverTint;
+        return config;
+    }
+
+    /// <summary>Full-resolution stage (1:1 with the virtual screen) for colour checks.</summary>
+    private static StageRenderer CreateCoverTintRenderer(ICoverPaletteSource? source) =>
+        new(StageRenderer.VirtualWidth, StageRenderer.VirtualHeight, _ => { }, coverPaletteSource: source);
+
+    /// <summary>Rebuilds, then renders the resting hold-phase frame at 5.5 s.</summary>
+    private static byte[] RenderRestingFrame(StageRenderer renderer, AppConfig config, bool preservePlayback)
+    {
+        renderer.Rebuild(config, preservePlayback);
+        var buffer = new byte[FullStride * FullHeight];
+        renderer.RenderFrame(TimeSpan.Zero, 0, buffer, FullStride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, FullStride));
+        return buffer;
+    }
+
+    /// <summary>
+    /// True when the premultiplied BGRA frame contains an opaque pixel within
+    /// <paramref name="tolerance"/> of <paramref name="color"/> (glyph fill;
+    /// the small tolerance absorbs bilinear edge sampling only).
+    /// </summary>
+    private static bool ContainsColor(byte[] buffer, CoverColor color, int tolerance = 16, int minAlpha = 240)
+    {
+        for (var index = 0; index + 3 < buffer.Length; index += 4)
+        {
+            if (buffer[index + 3] < minAlpha)
+            {
+                continue;
+            }
+
+            if (Math.Abs(buffer[index] - color.Blue) <= tolerance
+                && Math.Abs(buffer[index + 1] - color.Green) <= tolerance
+                && Math.Abs(buffer[index + 2] - color.Red) <= tolerance)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static IEnumerable<byte> EnumerateAlphas(byte[] buffer)

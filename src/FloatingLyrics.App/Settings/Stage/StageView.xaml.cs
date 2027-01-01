@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
@@ -42,6 +43,7 @@ public partial class StageView : UserControl, IDisposable
 
     private AppConfig _config = AppConfig.CreateDefault();
     private StageRenderer? _renderer;
+    private ICoverPaletteSource? _coverPaletteSource;
     private WriteableBitmap? _bitmap;
     private Window? _hostWindow;
     private int _pixelWidth;
@@ -105,6 +107,44 @@ public partial class StageView : UserControl, IDisposable
             _config = value ?? AppConfig.CreateDefault();
             if (IsLoaded && !_disposed)
             {
+                Refresh();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 封面调色板 source for the stage. While the stage is live, a palette
+    /// change rebuilds it through the same throttled <see cref="Refresh"/> path
+    /// configuration changes use, keeping the played position.
+    /// </summary>
+    internal ICoverPaletteSource? CoverPaletteSource
+    {
+        get => _coverPaletteSource;
+        set
+        {
+            if (_disposed || ReferenceEquals(_coverPaletteSource, value))
+            {
+                return;
+            }
+
+            if (_coverPaletteSource is not null)
+            {
+                _coverPaletteSource.Changed -= OnCoverPaletteSourceChanged;
+            }
+
+            _coverPaletteSource = value;
+
+            if (_coverPaletteSource is not null)
+            {
+                _coverPaletteSource.Changed += OnCoverPaletteSourceChanged;
+            }
+
+            if (_renderer is not null)
+            {
+                // The renderer captures the source when it is created; recreate
+                // the pair so the next frames read the new source.
+                ReleaseRenderer();
+                EnsureRenderer();
                 Refresh();
             }
         }
@@ -197,6 +237,12 @@ public partial class StageView : UserControl, IDisposable
         IsVisibleChanged -= OnIsVisibleChanged;
         SizeChanged -= OnSizeChanged;
 
+        if (_coverPaletteSource is not null)
+        {
+            _coverPaletteSource.Changed -= OnCoverPaletteSourceChanged;
+            _coverPaletteSource = null;
+        }
+
         if (_hostWindow is not null)
         {
             _hostWindow.StateChanged -= OnHostStateChanged;
@@ -235,6 +281,20 @@ public partial class StageView : UserControl, IDisposable
     }
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateRunning();
+
+    /// <summary>
+    /// A new 封面调色板 (track change) rebuilds the live stage without
+    /// restarting the animation. Only a live renderer listens: before the stage
+    /// is laid out, or after unload/dispose dropped the renderer, the next
+    /// rebuild reads the source anyway.
+    /// </summary>
+    private void OnCoverPaletteSourceChanged()
+    {
+        if (!_disposed && _renderer is not null)
+        {
+            Refresh();
+        }
+    }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e) => UpdateStageLayout();
 
@@ -368,7 +428,11 @@ public partial class StageView : UserControl, IDisposable
             PixelFormats.Pbgra32,
             null);
         StageImage.Source = _bitmap;
-        _renderer = new StageRenderer(_pixelWidth, _pixelHeight, stageCursor: ReadStageCursor);
+        _renderer = new StageRenderer(
+            _pixelWidth,
+            _pixelHeight,
+            stageCursor: ReadStageCursor,
+            coverPaletteSource: _coverPaletteSource);
         _rendererGeneration++;
     }
 

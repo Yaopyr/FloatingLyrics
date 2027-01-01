@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Threading;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Settings.Stage;
+using FloatingLyrics.Core.Cover;
 using Point = System.Windows.Point;
 
 namespace FloatingLyrics.App.Tests.Settings;
@@ -90,6 +92,78 @@ public class StageViewTests
 
         Assert.False(view.HasRenderer);
         Assert.Equal(generation, view.RendererGeneration);
+    });
+
+    [StaFact]
+    public void CoverPaletteSourceChanges_RebuildTheLiveStage_AndStopAfterDispose() => WpfTestHost.Run(() =>
+    {
+        var palette = new CoverPalette(
+            new CoverColor(0xE8, 0x5D, 0x3A),
+            new CoverColor(0x1F, 0xB8, 0xA6),
+            new CoverColor(0xD9, 0x4F, 0xE0),
+            new CoverColor(0x7A, 0xC9, 0x43),
+            new CoverColor(0xE0, 0xC4, 0x3A));
+        var source = new CoverPaletteSource();
+        var view = new StageView { CoverPaletteSource = source };
+        try
+        {
+            Arrange(view, 640, 360);
+            Assert.True(view.HasRenderer);
+            var before = view.RebuildCount;
+
+            // A track change points the source at a palette: the live stage
+            // rebuilds immediately (leading edge).
+            source.Current = palette;
+            Assert.Equal(before + 1, view.RebuildCount);
+
+            // A second change inside the throttle window collapses into one
+            // trailing rebuild instead of rebuilding on every change.
+            source.Current = null;
+            Assert.Equal(before + 1, view.RebuildCount);
+            Pump(TimeSpan.FromMilliseconds(350));
+            Assert.Equal(before + 2, view.RebuildCount);
+        }
+        finally
+        {
+            view.Dispose();
+        }
+
+        // A disposed stage no longer listens to the source.
+        var afterDispose = view.RebuildCount;
+        source.Current = palette;
+        Assert.Equal(afterDispose, view.RebuildCount);
+    });
+
+    [StaFact]
+    public void SettingTheCoverPaletteSourceAfterTheRendererExists_IsLive() => WpfTestHost.Run(() =>
+    {
+        var source = new CoverPaletteSource();
+        var view = new StageView();
+        try
+        {
+            Arrange(view, 640, 360);
+            Assert.True(view.HasRenderer);
+
+            view.CoverPaletteSource = source;
+
+            // Let the throttle window opened by the attach settle so the next
+            // change is measured on a quiet clock.
+            Pump(TimeSpan.FromMilliseconds(350));
+            var attached = view.RebuildCount;
+
+            // The renderer must already read the newly attached source.
+            source.Current = new CoverPalette(
+                new CoverColor(0x2F, 0x6F, 0xE0),
+                new CoverColor(0xC9, 0xA2, 0x27),
+                new CoverColor(0x2B, 0xB6, 0x73),
+                new CoverColor(0xE2, 0x3E, 0x8C),
+                new CoverColor(0x8E, 0x6B, 0xE8));
+            Assert.Equal(attached + 1, view.RebuildCount);
+        }
+        finally
+        {
+            view.Dispose();
+        }
     });
 
     [StaFact]

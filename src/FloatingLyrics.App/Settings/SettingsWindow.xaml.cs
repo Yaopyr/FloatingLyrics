@@ -10,6 +10,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
@@ -50,6 +51,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     private readonly LyricEngine _engine;
     private readonly HotkeyManager _hotkeys;
     private readonly SettingsSession _session;
+    private readonly CoverPaletteSource _coverPaletteSource = new();
     private readonly SystemThemeController _theme = new();
     private readonly DispatcherTimer _notificationTimer;
     private readonly DispatcherTimer _songTimer;
@@ -86,12 +88,15 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         _session.SaveStatusChanged += OnSaveStatusChanged;
         _session.Notified += OnNotified;
 
+        // Placeholder 封面调色板 source: no track cover is wired yet, so the
+        // stage and the swatches preview the 演示封面调色板 while 封面取色 is on.
+        Stage.CoverPaletteSource = _coverPaletteSource;
         Stage.Config = _session.Current;
         Topology.Initialize(_monitors, _session);
         LayoutBar.Initialize(_session);
         LayoutBar.ResetRequested += OnLayoutResetRequested;
 
-        AppearanceSection.Initialize(_session);
+        AppearanceSection.Initialize(_session, _coverPaletteSource);
         AppearanceSection.ResetRequested += OnAppearanceResetRequested;
         AnimationSection.Initialize(_session);
         AnimationSection.ResetRequested += OnAnimationResetRequested;

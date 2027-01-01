@@ -259,6 +259,32 @@
                                          AutomationProperties.Name="颜色模式" />
                         </Grid>
 
+                        <StackPanel x:Name="CoverTintRow" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="封面取色" Style="{StaticResource RowLabelStyle}" />
+                                <ToggleButton x:Name="CoverTintToggle"
+                                              Grid.Column="1"
+                                              VerticalAlignment="Center"
+                                              Style="{DynamicResource ToggleButtonSwitch}"
+                                              AutomationProperties.Name="封面取色" />
+                            </Grid>
+                            <TextBlock x:Name="CoverTintHint"
+                                       Text="已开启封面取色，手动单色、调色板与自定义调色板暂不生效"
+                                       Style="{StaticResource HintStyle}" />
+                        </StackPanel>
+
+                        <!-- Read-only 封面取色 swatches: 1 primary in single colour
+                             mode, the 5 palette colours in random colour mode. -->
+                        <StackPanel x:Name="CoverPaletteRow" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock Text="取色色块" Style="{StaticResource RowLabelStyle}" Margin="0,0,0,4" />
+                            <WrapPanel x:Name="CoverPaletteSwatches"
+                                       AutomationProperties.Name="封面取色色块" />
+                        </StackPanel>
+
                         <StackPanel x:Name="PaletteRow" Margin="0,0,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>

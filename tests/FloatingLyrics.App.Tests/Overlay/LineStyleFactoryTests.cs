@@ -2,6 +2,7 @@ using System.Linq;
 using System.Windows.Media;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using Color = System.Windows.Media.Color;
 
 namespace FloatingLyrics.App.Tests.Overlay;
@@ -9,6 +10,36 @@ namespace FloatingLyrics.App.Tests.Overlay;
 public class LineStyleFactoryTests
 {
     private const double BaseFontSize = 28;
+
+    // Independent fixtures: the cover palette and the WPF colours it must map
+    // to, kept apart from the production mapping so the test cannot agree with
+    // a broken conversion by construction.
+    private static readonly CoverPalette CoverPalette = new(
+        new CoverColor(0xE8, 0x5D, 0x3A),
+        new CoverColor(0x1F, 0xB8, 0xA6),
+        new CoverColor(0xD9, 0x4F, 0xE0),
+        new CoverColor(0x7A, 0xC9, 0x43),
+        new CoverColor(0xE0, 0xC4, 0x3A));
+
+    private static readonly Color[] CoverColors =
+    [
+        Color.FromRgb(0xE8, 0x5D, 0x3A),
+        Color.FromRgb(0x1F, 0xB8, 0xA6),
+        Color.FromRgb(0xD9, 0x4F, 0xE0),
+        Color.FromRgb(0x7A, 0xC9, 0x43),
+        Color.FromRgb(0xE0, 0xC4, 0x3A),
+    ];
+
+    // The preset Neon colours the manual random path resolves to; disjoint from
+    // the cover fixture so a leaked manual colour is visible.
+    private static readonly Color[] NeonColors =
+    [
+        Color.FromRgb(0x4F, 0xE3, 0xFF),
+        Color.FromRgb(0xFF, 0x5C, 0xD6),
+        Color.FromRgb(0xB5, 0x7C, 0xFF),
+        Color.FromRgb(0x66, 0xFF, 0xB2),
+        Color.FromRgb(0xFF, 0xE4, 0x5C),
+    ];
 
     [Fact]
     public void WholeLine_ScalesTheFontOncePerLine()
@@ -136,6 +167,128 @@ public class LineStyleFactoryTests
         var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1));
 
         Assert.Equal(clamped, style.MaterialStrength, 6);
+    }
+
+    [Fact]
+    public void CoverTint_SingleColor_UsesCoverPrimaryAndDisablesRandomColor()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.ColorMode = ColorMode.SingleColor;
+        config.Appearance.SingleColor = "#123456";
+        config.Appearance.CoverTint = true;
+
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1), CoverPalette);
+
+        Assert.False(style.RandomColor);
+        Assert.Equal(CoverColors[0], style.BaseColor);
+
+        // The outline colour stays manual while cover tinting is on.
+        Assert.Equal(Color.FromRgb(0x00, 0x00, 0xFF), style.OutlineColor);
+    }
+
+    [Fact]
+    public void CoverTint_RandomColor_ReplacesThePaletteWithTheFiveCoverColours()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.ColorMode = ColorMode.RandomColor;
+        config.Appearance.Palette = PalettePreset.Neon;
+        config.Appearance.CoverTint = true;
+
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1), CoverPalette);
+
+        Assert.True(style.RandomColor);
+        Assert.Equal(CoverColors, style.Palette.ToArray());
+        Assert.Contains(style.BaseColor, style.Palette);
+    }
+
+    [Fact]
+    public void CoverTint_RandomColor_PicksEveryLineFromTheCoverPaletteOnly()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.ColorMode = ColorMode.RandomColor;
+        config.Appearance.Palette = PalettePreset.Custom;
+        config.Appearance.CustomPalette = ["#010203", "#040506"];
+        config.Appearance.CoverTint = true;
+        var factory = new LineStyleFactory();
+        var random = new Random(7);
+
+        for (var line = 0; line < 20; line++)
+        {
+            var style = factory.Create(config, line, 1.0, random, CoverPalette);
+
+            Assert.True(style.RandomColor);
+            Assert.Contains(style.BaseColor, CoverColors);
+            Assert.DoesNotContain(style.BaseColor, NeonColors);
+        }
+    }
+
+    [Fact]
+    public void CoverTint_KeepsOutlineGlowAndMaterialUntouched()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.ColorMode = ColorMode.RandomColor;
+        config.Appearance.CoverTint = true;
+        config.Appearance.OutlineColor = "#112233";
+        config.Appearance.GlowStrength = 0.4;
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.7;
+
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1), CoverPalette);
+
+        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), style.OutlineColor);
+        Assert.Equal(0.4, style.GlowStrength, 6);
+        Assert.Equal(GlyphMaterial.Acrylic, style.Material);
+        Assert.Equal(0.7, style.MaterialStrength, 6);
+    }
+
+    [Fact]
+    public void CoverTintOff_IgnoresTheCoverPaletteInBothModes()
+    {
+        var factory = new LineStyleFactory();
+
+        var single = CreateConfig(FontSizeVariationMode.Off, 0);
+        single.Appearance.ColorMode = ColorMode.SingleColor;
+        single.Appearance.SingleColor = "#123456";
+        var singleManual = factory.Create(single, 0, 1.0, new Random(1));
+        var singlePassed = factory.Create(single, 0, 1.0, new Random(1), CoverPalette);
+        Assert.False(singlePassed.RandomColor);
+        Assert.Equal(Color.FromRgb(0x12, 0x34, 0x56), singlePassed.BaseColor);
+        Assert.Equal(singleManual.BaseColor, singlePassed.BaseColor);
+        Assert.Equal(singleManual.Palette.ToArray(), singlePassed.Palette.ToArray());
+
+        var random = CreateConfig(FontSizeVariationMode.Off, 0);
+        random.Appearance.ColorMode = ColorMode.RandomColor;
+        random.Appearance.Palette = PalettePreset.Neon;
+        var randomManual = factory.Create(random, 0, 1.0, new Random(1));
+        var randomPassed = factory.Create(random, 0, 1.0, new Random(1), CoverPalette);
+        Assert.True(randomPassed.RandomColor);
+        Assert.Equal(NeonColors, randomPassed.Palette.ToArray());
+        Assert.Equal(randomManual.BaseColor, randomPassed.BaseColor);
+        Assert.Equal(randomManual.Palette.ToArray(), randomPassed.Palette.ToArray());
+        Assert.DoesNotContain(randomPassed.BaseColor, CoverColors);
+    }
+
+    [Fact]
+    public void CoverTintOn_WithNullPalette_FallsBackToManualColours()
+    {
+        var factory = new LineStyleFactory();
+
+        var single = CreateConfig(FontSizeVariationMode.Off, 0);
+        single.Appearance.ColorMode = ColorMode.SingleColor;
+        single.Appearance.SingleColor = "#123456";
+        single.Appearance.CoverTint = true;
+        var singleStyle = factory.Create(single, 0, 1.0, new Random(1), coverPalette: null);
+        Assert.False(singleStyle.RandomColor);
+        Assert.Equal(Color.FromRgb(0x12, 0x34, 0x56), singleStyle.BaseColor);
+
+        var random = CreateConfig(FontSizeVariationMode.Off, 0);
+        random.Appearance.ColorMode = ColorMode.RandomColor;
+        random.Appearance.Palette = PalettePreset.Neon;
+        random.Appearance.CoverTint = true;
+        var randomStyle = factory.Create(random, 0, 1.0, new Random(1), coverPalette: null);
+        Assert.True(randomStyle.RandomColor);
+        Assert.Equal(NeonColors, randomStyle.Palette.ToArray());
+        Assert.Contains(randomStyle.BaseColor, NeonColors);
     }
 
     private static AppConfig CreateConfig(FontSizeVariationMode mode, double variation)

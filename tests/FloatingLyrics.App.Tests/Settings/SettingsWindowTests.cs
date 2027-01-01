@@ -45,6 +45,24 @@ public class SettingsWindowTests
     });
 
     [StaFact]
+    public void CoverTint_IsWiredToTheStageThroughAPaletteSource() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new WindowFixture();
+        using var window = fixture.CreateWindow();
+
+        // The stage gets an injectable palette source; it starts empty so the
+        // preview shows the demo palette until real covers are wired in.
+        var source = window.Stage.CoverPaletteSource;
+        Assert.NotNull(source);
+        Assert.Null(source!.Current);
+        Assert.False(fixture.Config.Current.Appearance.CoverTint);
+
+        window.AppearanceSection.CoverTintToggle.IsChecked = true;
+
+        Assert.True(fixture.Config.Current.Appearance.CoverTint);
+    });
+
+    [StaFact]
     public void SwitchingSections_ShowsPanelsInOrder() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();

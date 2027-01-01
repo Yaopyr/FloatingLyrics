@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using Color = System.Windows.Media.Color;
 using ComboBox = System.Windows.Controls.ComboBox;
 using UserControl = System.Windows.Controls.UserControl;
@@ -81,6 +84,9 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     private readonly ColorField _outlineColorField;
     private readonly PaletteEditorView _paletteEditor;
     private SettingsSession? _session;
+    private ICoverPaletteSource? _paletteSource;
+    private CoverPalette? _swatchPalette;
+    private int _swatchCount = -1;
     private bool _syncing;
     private bool _disposed;
 
@@ -129,6 +135,8 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         OutlineEnabledToggle.Checked += OnToggleChanged;
         OutlineEnabledToggle.Unchecked += OnToggleChanged;
+        CoverTintToggle.Checked += OnToggleChanged;
+        CoverTintToggle.Unchecked += OnToggleChanged;
         TranslationToggle.Checked += OnToggleChanged;
         TranslationToggle.Unchecked += OnToggleChanged;
     }
@@ -139,12 +147,28 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     /// <summary>Raised when the user asks to restore this scope's defaults.</summary>
     internal event EventHandler? ResetRequested;
 
-    /// <summary>Binds the control to the session and shows the current values.</summary>
-    internal void Initialize(SettingsSession session)
+    /// <summary>
+    /// Binds the control to the session and shows the current values.
+    /// <paramref name="paletteSource"/> supplies the 封面调色板 shown by the
+    /// read-only swatches while 封面取色 is on; null or a null current palette
+    /// shows the 演示封面调色板.
+    /// </summary>
+    internal void Initialize(SettingsSession session, ICoverPaletteSource? paletteSource = null)
     {
         ArgumentNullException.ThrowIfNull(session);
 
+        if (_paletteSource is not null)
+        {
+            _paletteSource.Changed -= OnPaletteSourceChanged;
+        }
+
         _session = session;
+        _paletteSource = paletteSource;
+        if (_paletteSource is not null)
+        {
+            _paletteSource.Changed += OnPaletteSourceChanged;
+        }
+
         _session.Changed += OnSessionChanged;
         _paletteEditor.Initialize(session);
 
@@ -178,6 +202,8 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         OutlineEnabledToggle.Checked -= OnToggleChanged;
         OutlineEnabledToggle.Unchecked -= OnToggleChanged;
+        CoverTintToggle.Checked -= OnToggleChanged;
+        CoverTintToggle.Unchecked -= OnToggleChanged;
         TranslationToggle.Checked -= OnToggleChanged;
         TranslationToggle.Unchecked -= OnToggleChanged;
 
@@ -186,6 +212,12 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         _outlineColorField.ColorChanged -= OnOutlineColorChanged;
         _outlineColorField.Dispose();
         _paletteEditor.Dispose();
+
+        if (_paletteSource is not null)
+        {
+            _paletteSource.Changed -= OnPaletteSourceChanged;
+            _paletteSource = null;
+        }
 
         if (_session is not null)
         {
@@ -220,6 +252,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             VariationSlider.Value = Math.Clamp(appearance.FontSizeVariation * 100.0, 0, 30);
             ColorModeBox.SelectedValue = appearance.ColorMode;
             PaletteBox.SelectedValue = appearance.Palette;
+            CoverTintToggle.IsChecked = appearance.CoverTint;
             _singleColorField.SelectedColor = ParseColor(appearance.SingleColor, Colors.White);
             OutlineEnabledToggle.IsChecked = appearance.OutlineEnabled;
             _outlineColorField.SelectedColor = ParseColor(appearance.OutlineColor, Colors.Blue);
@@ -233,6 +266,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             // focus off a row that an external reload just disabled raises
             // LostKeyboardFocus, and that commit must not write back.
             UpdateEnabledStates(appearance);
+            UpdateCoverPaletteSwatches(appearance);
         }
         finally
         {
@@ -248,11 +282,19 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         OutlineColorHint.Visibility = outline ? Visibility.Collapsed : Visibility.Visible;
         OutlineThicknessHint.Visibility = outline ? Visibility.Collapsed : Visibility.Visible;
 
+        // 封面取色 owns the glyph colours while it is on: the manual colour
+        // value, palette preset and custom palette editor are all disabled and
+        // dimmed, and the dedicated cover-tint hint replaces the mode hints so
+        // the two never contradict each other. Turning it off restores the
+        // colour-mode rules exactly as they were.
+        var coverTint = appearance.CoverTint;
         var singleColor = appearance.ColorMode == ColorMode.SingleColor;
-        SetRowEnabled(SingleColorRow, singleColor);
-        SetRowEnabled(PaletteRow, !singleColor);
-        SingleColorHint.Visibility = singleColor ? Visibility.Collapsed : Visibility.Visible;
-        PaletteHint.Visibility = singleColor ? Visibility.Visible : Visibility.Collapsed;
+        SetRowEnabled(SingleColorRow, !coverTint && singleColor);
+        SetRowEnabled(PaletteRow, !coverTint && !singleColor);
+        SingleColorHint.Visibility = !coverTint && !singleColor ? Visibility.Visible : Visibility.Collapsed;
+        PaletteHint.Visibility = !coverTint && singleColor ? Visibility.Visible : Visibility.Collapsed;
+        CoverTintHint.Visibility = coverTint ? Visibility.Visible : Visibility.Collapsed;
+        CoverPaletteRow.Visibility = coverTint ? Visibility.Visible : Visibility.Collapsed;
 
         var variation = appearance.FontSizeVariationMode != FontSizeVariationMode.Off;
         SetRowEnabled(VariationRow, variation);
@@ -262,10 +304,75 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         SetRowEnabled(MaterialStrengthRow, appearance.Material != GlyphMaterial.Standard);
 
         // The custom palette editor only makes sense while 调色板 = 自定义; like
-        // the palette row it is disabled in single-colour mode.
+        // the palette row it is disabled in single-colour mode and while cover
+        // tinting is on.
         var customPalette = appearance.Palette == PalettePreset.Custom;
         CustomPaletteHost.Visibility = customPalette ? Visibility.Visible : Visibility.Collapsed;
-        SetRowEnabled(CustomPaletteHost, customPalette && !singleColor);
+        SetRowEnabled(CustomPaletteHost, customPalette && !singleColor && !coverTint);
+    }
+
+    /// <summary>
+    /// Fills the read-only swatch row: the primary colour only in single
+    /// colour mode, all five palette colours in random colour mode. The
+    /// palette is the source's current palette, or the 演示封面调色板 when the
+    /// source is absent or empty. Unchanged palettes keep their existing
+    /// swatches, so unrelated edits (a slider drag) do not rebuild them.
+    /// </summary>
+    private void UpdateCoverPaletteSwatches(AppearanceConfig appearance)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var palette = _paletteSource?.Current ?? DemoCoverPalette.Default;
+        var count = appearance.ColorMode == ColorMode.RandomColor ? CoverPalette.ColorCount : 1;
+        if (_swatchCount == count
+            && CoverPaletteSwatches.Children.Count == count
+            && Nullable.Equals(_swatchPalette, palette))
+        {
+            return;
+        }
+
+        _swatchCount = count;
+        _swatchPalette = palette;
+        CoverPaletteSwatches.Children.Clear();
+        for (var index = 0; index < count; index++)
+        {
+            CoverPaletteSwatches.Children.Add(CreateCoverSwatch(palette[index]));
+        }
+    }
+
+    private static Border CreateCoverSwatch(CoverColor coverColor)
+    {
+        var fill = new SolidColorBrush(coverColor.ToWpfColor());
+        fill.Freeze();
+        var rim = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+        rim.Freeze();
+        var swatch = new Border
+        {
+            Width = 24,
+            Height = 24,
+            Margin = new Thickness(0, 0, 6, 0),
+            CornerRadius = new CornerRadius(4),
+            Background = fill,
+            BorderBrush = rim,
+            BorderThickness = new Thickness(1),
+            ToolTip = coverColor.ToHex(),
+        };
+        AutomationProperties.SetName(swatch, $"封面取色色块 {coverColor.ToHex()}");
+        return swatch;
+    }
+
+    /// <summary>A new 封面调色板 (track change) only refreshes the swatches.</summary>
+    private void OnPaletteSourceChanged()
+    {
+        if (_disposed || _session is null)
+        {
+            return;
+        }
+
+        UpdateCoverPaletteSwatches(_session.Current.Appearance);
     }
 
     private static void SetRowEnabled(FrameworkElement row, bool enabled)
@@ -377,6 +484,11 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         {
             var value = OutlineEnabledToggle.IsChecked == true;
             _session.Update(config => config.Appearance.OutlineEnabled = value);
+        }
+        else if (ReferenceEquals(sender, CoverTintToggle))
+        {
+            var value = CoverTintToggle.IsChecked == true;
+            _session.Update(config => config.Appearance.CoverTint = value);
         }
         else if (ReferenceEquals(sender, TranslationToggle))
         {

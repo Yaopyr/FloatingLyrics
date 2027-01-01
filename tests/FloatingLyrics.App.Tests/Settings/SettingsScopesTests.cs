@@ -34,6 +34,7 @@ public class SettingsScopesTests
             "Appearance.GlowStrength",
             "Appearance.Material",
             "Appearance.MaterialStrength",
+            "Appearance.CoverTint",
             "Appearance.FontSizeVariation",
             "Appearance.FontSizeVariationMode",
             "Lyrics.ShowTranslation",
@@ -159,6 +160,17 @@ public class SettingsScopesTests
 
         Assert.Equal(GlyphMaterial.Standard, config.Appearance.Material);
         Assert.Equal(0.5, config.Appearance.MaterialStrength);
+    }
+
+    [Fact]
+    public void ResetAppearance_RestoresCoverTintOff()
+    {
+        var config = CreateFullyCustomized();
+        config.Appearance.CoverTint = true;
+
+        SettingsScopes.Reset(SettingsScope.Appearance, config);
+
+        Assert.False(config.Appearance.CoverTint);
     }
 
     [Fact]
@@ -295,6 +307,7 @@ public class SettingsScopesTests
             GlowStrength = 0.1,
             Material = GlyphMaterial.Acrylic,
             MaterialStrength = 0.8,
+            CoverTint = true,
             FontSizeVariation = 0.1,
             FontSizeVariationMode = FontSizeVariationMode.PerCharacter,
         },

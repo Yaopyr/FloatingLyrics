@@ -4,10 +4,12 @@ using System.Globalization;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media.Media3D;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Placement;
 using Point = System.Windows.Point;
@@ -48,6 +50,7 @@ internal sealed class StageRenderer : IDisposable
     private readonly TextMeasurer _measurer = new();
     private readonly Action<string> _logInfo;
     private readonly Func<Point?>? _stageCursor;
+    private readonly ICoverPaletteSource? _coverPaletteSource;
     private readonly List<Slot> _slots = [];
 
     private readonly Stopwatch _frameWatch = new();
@@ -67,11 +70,16 @@ internal sealed class StageRenderer : IDisposable
     /// and at least one slot listens to it; tests inject a fixed point, the
     /// settings view maps the real cursor into the virtual stage.
     /// </param>
+    /// <param name="coverPaletteSource">
+    /// Optional 封面调色板 source consulted while 封面取色 is on; a null source
+    /// or null current palette previews with the 演示封面调色板.
+    /// </param>
     internal StageRenderer(
         int pixelWidth,
         int pixelHeight,
         Action<string>? logInfo = null,
-        Func<Point?>? stageCursor = null)
+        Func<Point?>? stageCursor = null,
+        ICoverPaletteSource? coverPaletteSource = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pixelWidth, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(pixelHeight, 1);
@@ -80,6 +88,7 @@ internal sealed class StageRenderer : IDisposable
         _pixelHeight = pixelHeight;
         _logInfo = logInfo ?? (message => AppLog.Info(message));
         _stageCursor = stageCursor;
+        _coverPaletteSource = coverPaletteSource;
     }
 
     /// <summary>Budget of the stage-owned glyph cache, exposed for the test.</summary>
@@ -494,7 +503,8 @@ internal sealed class StageRenderer : IDisposable
             _cache,
             _measurer,
             _random,
-            motionAllowed);
+            motionAllowed,
+            ResolveCoverPalette(config));
         var size = LinePreparation.SurfaceSize(plan.Plan, dpiScale: 1.0);
 
         slot.Line = line;
@@ -541,6 +551,16 @@ internal sealed class StageRenderer : IDisposable
         slot.State,
         slot.ExitStartedAt,
         slot.ExitEffect);
+
+    /// <summary>
+    /// The palette handed to the line preparation: while 封面取色 is on the
+    /// source's current palette, or the 演示封面调色板 when the source has none;
+    /// while it is off null keeps the manual colour path.
+    /// </summary>
+    private CoverPalette? ResolveCoverPalette(AppConfig config) =>
+        config.Appearance.CoverTint
+            ? _coverPaletteSource?.Current ?? DemoCoverPalette.Default
+            : null;
 
     /// <summary>
     /// Replays the pops of a rebuilt slot at their original due times so the

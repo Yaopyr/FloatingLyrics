@@ -3,8 +3,10 @@ using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Placement;
+using Color = System.Windows.Media.Color;
 
 namespace FloatingLyrics.App.Tests.Overlay;
 
@@ -16,6 +18,15 @@ namespace FloatingLyrics.App.Tests.Overlay;
 public class LinePreparationTests
 {
     private static readonly PixelRect WorkArea = new(0, 0, 1920, 1080);
+
+    private static readonly CoverPalette CoverPalette = new(
+        new CoverColor(0xE8, 0x5D, 0x3A),
+        new CoverColor(0x1F, 0xB8, 0xA6),
+        new CoverColor(0xD9, 0x4F, 0xE0),
+        new CoverColor(0x7A, 0xC9, 0x43),
+        new CoverColor(0xE0, 0xC4, 0x3A));
+
+    private static readonly CoverColor ManualSingleColor = new(0x12, 0x34, 0x56);
 
     [Fact]
     public void CreateAnimationSettings_MapsPerspectiveParallax()
@@ -116,6 +127,93 @@ public class LinePreparationTests
 
         Assert.Equal(GlyphMaterial.Acrylic, plan.Style.Material);
         Assert.Equal(0.8, plan.Style.MaterialStrength, 6);
+    }
+
+    [StaFact]
+    public void Plan_CoverTintSingleColor_BakesMainAndTranslationGlyphsWithTheCoverPrimary()
+    {
+        var config = CreateConfig();
+        config.Appearance.CoverTint = true;
+        config.Appearance.ColorMode = ColorMode.SingleColor;
+        config.Appearance.SingleColor = ManualSingleColor.ToHex();
+        config.Lyrics.ShowTranslation = true;
+        var line = CreateLine("你好", "翻译");
+
+        var plan = LinePreparation.Plan(
+            line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+            motionAllowed: false, coverPalette: CoverPalette);
+
+        Assert.False(plan.Style.RandomColor);
+        Assert.Equal(Color.FromRgb(0xE8, 0x5D, 0x3A), plan.Style.BaseColor);
+        Assert.All(
+            plan.Plan.Glyphs,
+            glyph => Assert.True(
+                ContainsOpaqueColor(glyph.Bitmap.Pixels, CoverPalette.Primary),
+                $"Main glyph {glyph.UnitIndex} was not baked with the cover primary."));
+        Assert.NotNull(plan.Plan.Translation);
+        Assert.True(
+            ContainsOpaqueColor(plan.Plan.Translation!.Pixels, CoverPalette.Primary),
+            "The translation line must use the same cover primary as the main line.");
+        Assert.False(ContainsOpaqueColor(plan.Plan.Glyphs[0].Bitmap.Pixels, ManualSingleColor));
+    }
+
+    [StaFact]
+    public void Plan_CoverTintRandomColor_BakesEachUnitWithItsCoverPaletteColour()
+    {
+        var config = CreateConfig();
+        config.Appearance.CoverTint = true;
+        config.Appearance.ColorMode = ColorMode.RandomColor;
+        config.Appearance.Palette = PalettePreset.Neon;
+        var line = CreateLine("你好世界");
+
+        var plan = LinePreparation.Plan(
+            line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+            motionAllowed: false, coverPalette: CoverPalette);
+
+        Assert.True(plan.Style.RandomColor);
+        Assert.Equal(CoverPalette.Colors.Select(color => color.ToHex()), plan.Style.Palette.Select(color => $"#{color.R:X2}{color.G:X2}{color.B:X2}"));
+        Assert.Equal(4, plan.Plan.Glyphs.Count);
+        foreach (var glyph in plan.Plan.Glyphs)
+        {
+            Assert.True(
+                ContainsOpaqueColor(glyph.Bitmap.Pixels, CoverPalette[glyph.UnitIndex % CoverPalette.ColorCount]),
+                $"Unit {glyph.UnitIndex} was not baked with its cover palette colour.");
+        }
+    }
+
+    [StaFact]
+    public void Plan_CoverTintOffOrMissingPalette_KeepsTheManualColourPathByteForByte()
+    {
+        var line = CreateLine("你好");
+        var manualConfig = CreateConfig();
+        manualConfig.Appearance.ColorMode = ColorMode.SingleColor;
+        manualConfig.Appearance.SingleColor = ManualSingleColor.ToHex();
+
+        var tintConfig = CreateConfig();
+        tintConfig.Appearance.ColorMode = ColorMode.SingleColor;
+        tintConfig.Appearance.SingleColor = ManualSingleColor.ToHex();
+        tintConfig.Appearance.CoverTint = true;
+
+        var manual = Plan(manualConfig, line);
+        var manualWithPalette = Plan(manualConfig, line, CoverPalette);
+        var tintWithNullPalette = Plan(tintConfig, line, coverPalette: null);
+
+        foreach (var plan in new[] { manual, manualWithPalette, tintWithNullPalette })
+        {
+            Assert.False(plan.Style.RandomColor);
+            Assert.Equal(Color.FromRgb(0x12, 0x34, 0x56), plan.Style.BaseColor);
+            Assert.True(ContainsOpaqueColor(plan.Plan.Glyphs[0].Bitmap.Pixels, ManualSingleColor));
+            Assert.False(ContainsOpaqueColor(plan.Plan.Glyphs[0].Bitmap.Pixels, CoverPalette.Primary));
+        }
+
+        // Manual colour path untouched: identical baked pixels in every fallback.
+        Assert.Equal(manual.Plan.Glyphs[0].Bitmap.Pixels, manualWithPalette.Plan.Glyphs[0].Bitmap.Pixels);
+        Assert.Equal(manual.Plan.Glyphs[0].Bitmap.Pixels, tintWithNullPalette.Plan.Glyphs[0].Bitmap.Pixels);
+
+        static LinePlan Plan(AppConfig config, LyricLine line, CoverPalette? coverPalette = null) =>
+            LinePreparation.Plan(
+                line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+                motionAllowed: false, coverPalette: coverPalette);
     }
 
     [StaFact]
@@ -393,4 +491,24 @@ public class LinePreparationTests
         text,
         translation,
         text.Select(character => new LyricUnit(character.ToString(), TimeSpan.Zero, false)).ToArray());
+
+    /// <summary>
+    /// True when the premultiplied BGRA pixels contain a fully opaque pixel of
+    /// exactly <paramref name="color"/> (the glyph fill of a Standard bake).
+    /// </summary>
+    private static bool ContainsOpaqueColor(byte[] pixels, CoverColor color)
+    {
+        for (var index = 0; index + 3 < pixels.Length; index += 4)
+        {
+            if (pixels[index + 3] == 255
+                && pixels[index] == color.Blue
+                && pixels[index + 1] == color.Green
+                && pixels[index + 2] == color.Red)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
 
@@ -76,7 +78,21 @@ public sealed class LineStyleFactory
         ParseColor("#FFC2A1", Colors.PeachPuff),
     ];
 
-    public LineStyle Create(AppConfig config, int lineIndex, double dpiScale, Random random)
+    /// <summary>
+    /// Resolves the per-line style. <paramref name="coverPalette"/> is the
+    /// current 封面调色板; it only takes effect while 封面取色 is on:
+    /// single colour uses the palette primary as the base fill, random colour
+    /// replaces the preset/custom palette with the five cover colours. When
+    /// cover tinting is off or the palette is null the manual colour path runs
+    /// unchanged. Outline colour and glow/material fields are never touched by
+    /// cover tinting.
+    /// </summary>
+    public LineStyle Create(
+        AppConfig config,
+        int lineIndex,
+        double dpiScale,
+        Random random,
+        CoverPalette? coverPalette = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(random);
@@ -107,11 +123,16 @@ public sealed class LineStyleFactory
                 break;
         }
 
-        var palette = ResolvePalette(appearance);
+        var coverActive = appearance.CoverTint && coverPalette is not null;
+        var palette = coverActive
+            ? ResolveCoverPalette(coverPalette!.Value)
+            : ResolvePalette(appearance);
         var randomColor = appearance.ColorMode == ColorMode.RandomColor && palette.Count > 0;
         var baseColor = randomColor
             ? palette[(lineIndex + random.Next(palette.Count)) % palette.Count]
-            : ParseColor(appearance.SingleColor, Colors.White);
+            : coverActive
+                ? coverPalette!.Value.Primary.ToWpfColor()
+                : ParseColor(appearance.SingleColor, Colors.White);
 
         return new LineStyle(
             appearance.FontFamily,
@@ -132,6 +153,17 @@ public sealed class LineStyleFactory
             Material = appearance.Material,
             MaterialStrength = Math.Clamp(appearance.MaterialStrength, 0, 1),
         };
+    }
+
+    private static IReadOnlyList<Color> ResolveCoverPalette(CoverPalette coverPalette)
+    {
+        var colors = new Color[CoverPalette.ColorCount];
+        for (var index = 0; index < colors.Length; index++)
+        {
+            colors[index] = coverPalette[index].ToWpfColor();
+        }
+
+        return colors;
     }
 
     private static IReadOnlyList<Color> ResolvePalette(AppearanceConfig appearance) => appearance.Palette switch
