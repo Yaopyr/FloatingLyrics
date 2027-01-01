@@ -271,39 +271,26 @@ public class AppConfigTests
     }
 
     [Fact]
-    public void Defaults_EnableWordWipe()
-    {
-        Assert.True(AppConfig.CreateDefault().Lyrics.WordWipeEnabled);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Clone_CopiesWordWipeEnabledFlag(bool enabled)
-    {
-        var config = AppConfig.CreateDefault();
-        config.Lyrics.WordWipeEnabled = enabled;
-
-        Assert.Equal(enabled, config.Clone().Lyrics.WordWipeEnabled);
-    }
-
-    [Fact]
-    public void Normalize_PreservesWordWipeEnabledSwitch()
-    {
-        var config = AppConfig.CreateDefault();
-        config.Lyrics.WordWipeEnabled = false;
-
-        config.Normalize();
-
-        Assert.False(config.Lyrics.WordWipeEnabled);
-    }
-
-    [Fact]
-    public void SerializedConfig_UsesCamelCaseWordWipeEnabledField()
+    public void SerializedConfig_DoesNotIncludeWordWipeEnabled()
     {
         var json = ConfigStore.Serialize(AppConfig.CreateDefault());
 
-        Assert.Contains("\"wordWipeEnabled\": true", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("wordWipeEnabled", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LegacyJson_WithWordWipeEnabled_DeserializesWithoutThrowing()
+    {
+        const string json = """
+            { "lyrics": { "wordWipeEnabled": true, "showTranslation": true } }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        config.Normalize();
+
+        Assert.True(config.Lyrics.ShowTranslation);
     }
 
     [Theory]

@@ -35,7 +35,6 @@ public class SettingsScopesTests
             "Appearance.FontSizeVariation",
             "Appearance.FontSizeVariationMode",
             "Lyrics.ShowTranslation",
-            "Lyrics.WordWipeEnabled",
             "Animation.ColorGlow",
         ],
         [SettingsScope.Animation] =
@@ -178,7 +177,6 @@ public class SettingsScopesTests
 
         Assert.Equal(0, config.Lyrics.SyncOffsetSeconds);
         Assert.True(config.Lyrics.ShowTranslation);
-        Assert.False(config.Lyrics.WordWipeEnabled);
     }
 
     [Fact]
@@ -335,7 +333,6 @@ public class SettingsScopesTests
         Lyrics = new LyricConfig
         {
             ShowTranslation = true,
-            WordWipeEnabled = false,
             SyncOffsetSeconds = 2.5,
             Providers = ["qq"],
         },
