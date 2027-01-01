@@ -15,6 +15,44 @@ public class LinePreparationTests
 {
     private static readonly PixelRect WorkArea = new(0, 0, 1920, 1080);
 
+    [Fact]
+    public void CreateAnimationSettings_MapsPerspectiveParallax()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.Perspective3D = false;
+        config.Animation.PerspectiveParallax = true;
+        config.Animation.PerspectiveYawMax = 42;
+
+        var settings = LinePreparation.CreateAnimationSettings(config);
+
+        Assert.False(settings.Perspective3D);
+        Assert.True(settings.PerspectiveParallax);
+        Assert.Equal(42, settings.PerspectiveYawMax);
+    }
+
+    [StaFact]
+    public void Plan_WithOnlyPerspectiveParallax_UsesThe3DPipeline()
+    {
+        var config = CreateConfig();
+        config.Animation.PerspectiveParallax = true;
+        var line = CreateLine("让歌词漂浮在屏幕之上");
+
+        var plan = LinePreparation.Plan(
+            line,
+            0,
+            config,
+            1.0,
+            WorkArea,
+            new GlyphBitmapCache(),
+            new TextMeasurer(),
+            new Random(1234),
+            motionAllowed: false);
+
+        Assert.True(plan.Animation.PerspectiveParallax);
+        Assert.Equal(2, plan.Plan.TextureScale);
+        Assert.True(plan.Plan.PlaneMarginX > 0);
+    }
+
     [StaFact]
     public void Plan_ProducesPositiveContentAndSurfaceInsidePadding()
     {

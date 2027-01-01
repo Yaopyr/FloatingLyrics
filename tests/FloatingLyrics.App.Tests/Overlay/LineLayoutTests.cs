@@ -148,6 +148,182 @@ public class LineLayoutTests
     }
 
     [StaFact]
+    public void PerspectiveParallaxOnly_UsesThe3DPipelineWithAFlatPose()
+    {
+        var plan = BuildLinePlan(
+            CreateLine("你好"),
+            CreateStyle(),
+            CreateAnimation(perspectiveParallax: true, perspectiveStrength: 0.6),
+            motionAllowed: false);
+
+        // The 3D pipeline owns the 2x texture density and the plane margins.
+        Assert.Equal(2, plan.TextureScale);
+        Assert.True(plan.PlaneMarginX > 0);
+        Assert.True(plan.PlaneMarginY > 0);
+        Assert.Equal(plan.LayoutWidth + 2 * plan.PlaneMarginX, plan.PlaneWidth, 6);
+        Assert.Equal(plan.LayoutHeight + 2 * plan.PlaneMarginY, plan.PlaneHeight, 6);
+
+        // Without random perspective the base pose is flat: the layout rect
+        // maps to an axis-aligned rectangle scaled by the 2x texture density.
+        var left = plan.PlaneMarginX;
+        var top = plan.PlaneMarginY;
+        var topLeft = MapPlanePoint(plan.PlaneToWindow, new Point(left, top));
+        var topRight = MapPlanePoint(plan.PlaneToWindow, new Point(left + plan.LayoutWidth, top));
+        var bottomLeft = MapPlanePoint(plan.PlaneToWindow, new Point(left, top + plan.LayoutHeight));
+
+        Assert.Equal(plan.LayoutWidth / plan.TextureScale, topRight.X - topLeft.X, 6);
+        Assert.Equal(plan.LayoutHeight / plan.TextureScale, bottomLeft.Y - topLeft.Y, 6);
+        Assert.Equal(topLeft.Y, topRight.Y, 6);
+        Assert.Equal(topLeft.X, bottomLeft.X, 6);
+        AssertContentCornersInside(plan);
+    }
+
+    [StaFact]
+    public void PerspectiveParallaxOnly_KeepsTheFlatLayoutStaticPosition()
+    {
+        var style = CreateStyle();
+        var flat = BuildLinePlan(
+            CreateLine("你好"),
+            style,
+            CreateAnimation(perspective3D: false),
+            motionAllowed: false);
+        var parallax = BuildLinePlan(
+            CreateLine("你好"),
+            style,
+            CreateAnimation(perspectiveParallax: true, perspectiveStrength: 0.6),
+            motionAllowed: false);
+
+        var flatLayout = LayoutRectInWindow(flat);
+        var parallaxLayout = LayoutRectInWindow(parallax);
+
+        // Both paths put the layout rect at the safety border and fill the
+        // content box symmetrically; the flat line does not jump or clip.
+        Assert.Equal(Safety, flatLayout.Left, 6);
+        Assert.Equal(Safety, parallaxLayout.Left, 6);
+        Assert.Equal(Safety, parallaxLayout.Top, 6);
+        Assert.Equal(parallax.ContentSize.Width - Safety, parallaxLayout.Right, 6);
+        Assert.Equal(parallax.ContentSize.Height - Safety, parallaxLayout.Bottom, 6);
+        Assert.InRange(Math.Abs(parallax.ContentSize.Width - flat.ContentSize.Width), 0, 2.0);
+        Assert.InRange(Math.Abs(parallax.ContentSize.Height - flat.ContentSize.Height), 0, 2.0);
+    }
+
+    [StaFact]
+    public void PerspectiveParallaxOnly_WithMotion_StaysAtTheFlatLayoutPosition()
+    {
+        var style = CreateStyle();
+        var flat = BuildLinePlan(
+            CreateLine("你好世界"),
+            style,
+            CreateAnimation(perspective3D: false, floatAmplitude: 6, shakeAmplitude: 2),
+            motionAllowed: true);
+        var parallax = BuildLinePlan(
+            CreateLine("你好世界"),
+            style,
+            CreateAnimation(perspectiveParallax: true, floatAmplitude: 6, shakeAmplitude: 2),
+            motionAllowed: true);
+
+        var flatLayout = LayoutRectInWindow(flat);
+        var parallaxLayout = LayoutRectInWindow(parallax);
+
+        Assert.InRange(Math.Abs(parallaxLayout.Left - flatLayout.Left), 0, 0.5);
+        Assert.InRange(Math.Abs(parallaxLayout.Top - flatLayout.Top), 0, 0.5);
+        AssertContentCornersInside(parallax);
+    }
+
+    [StaFact]
+    public void PerspectiveParallaxOnly_DoesNotConsumeTheJitterRandomStream()
+    {
+        var style = CreateStyle();
+        var parallax = BuildLinePlan(
+            CreateLine("你好世界"),
+            style,
+            CreateAnimation(perspectiveParallax: true, jitterPixels: 3, jitterDegrees: 5),
+            motionAllowed: false);
+        var flat = BuildLinePlan(
+            CreateLine("你好世界"),
+            style,
+            CreateAnimation(jitterPixels: 3, jitterDegrees: 5),
+            motionAllowed: false);
+
+        // The flat pose must branch before any Resolve() call; otherwise the
+        // per-glyph jitter would read a different part of the seeded stream.
+        Assert.Equal(flat.Glyphs.Count, parallax.Glyphs.Count);
+        for (var i = 0; i < flat.Glyphs.Count; i++)
+        {
+            Assert.Equal(flat.Glyphs[i].RestingRotation, parallax.Glyphs[i].RestingRotation, 12);
+        }
+    }
+
+    [StaFact]
+    public void PerspectiveParallaxAlongsidePerspective3D_LeavesTheLayoutUnchanged()
+    {
+        var style = CreateStyle();
+        var animation3D = CreateAnimation(perspective3D: true, jitterPixels: 2, jitterDegrees: 4);
+        var only3D = BuildLinePlan(CreateLine("你好世界"), style, animation3D, motionAllowed: false);
+        var both = BuildLinePlan(
+            CreateLine("你好世界"),
+            style,
+            animation3D with { PerspectiveParallax = true },
+            motionAllowed: false);
+
+        Assert.Equal(only3D.TextureScale, both.TextureScale);
+        Assert.Equal(only3D.PlaneWidth, both.PlaneWidth, 6);
+        Assert.Equal(only3D.LayoutWidth, both.LayoutWidth, 6);
+        Assert.Equal(only3D.ContentSize.Width, both.ContentSize.Width, 9);
+        Assert.Equal(only3D.ContentSize.Height, both.ContentSize.Height, 9);
+
+        var onlyCorners = ProjectLayoutCorners(only3D);
+        var bothCorners = ProjectLayoutCorners(both);
+        for (var i = 0; i < onlyCorners.Length; i++)
+        {
+            Assert.Equal(onlyCorners[i].X, bothCorners[i].X, 9);
+            Assert.Equal(onlyCorners[i].Y, bothCorners[i].Y, 9);
+        }
+    }
+
+    [StaFact]
+    public void BothPerspectiveSwitchesOff_KeepTheFlatLayout()
+    {
+        var plan = BuildLinePlan(
+            CreateLine("你好"),
+            CreateStyle(),
+            CreateAnimation(perspective3D: false, perspectiveParallax: false),
+            motionAllowed: false);
+
+        Assert.Equal(1, plan.TextureScale);
+        Assert.Equal(0, plan.PlaneMarginX);
+        Assert.Equal(0, plan.PlaneMarginY);
+        var origin = MapPlanePoint(plan.PlaneToWindow, new Point(0, 0));
+        Assert.Equal(Safety, origin.X, 6);
+        Assert.Equal(Safety, origin.Y, 6);
+        Assert.Equal(plan.PlaneWidth + Safety * 2, plan.ContentSize.Width, 6);
+        Assert.Equal(plan.PlaneHeight + Safety * 2, plan.ContentSize.Height, 6);
+        AssertContentCornersInside(plan);
+    }
+
+    [StaFact]
+    public void PerspectiveParallaxOnly_ProjectsContentInsideContentSizeAtMaximumStrength()
+    {
+        var animation = CreateAnimation(
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            perspectiveParallax: true,
+            perspectiveStrength: 1) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+            PerspectiveRollMax = 20,
+        };
+
+        foreach (var seed in new[] { 1, 2, 3, 4, 5 })
+        {
+            var style = CreateStyle() with { GlyphSizeSeed = seed };
+            var plan = BuildLinePlan(CreateLine("你好世界"), style, animation, motionAllowed: true);
+            AssertContentCornersInside(plan);
+        }
+    }
+
+    [StaFact]
     public void TranslationWiderThanTheLine_WidensContentSize()
     {
         const string translation = "a much wider translation than the two glyph line";
@@ -419,6 +595,24 @@ public class LineLayoutTests
         }
     }
 
+    private static Rect LayoutRectInWindow(LineLayoutPlan plan)
+    {
+        var left = plan.PlaneMarginX;
+        var top = plan.PlaneMarginY;
+        Point[] corners =
+        [
+            MapPlanePoint(plan.PlaneToWindow, new Point(left, top)),
+            MapPlanePoint(plan.PlaneToWindow, new Point(left + plan.LayoutWidth, top)),
+            MapPlanePoint(plan.PlaneToWindow, new Point(left + plan.LayoutWidth, top + plan.LayoutHeight)),
+            MapPlanePoint(plan.PlaneToWindow, new Point(left, top + plan.LayoutHeight)),
+        ];
+        var minX = corners.Min(point => point.X);
+        var minY = corners.Min(point => point.Y);
+        var maxX = corners.Max(point => point.X);
+        var maxY = corners.Max(point => point.Y);
+        return new Rect(minX, minY, maxX - minX, maxY - minY);
+    }
+
     private static Point[] ProjectLayoutCorners(LineLayoutPlan plan)
     {
         var left = plan.PlaneMarginX;
@@ -499,19 +693,23 @@ public class LineLayoutTests
     private static AnimationSettings CreateAnimation(
         bool perspective3D = false,
         double floatAmplitude = 0,
-        double shakeAmplitude = 0) => new(
+        double shakeAmplitude = 0,
+        bool perspectiveParallax = false,
+        double perspectiveStrength = 0.6,
+        double jitterPixels = 0,
+        double jitterDegrees = 0) => new(
         Elastic: true,
         Rotate: false,
         FlyIn: true,
         Speed: 1,
-        JitterPixels: 0,
-        JitterDegrees: 0,
+        JitterPixels: jitterPixels,
+        JitterDegrees: jitterDegrees,
         FadeOutMs: 200,
         Perspective3D: perspective3D,
         PerspectiveYawMax: 20,
         PerspectivePitchMax: 8,
         PerspectiveRollMax: 3,
-        PerspectiveStrength: 0.6,
+        PerspectiveStrength: perspectiveStrength,
         FloatAmplitude: floatAmplitude,
         FloatSpeed: 1,
         ShakeAmplitude: shakeAmplitude,
@@ -520,5 +718,6 @@ public class LineLayoutTests
         GlitchBurstEffects: [],
         GlitchPersistentEffects: [],
         GlitchIntensity: 0.5,
-        GlitchIntervalSeconds: 7);
+        GlitchIntervalSeconds: 7,
+        PerspectiveParallax: perspectiveParallax);
 }

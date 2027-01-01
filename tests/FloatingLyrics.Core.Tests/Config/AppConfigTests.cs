@@ -426,10 +426,68 @@ public class AppConfigTests
     {
         var config = AppConfig.CreateDefault();
         Assert.True(config.Animation.Perspective3D);
+        Assert.False(config.Animation.PerspectiveParallax);
         Assert.Equal(30, config.Animation.PerspectiveYawMax);
         Assert.Equal(20, config.Animation.PerspectivePitchMax);
         Assert.Equal(15, config.Animation.PerspectiveRollMax);
         Assert.Equal(1, config.Animation.PerspectiveStrength);
+    }
+
+    [Fact]
+    public void Normalize_PreservesPerspectiveParallaxSwitch()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveParallax = true;
+
+        config.Normalize();
+
+        Assert.True(config.Animation.PerspectiveParallax);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Clone_CopiesPerspectiveParallaxFlag(bool enabled)
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveParallax = enabled;
+
+        Assert.Equal(enabled, config.Clone().Animation.PerspectiveParallax);
+    }
+
+    [Fact]
+    public void LegacyJson_MissingPerspectiveParallax_FallsBackToFalse()
+    {
+        const string json = """
+            { "animation": { "perspective3D": true } }
+            """;
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        config.Normalize();
+
+        Assert.True(config.Animation.Perspective3D);
+        Assert.False(config.Animation.PerspectiveParallax);
+    }
+
+    [Fact]
+    public void PerspectiveParallax_PersistsThroughConfigSerialization()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Animation.PerspectiveParallax = true;
+
+        var json = ConfigStore.Serialize(config);
+        Assert.Contains("\"perspectiveParallax\": true", json);
+
+        var reloaded = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+            })!;
+        reloaded.Normalize();
+
+        Assert.True(reloaded.Animation.PerspectiveParallax);
     }
 
     [Fact]

@@ -47,6 +47,82 @@ public class AnimationPanelTests
     });
 
     [StaFact]
+    public void PerspectiveParallaxToggle_WritesAndEchoesConfig() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        var toggle = fixture.Panel.PerspectiveParallaxToggle;
+        Assert.Equal("鼠标视差透视", AutomationProperties.GetName(toggle));
+        Assert.True(toggle.IsEnabled);
+        Assert.False(toggle.IsChecked);
+
+        // User flips the switch on and off: both states reach the config.
+        toggle.IsChecked = true;
+        Assert.True(fixture.Config.Current.Animation.PerspectiveParallax);
+
+        toggle.IsChecked = false;
+        Assert.False(fixture.Config.Current.Animation.PerspectiveParallax);
+
+        // A config change (external reload or another panel) echoes back.
+        fixture.Session.Update(config => config.Animation.PerspectiveParallax = true);
+        Assert.True(toggle.IsChecked);
+    });
+
+    [StaFact]
+    public void ParallaxOnly_KeepsAllFourPerspectiveRowsEnabled() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        fixture.Session.Update(config =>
+        {
+            config.Animation.Perspective3D = false;
+            config.Animation.PerspectiveParallax = true;
+        });
+
+        Assert.True(fixture.Panel.PerspectiveYawRow.IsEnabled);
+        Assert.True(fixture.Panel.PerspectivePitchRow.IsEnabled);
+        Assert.True(fixture.Panel.PerspectiveRollRow.IsEnabled);
+        Assert.True(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
+        Assert.Equal(1.0, fixture.Panel.PerspectiveYawRow.Opacity, 3);
+        Assert.Equal(1.0, fixture.Panel.PerspectivePitchRow.Opacity, 3);
+        Assert.Equal(1.0, fixture.Panel.PerspectiveRollRow.Opacity, 3);
+        Assert.Equal(1.0, fixture.Panel.PerspectiveStrengthRow.Opacity, 3);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.PerspectiveHint.Visibility);
+    });
+
+    [StaFact]
+    public void BothPerspectiveSwitchesOff_DisableRowsAndNameBothSwitchesInHint() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        fixture.Session.Update(config =>
+        {
+            config.Animation.Perspective3D = false;
+            config.Animation.PerspectiveParallax = false;
+        });
+
+        Assert.False(fixture.Panel.PerspectiveYawRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectivePitchRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectiveRollRow.IsEnabled);
+        Assert.False(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
+        Assert.Equal(0.45, fixture.Panel.PerspectiveYawRow.Opacity, 3);
+        Assert.Equal(0.45, fixture.Panel.PerspectivePitchRow.Opacity, 3);
+        Assert.Equal(0.45, fixture.Panel.PerspectiveRollRow.Opacity, 3);
+        Assert.Equal(0.45, fixture.Panel.PerspectiveStrengthRow.Opacity, 3);
+        Assert.Equal(Visibility.Visible, fixture.Panel.PerspectiveHint.Visibility);
+        Assert.Equal("需开启『3D 透视』或『鼠标视差透视』", fixture.Panel.PerspectiveHint.Text);
+        Assert.True(fixture.Panel.Perspective3DToggle.IsEnabled);
+        Assert.True(fixture.Panel.PerspectiveParallaxToggle.IsEnabled);
+
+        // Turning either switch back on re-enables every row.
+        fixture.Session.Update(config => config.Animation.PerspectiveParallax = true);
+
+        Assert.True(fixture.Panel.PerspectiveYawRow.IsEnabled);
+        Assert.True(fixture.Panel.PerspectiveStrengthRow.IsEnabled);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.PerspectiveHint.Visibility);
+    });
+
+    [StaFact]
     public void PerspectiveOff_DisablesDependentRowsAndKeepsTheSwitchUsable() => WpfTestHost.Run(() =>
     {
         using var fixture = new PanelFixture();
