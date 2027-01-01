@@ -1,0 +1,22 @@
+  正在确定要还原的项目…
+  已还原 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.Core\FloatingLyrics.Core.csproj (用时 53 毫秒)。
+  已还原 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\tools\FloatingLyrics.Probe\FloatingLyrics.Probe.csproj (用时 130 毫秒)。
+  已还原 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\FloatingLyrics.App.csproj (用时 131 毫秒)。
+  已还原 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\tests\FloatingLyrics.Core.Tests\FloatingLyrics.Core.Tests.csproj (用时 133 毫秒)。
+  已还原 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\tests\FloatingLyrics.App.Tests\FloatingLyrics.App.Tests.csproj (用时 133 毫秒)。
+  FloatingLyrics.Core -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.Core\bin\Release\net10.0\FloatingLyrics.Core.dll
+  FloatingLyrics.Core.Tests -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\tests\FloatingLyrics.Core.Tests\bin\Release\net10.0\FloatingLyrics.Core.Tests.dll
+CSC : warning WFO0003: 从 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\app.manifest 中删除高 DPI 设置，并通过 Application.SetHighDpiMode API 或“ApplicationHighDpiMode”项目属性进行配置 (https://aka.ms/winforms-warnings/wfo0003) [C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\FloatingLyrics.App_4mqe24xq_wpftmp.csproj]
+CSC : warning WFO0003: 从 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\app.manifest 中删除高 DPI 设置，并通过 Application.SetHighDpiMode API 或“ApplicationHighDpiMode”项目属性进行配置 (https://aka.ms/winforms-warnings/wfo0003) [C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\FloatingLyrics.App.csproj]
+  FloatingLyrics.App -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\bin\Release\net10.0-windows10.0.19041.0\FloatingLyrics.dll
+  FloatingLyrics.Probe -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\tools\FloatingLyrics.Probe\bin\Release\net10.0-windows10.0.19041.0\FloatingLyrics.Probe.dll
+  FloatingLyrics.App.Tests -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\tests\FloatingLyrics.App.Tests\bin\Release\net10.0-windows10.0.19041.0\FloatingLyrics.App.Tests.dll
+
+已成功生成。
+
+CSC : warning WFO0003: 从 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\app.manifest 中删除高 DPI 设置，并通过 Application.SetHighDpiMode API 或“ApplicationHighDpiMode”项目属性进行配置 (https://aka.ms/winforms-warnings/wfo0003) [C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\FloatingLyrics.App_4mqe24xq_wpftmp.csproj]
+CSC : warning WFO0003: 从 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\app.manifest 中删除高 DPI 设置，并通过 Application.SetHighDpiMode API 或“ApplicationHighDpiMode”项目属性进行配置 (https://aka.ms/winforms-warnings/wfo0003) [C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t26-samples-acceptance\src\FloatingLyrics.App\FloatingLyrics.App.csproj]
+    2 个警告
+    0 个错误
+
+已用时间 00:00:09.47

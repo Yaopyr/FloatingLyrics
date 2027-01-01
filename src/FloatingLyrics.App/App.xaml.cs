@@ -138,9 +138,9 @@ public partial class App : System.Windows.Application
             OnUpdateAvailable);
 
         _appMenu = new AppMenu(
-            _config,
             _engine,
             _overlay,
+            _config,
             OpenSettings,
             RequestExit,
             () => _ = CheckForUpdatesFromMenuAsync());

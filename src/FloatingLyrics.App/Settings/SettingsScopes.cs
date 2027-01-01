@@ -15,9 +15,7 @@ internal enum SettingsScope
 /// <summary>
 /// Reset whitelists from design doc section 14: a scope restores exactly the
 /// settings its UI section shows and nothing else. Values are copied field by
-/// field from a fresh default instance, because several fields live in a config
-/// section that another scope also touches: <c>Animation.ColorGlow</c> is shown
-/// in the appearance section, and <c>Lyrics.SyncOffsetSeconds</c> shares
+/// field from a fresh default instance; <c>Lyrics.SyncOffsetSeconds</c> shares
 /// <see cref="LyricConfig"/> with the appearance-owned translation toggle.
 /// </summary>
 internal static class SettingsScopes
@@ -87,9 +85,6 @@ internal static class SettingsScopes
         target.FontSizeVariationMode = source.FontSizeVariationMode;
 
         config.Lyrics.ShowTranslation = defaults.Lyrics.ShowTranslation;
-
-        // ColorGlow is stored under Animation but shown in the appearance section.
-        config.Animation.ColorGlow = defaults.Animation.ColorGlow;
     }
 
     private static void ResetAnimation(AppConfig config, AppConfig defaults)
@@ -97,7 +92,6 @@ internal static class SettingsScopes
         var target = config.Animation;
         var source = defaults.Animation;
 
-        // ColorGlow is deliberately skipped: the appearance scope owns it.
         target.Elastic = source.Elastic;
         target.Rotate = source.Rotate;
         target.FlyIn = source.FlyIn;

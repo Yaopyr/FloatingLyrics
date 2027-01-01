@@ -23,6 +23,7 @@ public sealed partial class AcrylicMenuWindow : Window
 {
     private const double RowHeight = 34;
     private const double RowCornerRadius = 6;
+    private const double CheckmarkWidth = 18;
 
     private static readonly Brush TextBrush = CreateBrush(Color.FromRgb(0xF2, 0xF5, 0xF9));
     private static readonly Brush HoverBrush = CreateBrush(Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF));
@@ -103,19 +104,33 @@ public sealed partial class AcrylicMenuWindow : Window
             }
 
             var rowIndex = _rows.Count;
+            var checkmark = new TextBlock
+            {
+                Text = item.IsChecked ? "✓" : string.Empty,
+                Foreground = TextBrush,
+                Width = item.IsChecked ? CheckmarkWidth : 0,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+            };
+            var label = new TextBlock
+            {
+                Text = item.Text,
+                Foreground = TextBrush,
+                Padding = new Thickness(12, 0, 12, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var panel = new DockPanel();
+            DockPanel.SetDock(checkmark, Dock.Left);
+            panel.Children.Add(checkmark);
+            panel.Children.Add(label);
+
             var row = new Border
             {
                 Height = RowHeight,
                 CornerRadius = new CornerRadius(RowCornerRadius),
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
-                Child = new TextBlock
-                {
-                    Text = item.Text,
-                    Foreground = TextBrush,
-                    Padding = new Thickness(12, 0, 12, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
+                Child = panel,
             };
 
             row.MouseEnter += (_, _) => SetHighlighted(rowIndex);

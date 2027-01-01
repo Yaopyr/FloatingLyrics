@@ -6,7 +6,6 @@ public sealed record AnimationSettings(
     bool Elastic,
     bool Rotate,
     bool FlyIn,
-    bool ColorGlow,
     double Speed,
     double JitterPixels,
     double JitterDegrees,

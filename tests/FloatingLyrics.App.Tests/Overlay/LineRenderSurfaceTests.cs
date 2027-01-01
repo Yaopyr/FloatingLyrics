@@ -223,7 +223,6 @@ public class LineRenderSurfaceTests
         Elastic: true,
         Rotate: false,
         FlyIn: false,
-        ColorGlow: false,
         Speed: 1,
         JitterPixels: 0,
         JitterDegrees: 0,

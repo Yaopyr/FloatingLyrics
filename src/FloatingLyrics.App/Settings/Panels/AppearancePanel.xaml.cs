@@ -119,8 +119,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         OutlineEnabledToggle.Checked += OnToggleChanged;
         OutlineEnabledToggle.Unchecked += OnToggleChanged;
-        ColorGlowToggle.Checked += OnToggleChanged;
-        ColorGlowToggle.Unchecked += OnToggleChanged;
         TranslationToggle.Checked += OnToggleChanged;
         TranslationToggle.Unchecked += OnToggleChanged;
     }
@@ -168,8 +166,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         OutlineEnabledToggle.Checked -= OnToggleChanged;
         OutlineEnabledToggle.Unchecked -= OnToggleChanged;
-        ColorGlowToggle.Checked -= OnToggleChanged;
-        ColorGlowToggle.Unchecked -= OnToggleChanged;
         TranslationToggle.Checked -= OnToggleChanged;
         TranslationToggle.Unchecked -= OnToggleChanged;
 
@@ -217,7 +213,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             _outlineColorField.SelectedColor = ParseColor(appearance.OutlineColor, Colors.Blue);
             OutlineThicknessSlider.Value = Math.Clamp(appearance.OutlineThickness, 0, 5);
             GlowSlider.Value = Math.Clamp(appearance.GlowStrength * 100.0, 0, 100);
-            ColorGlowToggle.IsChecked = config.Animation.ColorGlow;
             TranslationToggle.IsChecked = lyrics.ShowTranslation;
 
             // Apply the enable/disable rules while _syncing is still set: moving
@@ -353,11 +348,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         {
             var value = OutlineEnabledToggle.IsChecked == true;
             _session.Update(config => config.Appearance.OutlineEnabled = value);
-        }
-        else if (ReferenceEquals(sender, ColorGlowToggle))
-        {
-            var value = ColorGlowToggle.IsChecked == true;
-            _session.Update(config => config.Animation.ColorGlow = value);
         }
         else if (ReferenceEquals(sender, TranslationToggle))
         {

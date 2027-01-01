@@ -32,13 +32,12 @@ public class AppConfigTests
         Assert.True(c.Appearance.OutlineEnabled);
         Assert.Equal("#0000FF", c.Appearance.OutlineColor);
         Assert.Equal(0.52, c.Appearance.OutlineThickness);
-        Assert.Equal(0, c.Appearance.GlowStrength);
+        Assert.Equal(0.5, c.Appearance.GlowStrength);
         Assert.Equal(0.2, c.Appearance.FontSizeVariation);
 
         Assert.True(c.Animation.Elastic);
         Assert.True(c.Animation.Rotate);
         Assert.True(c.Animation.FlyIn);
-        Assert.True(c.Animation.ColorGlow);
         Assert.Equal(1.2, c.Animation.SpeedMultiplier);
         Assert.Equal(3, c.Animation.JitterPixels);
         Assert.Equal(5, c.Animation.JitterDegrees);
@@ -291,6 +290,58 @@ public class AppConfigTests
         config.Normalize();
 
         Assert.True(config.Lyrics.ShowTranslation);
+    }
+
+    [Fact]
+    public void SerializedConfig_DoesNotIncludeColorGlow()
+    {
+        var json = ConfigStore.Serialize(AppConfig.CreateDefault());
+
+        Assert.DoesNotContain("colorGlow", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LegacyJson_WithColorGlow_DeserializesWithoutThrowingAndKeepsOtherFields()
+    {
+        const string json = """
+            { "animation": { "colorGlow": false, "elastic": false }, "appearance": { "opacity": 0.7 } }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        config.Normalize();
+
+        Assert.False(config.Animation.Elastic);
+        Assert.Equal(0.7, config.Appearance.Opacity);
+    }
+
+    [Fact]
+    public void Normalize_PreservesSavedGlowStrengthZero_InsteadOfMigratingToDefault()
+    {
+        const string json = """
+            { "appearance": { "glowStrength": 0 } }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        config.Normalize();
+
+        Assert.Equal(0, config.Appearance.GlowStrength);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(2, 1)]
+    public void Normalize_ClampsGlowStrengthToZeroOne(double raw, double clamped)
+    {
+        var config = AppConfig.CreateDefault();
+        config.Appearance.GlowStrength = raw;
+
+        config.Normalize();
+
+        Assert.Equal(clamped, config.Appearance.GlowStrength);
     }
 
     [Theory]

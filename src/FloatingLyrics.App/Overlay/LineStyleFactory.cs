@@ -15,7 +15,7 @@ public sealed record LineStyle(
     double OutlineThickness,
     double GlowStrength,
     double Opacity,
-    bool RandomColorGlow,
+    bool RandomColor,
     IReadOnlyList<Color> Palette,
     double JitterPixels,
     double JitterDegrees)
@@ -102,10 +102,8 @@ public sealed class LineStyleFactory
         }
 
         var palette = ResolvePalette(appearance);
-        var randomColorGlow = appearance.ColorMode == ColorMode.RandomColor
-            && animation.ColorGlow
-            && palette.Count > 0;
-        var baseColor = randomColorGlow
+        var randomColor = appearance.ColorMode == ColorMode.RandomColor && palette.Count > 0;
+        var baseColor = randomColor
             ? palette[(lineIndex + random.Next(palette.Count)) % palette.Count]
             : ParseColor(appearance.SingleColor, Colors.White);
 
@@ -116,9 +114,9 @@ public sealed class LineStyleFactory
             baseColor,
             ParseColor(appearance.OutlineColor, Colors.Black),
             appearance.OutlineEnabled ? Math.Max(0, appearance.OutlineThickness) : 0,
-            animation.ColorGlow ? Math.Clamp(appearance.GlowStrength, 0, 1) : 0,
+            Math.Clamp(appearance.GlowStrength, 0, 1),
             Math.Clamp(appearance.Opacity, 0, 1),
-            randomColorGlow,
+            randomColor,
             palette,
             Math.Max(0, animation.JitterPixels),
             Math.Max(0, animation.JitterDegrees))

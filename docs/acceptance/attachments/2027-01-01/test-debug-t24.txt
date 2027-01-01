@@ -1,0 +1,16 @@
+﻿  正在确定要还原的项目…
+  所有项目均是最新的，无法还原。
+  FloatingLyrics.Core -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\src\FloatingLyrics.Core\bin\Debug\net10.0\FloatingLyrics.Core.dll
+  FloatingLyrics.Core.Tests -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\tests\FloatingLyrics.Core.Tests\bin\Debug\net10.0\FloatingLyrics.Core.Tests.dll
+C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\tests\FloatingLyrics.Core.Tests\bin\Debug\net10.0\FloatingLyrics.Core.Tests.dll (.NETCoreApp,Version=v10.0)的测试运行
+总共 1 个测试文件与指定模式相匹配。
+
+已通过! - 失败:     0，通过:   399，已跳过:     0，总计:   399，持续时间: 1 s - FloatingLyrics.Core.Tests.dll (net10.0)
+CSC : warning WFO0003: 从 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\src\FloatingLyrics.App\app.manifest 中删除高 DPI 设置，并通过 Application.SetHighDpiMode API 或“ApplicationHighDpiMode”项目属性进行配置 (https://aka.ms/winforms-warnings/wfo0003) [C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\src\FloatingLyrics.App\FloatingLyrics.App_32juyz5l_wpftmp.csproj]
+CSC : warning WFO0003: 从 C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\src\FloatingLyrics.App\app.manifest 中删除高 DPI 设置，并通过 Application.SetHighDpiMode API 或“ApplicationHighDpiMode”项目属性进行配置 (https://aka.ms/winforms-warnings/wfo0003) [C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\src\FloatingLyrics.App\FloatingLyrics.App.csproj]
+  FloatingLyrics.App -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\src\FloatingLyrics.App\bin\Debug\net10.0-windows10.0.19041.0\FloatingLyrics.dll
+  FloatingLyrics.App.Tests -> C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\tests\FloatingLyrics.App.Tests\bin\Debug\net10.0-windows10.0.19041.0\FloatingLyrics.App.Tests.dll
+C:\Users\11355\Documents\MyPorjects\FloatingLyrics\.superpowers\worktrees\t24-acceptance\tests\FloatingLyrics.App.Tests\bin\Debug\net10.0-windows10.0.19041.0\FloatingLyrics.App.Tests.dll (.NETCoreApp,Version=v10.0)的测试运行
+总共 1 个测试文件与指定模式相匹配。
+
+已通过! - 失败:     0，通过:   535，已跳过:     0，总计:   535，持续时间: 2 s - FloatingLyrics.App.Tests.dll (net10.0)

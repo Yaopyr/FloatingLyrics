@@ -47,7 +47,6 @@ internal static class LinePreparation
             animation.Elastic,
             animation.Rotate,
             animation.FlyIn,
-            animation.ColorGlow,
             animation.SpeedMultiplier,
             animation.JitterPixels,
             animation.JitterDegrees,

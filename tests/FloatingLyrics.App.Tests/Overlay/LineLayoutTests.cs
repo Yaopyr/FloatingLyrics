@@ -172,6 +172,29 @@ public class LineLayoutTests
     }
 
     [StaFact]
+    public void GlowStrength_DoesNotChangeGlyphAdvanceWidths()
+    {
+        var off = BuildLinePlan(CreateLine("你好世界"), CreateStyle(), CreateAnimation());
+        var on = BuildLinePlan(
+            CreateLine("你好世界"),
+            CreateStyle() with { GlowStrength = 1 },
+            CreateAnimation());
+
+        Assert.Equal(off.Glyphs.Count, on.Glyphs.Count);
+        for (var i = 0; i < off.Glyphs.Count; i++)
+        {
+            // Advance widths live outside the baked bitmap padding, so turning
+            // the glow on must not shift glyph positions.
+            Assert.Equal(off.Glyphs[i].Left, on.Glyphs[i].Left, 6);
+            Assert.Equal(off.Glyphs[i].Top, on.Glyphs[i].Top, 6);
+        }
+
+        // The glow only grows the baked bitmap padding; the advance is untouched.
+        Assert.True(on.Glyphs[0].Bitmap.PixelWidth > off.Glyphs[0].Bitmap.PixelWidth);
+        Assert.True(on.Glyphs[0].Bitmap.PixelHeight > off.Glyphs[0].Bitmap.PixelHeight);
+    }
+
+    [StaFact]
     public void PerUnitSizes_AreDeterministicAndVary()
     {
         var style = CreateStyle() with { GlyphSizeVariation = 0.3, GlyphSizeSeed = 1234 };
@@ -480,7 +503,6 @@ public class LineLayoutTests
         Elastic: true,
         Rotate: false,
         FlyIn: true,
-        ColorGlow: false,
         Speed: 1,
         JitterPixels: 0,
         JitterDegrees: 0,

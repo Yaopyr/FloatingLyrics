@@ -121,7 +121,7 @@ public class SettingsSessionTests
         session.Update(config =>
         {
             config.Appearance.FontSize = 40;
-            config.Animation.ColorGlow = false;
+            config.Appearance.GlowStrength = 0.1;
             config.Animation.SpeedMultiplier = 1.5;
             config.Layout.MaxVisibleLines = 4;
             config.Lyrics.SyncOffsetSeconds = 2.5;
@@ -132,7 +132,7 @@ public class SettingsSessionTests
 
         Assert.False(session.Current.System.AutoStart);
         Assert.Equal(40, session.Current.Appearance.FontSize);
-        Assert.False(session.Current.Animation.ColorGlow);
+        Assert.Equal(0.1, session.Current.Appearance.GlowStrength);
         Assert.Equal(1.5, session.Current.Animation.SpeedMultiplier);
         Assert.Equal(4, session.Current.Layout.MaxVisibleLines);
         Assert.Equal(2.5, session.Current.Lyrics.SyncOffsetSeconds);

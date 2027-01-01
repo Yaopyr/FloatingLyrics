@@ -420,19 +420,6 @@
                                               VerticalAlignment="Center" />
                             <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
                         </Grid>
-
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="彩色光晕" Style="{StaticResource RowLabelStyle}" />
-                            <ToggleButton x:Name="ColorGlowToggle"
-                                          Grid.Column="1"
-                                          VerticalAlignment="Center"
-                                          Style="{DynamicResource ToggleButtonSwitch}"
-                                          AutomationProperties.Name="彩色光晕" />
-                        </Grid>
                     </StackPanel>
                 </Border>
 

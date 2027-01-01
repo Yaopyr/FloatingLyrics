@@ -96,7 +96,7 @@ public class SettingsWindowTests
         config.Update(current =>
         {
             current.Appearance.FontSize = 40;
-            current.Animation.ColorGlow = false;
+            current.Appearance.GlowStrength = 0.1;
             current.Animation.SpeedMultiplier = 1.5;
             current.Layout.MaxVisibleLines = 4;
             current.Lyrics.SyncOffsetSeconds = 2.5;
@@ -109,7 +109,7 @@ public class SettingsWindowTests
         window.RequestResetScope(SettingsScope.Appearance);
 
         Assert.Equal(defaults.Appearance.FontSize, config.Current.Appearance.FontSize);
-        Assert.Equal(defaults.Animation.ColorGlow, config.Current.Animation.ColorGlow);
+        Assert.Equal(defaults.Appearance.GlowStrength, config.Current.Appearance.GlowStrength);
         Assert.Equal(defaults.Lyrics.ShowTranslation, config.Current.Lyrics.ShowTranslation);
 
         // The other scopes must survive untouched.

@@ -371,7 +371,7 @@ public static class LineLayoutBuilder
             dpi);
 
     private static Color GetUnitColor(LineStyle style, int index) =>
-        style.RandomColorGlow && style.Palette.Count > 0
+        style.RandomColor && style.Palette.Count > 0
             ? style.Palette[index % style.Palette.Count]
             : style.BaseColor;
 

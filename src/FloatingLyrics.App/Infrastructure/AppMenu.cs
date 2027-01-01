@@ -7,8 +7,9 @@ namespace FloatingLyrics.App.Infrastructure;
 
 /// <summary>
 /// One entry in the shared tray/taskbar menu. Separators carry no action.
+/// A checked entry renders a leading checkmark in the menu window.
 /// </summary>
-public sealed record AppMenuItem(string Text, Action? Invoke, bool IsSeparator = false)
+public sealed record AppMenuItem(string Text, Action? Invoke, bool IsSeparator = false, bool IsChecked = false)
 {
     public static AppMenuItem Separator { get; } = new(string.Empty, null, true);
 }
@@ -16,32 +17,29 @@ public sealed record AppMenuItem(string Text, Action? Invoke, bool IsSeparator =
 /// <summary>
 /// Builds the command list shared by the tray icon and the taskbar widget.
 /// Every action marshals to the WPF dispatcher, matching the tray callback
-/// style so overlay/config touches always happen on the UI thread.
+/// style so overlay touches always happen on the UI thread.
 /// </summary>
 public sealed class AppMenu
 {
-    private const double OffsetStepSeconds = 0.5;
-    private const double OffsetLimitSeconds = 5;
-
-    private readonly ConfigService _config;
     private readonly LyricEngine _engine;
     private readonly OverlayManager _overlay;
+    private readonly ConfigService _config;
     private readonly Action _openSettings;
     private readonly Action _exit;
     private readonly Action _checkForUpdates;
     private readonly Dispatcher _dispatcher;
 
     public AppMenu(
-        ConfigService config,
         LyricEngine engine,
         OverlayManager overlay,
+        ConfigService config,
         Action openSettings,
         Action exit,
         Action checkForUpdates)
     {
-        _config = config ?? throw new ArgumentNullException(nameof(config));
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
+        _config = config ?? throw new ArgumentNullException(nameof(config));
         _openSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
         _exit = exit ?? throw new ArgumentNullException(nameof(exit));
         _checkForUpdates = checkForUpdates ?? throw new ArgumentNullException(nameof(checkForUpdates));
@@ -52,9 +50,7 @@ public sealed class AppMenu
     [
         new AppMenuItem("显示/隐藏歌词", ToggleLyrics),
         new AppMenuItem("暂停/恢复歌词", TogglePause),
-        AppMenuItem.Separator,
-        new AppMenuItem("歌词偏移 −0.5s", () => NudgeOffset(-OffsetStepSeconds)),
-        new AppMenuItem("歌词偏移 +0.5s", () => NudgeOffset(OffsetStepSeconds)),
+        new AppMenuItem("任务栏小组件", ToggleTaskbarWidget, IsChecked: _config.Current.System.ShowTaskbarWidget),
         AppMenuItem.Separator,
         new AppMenuItem("打开设置", OpenSettings),
         new AppMenuItem("检查更新", CheckForUpdates),
@@ -78,15 +74,12 @@ public sealed class AppMenu
         AppLog.Info($"Lyrics pause toggled from menu: {_engine.IsPaused}.");
     });
 
-    private void NudgeOffset(double delta) => Dispatch(() =>
+    private void ToggleTaskbarWidget() => Dispatch(() =>
     {
-        _config.Update(config =>
-            config.Lyrics.SyncOffsetSeconds = Math.Clamp(
-                config.Lyrics.SyncOffsetSeconds + delta,
-                -OffsetLimitSeconds,
-                OffsetLimitSeconds));
-        AppLog.Info(
-            $"Lyric offset changed from menu: {_config.Current.Lyrics.SyncOffsetSeconds:0.0}s.");
+        // Flip through the existing config channel: the change event syncs the
+        // widget controller and the settings panel toggle automatically.
+        _config.Update(c => c.System.ShowTaskbarWidget = !c.System.ShowTaskbarWidget);
+        AppLog.Info($"Taskbar widget toggled from menu: {_config.Current.System.ShowTaskbarWidget}.");
     });
 
     private void OpenSettings() => Dispatch(() =>

@@ -35,7 +35,6 @@ public class SettingsScopesTests
             "Appearance.FontSizeVariation",
             "Appearance.FontSizeVariationMode",
             "Lyrics.ShowTranslation",
-            "Animation.ColorGlow",
         ],
         [SettingsScope.Animation] =
         [
@@ -135,17 +134,14 @@ public class SettingsScopesTests
     }
 
     [Fact]
-    public void Appearance_OwnsColorGlowWhileAnimationLeavesItAlone()
+    public void ResetAppearance_RestoresGlowStrengthToDefaultHalf()
     {
-        var appearance = CreateFullyCustomized();
-        SettingsScopes.Reset(SettingsScope.Appearance, appearance);
+        var config = CreateFullyCustomized();
+        config.Appearance.GlowStrength = 0.1;
 
-        var animation = CreateFullyCustomized();
-        SettingsScopes.Reset(SettingsScope.Animation, animation);
+        SettingsScopes.Reset(SettingsScope.Appearance, config);
 
-        // ColorGlow lives in AnimationConfig but is shown in the appearance section.
-        Assert.True(appearance.Animation.ColorGlow);
-        Assert.False(animation.Animation.ColorGlow);
+        Assert.Equal(0.5, config.Appearance.GlowStrength);
     }
 
     [Fact]
@@ -228,7 +224,7 @@ public class SettingsScopesTests
             var required = section switch
             {
                 "Appearance" => true,
-                "Animation" => key != "Animation.ColorGlow",
+                "Animation" => true,
                 "Layout" => true,
                 _ => false,
             };
@@ -256,14 +252,6 @@ public class SettingsScopesTests
             $"These whole-section fields are missing from the reset whitelist: {string.Join(", ", missing)}.");
     }
 
-    /// <summary>ColorGlow is the one Animation field the animation scope must not own.</summary>
-    [Fact]
-    public void Whitelist_KeepsColorGlowOutOfTheAnimationScope()
-    {
-        Assert.Contains("Animation.ColorGlow", Whitelist[SettingsScope.Appearance]);
-        Assert.DoesNotContain("Animation.ColorGlow", Whitelist[SettingsScope.Animation]);
-    }
-
     [Fact]
     public void Reset_RejectsAnUnknownScope()
     {
@@ -287,7 +275,7 @@ public class SettingsScopesTests
             OutlineEnabled = false,
             OutlineColor = "#654321",
             OutlineThickness = 3,
-            GlowStrength = 0.5,
+            GlowStrength = 0.1,
             FontSizeVariation = 0.1,
             FontSizeVariationMode = FontSizeVariationMode.PerCharacter,
         },
@@ -296,7 +284,6 @@ public class SettingsScopesTests
             Elastic = false,
             Rotate = false,
             FlyIn = false,
-            ColorGlow = false,
             SpeedMultiplier = 1.5,
             JitterPixels = 6,
             JitterDegrees = 8,

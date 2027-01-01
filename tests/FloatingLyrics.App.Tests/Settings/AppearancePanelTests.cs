@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -208,6 +211,58 @@ public class AppearancePanelTests
         var brush = Assert.IsType<SolidColorBrush>(fixture.Panel.SingleColorPreview.Background);
         Assert.Equal(Color.FromRgb(0xFF, 0, 0), brush.Color);
     });
+
+    [StaFact]
+    public void GlowRow_SliderAndBoxExist_AndMapZeroToHundredToZeroOne() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.NotNull(fixture.Panel.GlowSlider);
+        Assert.NotNull(fixture.Panel.GlowBox);
+        Assert.Equal("光晕强度", AutomationProperties.GetName(fixture.Panel.GlowSlider));
+
+        fixture.Panel.GlowSlider.Value = 50;
+        Assert.Equal(0.5, fixture.Config.Current.Appearance.GlowStrength, 6);
+
+        fixture.Panel.GlowBox.Value = 100;
+        Assert.Equal(1.0, fixture.Config.Current.Appearance.GlowStrength, 6);
+
+        fixture.Panel.GlowBox.Value = 0;
+        Assert.Equal(0, fixture.Config.Current.Appearance.GlowStrength, 6);
+    });
+
+    [StaFact]
+    public void Panel_DoesNotExposeLegacyColorGlowToggle() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        var labels = CollectPanelTexts(fixture.Panel).ToArray();
+        Assert.DoesNotContain(labels, text => text.Contains("彩色光晕"));
+    });
+
+    private static IEnumerable<string> CollectPanelTexts(DependencyObject root)
+    {
+        foreach (var node in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            switch (node)
+            {
+                case TextBlock textBlock:
+                    yield return textBlock.Text;
+                    break;
+                case HeaderedContentControl headerControl when headerControl.Header is string header:
+                    yield return header;
+                    break;
+                case ContentControl contentControl when contentControl.Content is string content:
+                    yield return content;
+                    break;
+            }
+
+            foreach (var descendant in CollectPanelTexts(node))
+            {
+                yield return descendant;
+            }
+        }
+    }
 
     private static void RaiseLostKeyboardFocus(TextBox textBox) =>
         textBox.RaiseEvent(new KeyboardFocusChangedEventArgs(

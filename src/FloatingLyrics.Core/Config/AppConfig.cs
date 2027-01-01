@@ -89,7 +89,7 @@ public sealed class AppearanceConfig
 
     public double OutlineThickness { get; set; } = 0.52;
 
-    public double GlowStrength { get; set; }
+    public double GlowStrength { get; set; } = 0.5;
 
     public double FontSizeVariation { get; set; } = 0.2;
 
@@ -103,8 +103,6 @@ public sealed class AnimationConfig
     public bool Rotate { get; set; } = true;
 
     public bool FlyIn { get; set; } = true;
-
-    public bool ColorGlow { get; set; } = true;
 
     public double SpeedMultiplier { get; set; } = 1.2;
 
@@ -256,7 +254,6 @@ public sealed class AppConfig
             Elastic = Animation.Elastic,
             Rotate = Animation.Rotate,
             FlyIn = Animation.FlyIn,
-            ColorGlow = Animation.ColorGlow,
             SpeedMultiplier = Animation.SpeedMultiplier,
             JitterPixels = Animation.JitterPixels,
             JitterDegrees = Animation.JitterDegrees,

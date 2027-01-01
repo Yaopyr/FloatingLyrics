@@ -1179,7 +1179,6 @@ public class LineAnimationTimelineTests
         Elastic: true,
         Rotate: true,
         FlyIn: true,
-        ColorGlow: false,
         Speed: speed,
         JitterPixels: 0,
         JitterDegrees: 0,
