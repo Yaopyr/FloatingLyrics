@@ -897,7 +897,8 @@ public sealed partial class OverlayManager : IDisposable
             SystemParameters.ClientAreaAnimation,
             _random.Next(),
             _musicEnergy,
-            musicReactive);
+            musicReactive,
+            config.Lyrics.WordWipeEnabled);
 
         var anchor = anchorOverride is { } preferred
             ? FitAnchor(preferred, layout.Plan, monitor, dpiScale, config, reservedAnchor)

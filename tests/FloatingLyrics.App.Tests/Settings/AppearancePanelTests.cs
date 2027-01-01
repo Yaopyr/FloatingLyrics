@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -207,6 +208,21 @@ public class AppearancePanelTests
         Assert.NotNull(fixture.Panel.OutlineColorPreview);
         var brush = Assert.IsType<SolidColorBrush>(fixture.Panel.SingleColorPreview.Background);
         Assert.Equal(Color.FromRgb(0xFF, 0, 0), brush.Color);
+    });
+
+    [StaFact]
+    public void WordWipeToggle_WritesConfigAndMirrorsExternalChange() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        Assert.Equal("逐字擦亮", AutomationProperties.GetName(fixture.Panel.WordWipeToggle));
+        Assert.True(fixture.Config.Current.Lyrics.WordWipeEnabled);
+
+        fixture.Panel.WordWipeToggle.IsChecked = false;
+        Assert.False(fixture.Config.Current.Lyrics.WordWipeEnabled);
+
+        fixture.Config.Update(config => config.Lyrics.WordWipeEnabled = true);
+        Assert.True(fixture.Panel.WordWipeToggle.IsChecked);
     });
 
     private static void RaiseLostKeyboardFocus(TextBox textBox) =>

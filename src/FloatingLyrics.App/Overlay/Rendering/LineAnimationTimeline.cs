@@ -58,6 +58,7 @@ public sealed class LineAnimationTimeline
     private readonly LineLayoutPlan _plan;
     private readonly AnimationSettings _settings;
     private readonly bool _motionAllowed;
+    private readonly bool _wordWipeEnabled;
     private readonly bool _glitchEnabled;
     private readonly IReadOnlyCollection<GlitchBurstEffect> _glitchBurstEffects;
     private readonly IReadOnlyCollection<GlitchPersistentEffect> _glitchPersistentEffects;
@@ -127,7 +128,8 @@ public sealed class LineAnimationTimeline
         bool motionAllowed,
         int seed,
         IMusicEnergySource? musicEnergy = null,
-        MusicReactiveOptions musicReactive = default)
+        MusicReactiveOptions musicReactive = default,
+        bool wordWipeEnabled = true)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(settings);
@@ -135,6 +137,7 @@ public sealed class LineAnimationTimeline
         _plan = plan;
         _settings = settings;
         _motionAllowed = motionAllowed;
+        _wordWipeEnabled = wordWipeEnabled;
         _musicEnergy = musicEnergy;
         _musicReactive = musicReactive;
         _random = new Random(seed);
@@ -212,18 +215,19 @@ public sealed class LineAnimationTimeline
 
     /// <summary>
     /// Feeds the current song playback position for the line this timeline
-    /// owns. A null position (no document or no usable progress) leaves every
-    /// glyph in the dim unsung state; the wipe holds instead of advancing by
-    /// wall clock.
+    /// owns. With the word wipe off, fill never clips: visibility is owned by
+    /// the per-unit Pop. With the wipe on, a null position (no document or no
+    /// usable progress) shows the whole line at normal brightness instead of
+    /// hiding every glyph; otherwise the wipe follows the unit singing windows.
     /// </summary>
     public void SetLineProgress(LyricLine? line, TimeSpan? position)
     {
         _line = line;
         _playbackPosition = position;
 
-        if (line is null || position is null)
+        if (!_wordWipeEnabled || line is null || position is null)
         {
-            Array.Clear(_fills);
+            Array.Fill(_fills, 1.0);
             return;
         }
 
@@ -245,10 +249,11 @@ public sealed class LineAnimationTimeline
 
     /// <summary>
     /// Starts the entry bounce of one glyph the first time it is called. The
-    /// pop is a layered overlay animation: it never hides the glyph, and glyphs
-    /// are drawn from the dim state as soon as the line appears. A repeated call
-    /// for a glyph that already has a state is a no-op (animated or static), so
-    /// a seek that replays the line does not restart the bounce.
+    /// pop is a layered overlay animation: with the wipe on it layers over an
+    /// already visible glyph; with the wipe off it is what reveals the glyph.
+    /// A repeated call for a glyph that already has a state is a no-op
+    /// (animated or static), so a seek that replays the line does not restart
+    /// the bounce.
     /// </summary>
     public void Pop(int unitIndex, bool animate, TimeSpan now)
     {
@@ -533,7 +538,9 @@ public sealed class LineAnimationTimeline
             frame = frame with
             {
                 Scale = frame.Scale * _glyphs[i].EnergyScale,
-                Fill = _fills[i],
+                // Without the wipe there is no partial progress: a glyph that
+                // renders paints whole (the compositor weight stays 1).
+                Fill = _wordWipeEnabled ? _fills[i] : 1.0,
             };
 
             if (_motionMode == MotionMode.PerCharacter)
@@ -546,6 +553,14 @@ public sealed class LineAnimationTimeline
             }
 
             frame = ApplyGlyphExit(frame, i, now);
+
+            // Without the word wipe a glyph stays hidden until its unit pops;
+            // there is no in-progress wipe to reveal a partially sung glyph.
+            if (!_wordWipeEnabled && _glyphs[i].Pop is null)
+            {
+                frame = frame with { Visible = false, Opacity = 0 };
+            }
+
             _frames[i] = frame with { Visible = frame.Visible && frame.Opacity > 0 };
         }
 
@@ -593,10 +608,13 @@ public sealed class LineAnimationTimeline
     private bool ComputeActiveFrame(TimeSpan now)
     {
         // A wipe in progress keeps producing frames until every glyph reaches
-        // the dim or bright rest state; the boundary moves only when the
-        // playback position advances, so a paused or repeated same-time sample
-        // does not keep the frame loop alive.
-        if (_playbackPosition is not null && _playbackPosition != _lastSamplePosition)
+        // its rest state; the boundary moves only when the playback position
+        // advances, so a paused or repeated same-time sample does not keep the
+        // frame loop alive. With the wipe off there is no moving boundary, so
+        // a position change must not hold the frame clock either (ADR-0010).
+        if (_wordWipeEnabled
+            && _playbackPosition is not null
+            && _playbackPosition != _lastSamplePosition)
         {
             foreach (var fill in _fills)
             {

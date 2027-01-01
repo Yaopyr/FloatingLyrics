@@ -271,8 +271,10 @@ public class LineCompositorTests
     }
 
     [StaFact]
-    public void FillZero_KeepsTheGlyphAtTheDimBaseOpacity()
+    public void FillZero_ClipsTheWholeGlyphToTransparent()
     {
+        // ADR-0010: the unsung glyph carries no dim base, so fill 0 clips the
+        // whole glyph to alpha 0; the feather band cannot leak an edge.
         var bitmap = CreateBitmap(4, 4, white: true);
         var compositor = new LineCompositor(16, 16);
         var pixels = new byte[16 * 16 * 4];
@@ -285,12 +287,7 @@ public class LineCompositorTests
             dpiScale: 1,
             surfaceOpacity: 1);
 
-        // 45% of opaque white: premultiplied B/G/R/A land near 115.
-        var index = (1 * 16 + 1) * 4;
-        for (var channel = 0; channel < 4; channel++)
-        {
-            Assert.InRange(pixels[index + channel], (byte)113, (byte)116);
-        }
+        Assert.All(pixels, value => Assert.Equal(0, value));
     }
 
     [StaFact]
@@ -312,7 +309,7 @@ public class LineCompositorTests
     }
 
     [StaFact]
-    public void FillHalf_WipesBrightLeftSide_KeepRightSideDim()
+    public void FillHalf_WipesBrightLeftSide_KeepsRightSideTransparent()
     {
         var bitmap = CreateBitmap(8, 1, white: true);
         var compositor = new LineCompositor(16, 4);
@@ -328,16 +325,12 @@ public class LineCompositorTests
 
         // uv 0.06 (left) sits clear of the feather band: bright.
         AssertPixel(pixels, 16, 0, 0, 255, 255, 255, 255);
-        // uv 0.94 (right) is fully on the dim side.
-        var dimIndex = (0 * 16 + 7) * 4;
-        for (var channel = 0; channel < 4; channel++)
-        {
-            Assert.InRange(pixels[dimIndex + channel], (byte)113, (byte)116);
-        }
+        // uv 0.94 (right) is fully on the unsung side: transparent.
+        AssertPixel(pixels, 16, 7, 0, 0, 0, 0, 0);
     }
 
     [StaFact]
-    public void FillHalf_RotatedQuad_WipesBrightAndDimRegions()
+    public void FillHalf_RotatedQuad_HasBrightSungSideAndNoDimBand()
     {
         var bitmap = CreateBitmap(8, 1, white: true);
         var compositor = new LineCompositor(16, 4);
@@ -353,21 +346,21 @@ public class LineCompositorTests
             surfaceOpacity: 1);
 
         var bright = false;
-        var dim = false;
+        var transparent = false;
         for (var i = 3; i < pixels.Length; i += 4)
         {
             if (pixels[i] > 240)
             {
                 bright = true;
             }
-            else if (pixels[i] is > 100 and < 130)
+            else if (pixels[i] == 0)
             {
-                dim = true;
+                transparent = true;
             }
         }
 
         Assert.True(bright);
-        Assert.True(dim);
+        Assert.True(transparent);
     }
 
     [StaFact]

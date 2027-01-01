@@ -123,6 +123,8 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorGlowToggle.Unchecked += OnToggleChanged;
         TranslationToggle.Checked += OnToggleChanged;
         TranslationToggle.Unchecked += OnToggleChanged;
+        WordWipeToggle.Checked += OnToggleChanged;
+        WordWipeToggle.Unchecked += OnToggleChanged;
     }
 
     /// <summary>Title shown above the panel body.</summary>
@@ -172,6 +174,8 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         ColorGlowToggle.Unchecked -= OnToggleChanged;
         TranslationToggle.Checked -= OnToggleChanged;
         TranslationToggle.Unchecked -= OnToggleChanged;
+        WordWipeToggle.Checked -= OnToggleChanged;
+        WordWipeToggle.Unchecked -= OnToggleChanged;
 
         _singleColorField.ColorChanged -= OnSingleColorChanged;
         _singleColorField.Dispose();
@@ -219,6 +223,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
             GlowSlider.Value = Math.Clamp(appearance.GlowStrength * 100.0, 0, 100);
             ColorGlowToggle.IsChecked = config.Animation.ColorGlow;
             TranslationToggle.IsChecked = lyrics.ShowTranslation;
+            WordWipeToggle.IsChecked = lyrics.WordWipeEnabled;
 
             // Apply the enable/disable rules while _syncing is still set: moving
             // focus off a row that an external reload just disabled raises
@@ -363,6 +368,11 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         {
             var value = TranslationToggle.IsChecked == true;
             _session.Update(config => config.Lyrics.ShowTranslation = value);
+        }
+        else if (ReferenceEquals(sender, WordWipeToggle))
+        {
+            var value = WordWipeToggle.IsChecked == true;
+            _session.Update(config => config.Lyrics.WordWipeEnabled = value);
         }
     }
 

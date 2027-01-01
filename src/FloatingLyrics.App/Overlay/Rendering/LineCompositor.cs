@@ -21,11 +21,9 @@ public sealed class LineCompositor
     // their endpoints land this close; device pixels are far coarser.
     private const double ParallelTolerance = 1e-6;
 
-    // Unsung glyphs keep a fixed 45% opacity base (the "dim" state); the sung
-    // side blends to full brightness. The wipe boundary is feathered over this
-    // horizontal UV band around the unit's local progress. Both are fixed
-    // constants, not configuration.
-    private const double DimOpacity = 0.45;
+    // The wipe boundary is feathered over this horizontal UV band around the
+    // unit's local progress. The unsung side is fully transparent (no dim base),
+    // the sung side blends to full brightness (ADR-0010).
     private const double WipeFeather = 0.18;
 
     private readonly int _width;
@@ -509,7 +507,7 @@ public sealed class LineCompositor
                 {
                     var index = sourceRow + (x - left) * 4;
                     var uv = (x - left + 0.5) / source.PixelWidth;
-                    var wipe = DimOpacity + (1 - DimOpacity) * WipeWeight(fill, uv);
+                    var wipe = WipeWeight(fill, uv);
                     Blend(
                         target + destinationRow + x * 4,
                         pixels[index] * wipe,
@@ -606,7 +604,7 @@ public sealed class LineCompositor
                     var red = pixels[i00 + 2] * w00 + pixels[i10 + 2] * w10
                         + pixels[i01 + 2] * w01 + pixels[i11 + 2] * w11;
 
-                    var wipe = DimOpacity + (1 - DimOpacity) * WipeWeight(fill, s);
+                    var wipe = WipeWeight(fill, s);
                     Blend(
                         target + row + x * 4,
                         blue * wipe,
@@ -653,10 +651,12 @@ public sealed class LineCompositor
     private static byte ToByte(double value) => (byte)Math.Min(255.0, value + 0.5);
 
     /// <summary>
-    /// Brightness weight in [0, 1] for a glyph pixel at horizontal UV
+    /// Alpha weight in [0, 1] for a glyph pixel at horizontal UV
     /// <paramref name="uv"/> under local unit progress <paramref name="fill"/>.
-    /// The sung side (UV ≤ fill) stays bright; the unsung side fades to the dim
-    /// base across a <see cref="WipeFeather"/> smoothstep band around fill.
+    /// The sung side (UV ≤ fill) stays opaque; the unsung side fades to fully
+    /// transparent across a <see cref="WipeFeather"/> smoothstep band around
+    /// fill. At fill 0 the whole glyph clips to alpha 0, so the feather band
+    /// cannot leak an unsung edge.
     /// </summary>
     private static double WipeWeight(double fill, double uv)
     {

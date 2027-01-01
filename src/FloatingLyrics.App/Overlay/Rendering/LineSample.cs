@@ -22,9 +22,9 @@ public readonly record struct GlyphFrame(
     double Fill = 1.0);
 
 /// <summary>
-/// Per-glyph sung ratio in [0, 1]: 0 keeps the glyph in the dim unsung state,
-/// 1 draws it at full brightness, and in between the compositor blends along
-/// the glyph's horizontal UV with a smoothstep feather.
+/// Per-glyph sung ratio in [0, 1]: 0 clips the glyph to fully transparent,
+/// 1 draws it at full brightness, and in between the compositor clips the
+/// glyph's alpha along the horizontal UV with a smoothstep feather.
 /// </summary>
 
 /// <summary>
