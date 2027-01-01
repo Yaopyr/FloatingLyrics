@@ -309,13 +309,13 @@ public class StageRendererTests
         Assert.Equal(0, basePose.PitchDegrees, 9);
         var flat = (byte[])buffer.Clone();
 
-        // Cursor inside the visible rect at 90 % right and bottom: normalised
-        // (+0.8, +0.8) with proximity 1.
+        // Cursor inside the recognition circle at 90 % right, vertical centre:
+        // normalised (+0.8, 0) with proximity 1.
         var rect = renderer.VisibleRectOfSlot(0);
-        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.5);
 
-        var expectedYaw = 0.8 * 0.5 * config.Animation.PerspectiveYawMax;
-        var expectedPitch = -0.8 * 0.5 * config.Animation.PerspectivePitchMax;
+        var expectedYaw = 0.8 * 0.3 * config.Animation.PerspectiveYawMax;
+        var expectedPitch = 0.0;
 
         var steps = 0;
         var previousYaw = basePose.YawDegrees;
@@ -354,7 +354,7 @@ public class StageRendererTests
     }
 
     [StaFact]
-    public void CursorOutsideTheInfluenceRadius_DoesNotTriggerAFrame()
+    public void CursorOutsideTheRecognitionCircle_DoesNotTriggerAFrame()
     {
         var config = CreateParallaxConfig(randomPerspective: false);
         Point? cursor = new Point(-4000, -4000);
@@ -371,17 +371,24 @@ public class StageRendererTests
 
         var rect = renderer.VisibleRectOfSlot(0);
 
-        // 200 DIP beyond the right edge is outside the 160 DIP influence
-        // radius: the cursor is still sampled, but no frame is produced.
+        // The recognition circle is centred on the visible rect with diameter =
+        // width; any point beyond the right edge of the rect is outside it.
         cursor = new Point(rect.Right + 200, rect.Top + rect.Height / 2);
         var readsBefore = reads;
         Assert.False(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
         Assert.Equal(resting, buffer);
-        Assert.True(reads > readsBefore, "The far cursor must still be sampled to notice it coming closer.");
+        Assert.True(reads > readsBefore, "The outside cursor must still be sampled to notice it coming closer.");
         Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).YawDegrees, 9);
 
-        // 80 DIP outside sits inside the fade band, so the line reacts.
-        cursor = new Point(rect.Right + 80, rect.Top + rect.Height / 2);
+        // Just outside the circle is still zero: there is no feather band.
+        cursor = new Point(rect.Right + 1, rect.Top + rect.Height / 2);
+        Assert.False(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
+        Assert.Equal(resting, buffer);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).YawDegrees, 9);
+
+        // Inside the circle (on the horizontal centreline, 75 % across) the
+        // line reacts immediately.
+        cursor = new Point(rect.Left + rect.Width * 0.75, rect.Top + rect.Height / 2);
         Assert.True(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
         Assert.True(renderer.ParallaxPoseOfSlot(0).YawDegrees > 0);
     }
@@ -401,18 +408,18 @@ public class StageRendererTests
         var randomBaseImage = (byte[])buffer.Clone();
 
         var rect = renderer.VisibleRectOfSlot(0);
-        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.5);
         ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
 
         var yawCeiling = config.Animation.PerspectiveYawMax * 1.5;
         var pitchCeiling = config.Animation.PerspectivePitchMax * 1.5;
         var tiltedPose = renderer.ParallaxPoseOfSlot(0);
         Assert.Equal(
-            Math.Clamp(basePose.YawDegrees + 0.8 * 0.5 * config.Animation.PerspectiveYawMax, -yawCeiling, yawCeiling),
+            Math.Clamp(basePose.YawDegrees + 0.8 * 0.3 * config.Animation.PerspectiveYawMax, -yawCeiling, yawCeiling),
             tiltedPose.YawDegrees,
             6);
         Assert.Equal(
-            Math.Clamp(basePose.PitchDegrees - 0.8 * 0.5 * config.Animation.PerspectivePitchMax, -pitchCeiling, pitchCeiling),
+            basePose.PitchDegrees,
             tiltedPose.PitchDegrees,
             6);
         Assert.Equal(basePose.RollDegrees, tiltedPose.RollDegrees, 9);
@@ -443,8 +450,8 @@ public class StageRendererTests
         var first = renderer.VisibleRectOfSlot(0);
         var second = renderer.VisibleRectOfSlot(1);
         Assert.True(
-            Separation(first, second) > 160,
-            "The two visible rects must be farther apart than the 160 DIP influence radius.");
+            Separation(first, second) > 0,
+            "The two slots must be distinct on the stage.");
         var resting = (byte[])buffer.Clone();
 
         cursor = new Point(first.Left + first.Width * 0.9, first.Top + first.Height * 0.9);
@@ -511,7 +518,7 @@ public class StageRendererTests
         var flat = (byte[])buffer.Clone();
 
         var rect = renderer.VisibleRectOfSlot(0);
-        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.5);
         ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
         Assert.True(renderer.ParallaxPoseOfSlot(0).YawDegrees > 1);
         Assert.NotEqual(flat, buffer);
@@ -545,13 +552,13 @@ public class StageRendererTests
         Assert.Equal(flat, referenceBuffer);
 
         var rect = tilted.VisibleRectOfSlot(0);
-        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.5);
         ConvergeFrames(tilted, tiltedBuffer, HoldPhase, 0.04);
         Assert.True(tilted.ParallaxPoseOfSlot(0).YawDegrees > 1);
         Assert.NotEqual(flat, tiltedBuffer);
 
         // Jump past the hold phase so the line begins its exit while the
-        // cursor is still inside the lyric rect: the exit starts from the
+        // cursor is still inside the lyric's recognition circle: the exit starts from the
         // base pose and renders with the plain layout matrix, exactly like
         // the no-cursor reference (desktop fading copies use applyParallax:false).
         var exitStart = TimeSpan.FromSeconds(7.5);

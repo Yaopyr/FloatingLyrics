@@ -37,62 +37,57 @@ public class PerspectiveLayoutTests
     }
 
     [Fact]
-    public void Proximity_IsOneInsideTheRectAndFadesSmoothlyOverTheInfluenceRadius()
+    public void Proximity_IsOneInsideTheRecognitionCircleAndZeroOutside()
     {
-        // Rect (100, 50, 200, 60), influence radius 160 DIP.
+        // Rect (100, 50, 200, 60): centre (200, 80), circle diameter 200 -> radius 100.
         Assert.Equal(1.0, PerspectiveLayout.Proximity(200, 80, 100, 50, 200, 60));
-        Assert.Equal(1.0, PerspectiveLayout.Proximity(300, 110, 100, 50, 200, 60));
-        Assert.Equal(1.0, PerspectiveLayout.Proximity(100, 50, 100, 50, 200, 60));
+        Assert.Equal(1.0, PerspectiveLayout.Proximity(300, 80, 100, 50, 200, 60));
+        Assert.Equal(1.0, PerspectiveLayout.Proximity(100, 80, 100, 50, 200, 60));
+        Assert.Equal(1.0, PerspectiveLayout.Proximity(200, 180, 100, 50, 200, 60));
+        Assert.Equal(1.0, PerspectiveLayout.Proximity(200, 50, 100, 50, 200, 60));
 
-        // Outside: t = distance / 160, proximity = 1 - smoothstep(t)
-        // with smoothstep(t) = 3t² - 2t³.
-        Assert.Equal(0.84375, PerspectiveLayout.Proximity(200, 50 - 40, 100, 50, 200, 60), 9);
-        Assert.Equal(0.5, PerspectiveLayout.Proximity(200, 50 - 80, 100, 50, 200, 60), 9);
-        Assert.Equal(0.15625, PerspectiveLayout.Proximity(200, 50 - 120, 100, 50, 200, 60), 9);
+        // Just outside the circle is already zero: no feathering band.
+        Assert.Equal(0.0, PerspectiveLayout.Proximity(200, 180.01, 100, 50, 200, 60));
+        Assert.Equal(0.0, PerspectiveLayout.Proximity(300.01, 80, 100, 50, 200, 60));
+        Assert.Equal(0.0, PerspectiveLayout.Proximity(-5000, -5000, 100, 50, 200, 60));
 
-        // The distance is Euclidean: 48 across and 64 down is 80 away.
-        Assert.Equal(0.5, PerspectiveLayout.Proximity(300 + 48, 110 + 64, 100, 50, 200, 60), 9);
+        // The rect corners lie outside the circle: distance sqrt(100^2 + 30^2) > 100.
+        Assert.Equal(0.0, PerspectiveLayout.Proximity(100, 50, 100, 50, 200, 60));
 
-        // Zero at the radius boundary and beyond it.
-        Assert.Equal(0, PerspectiveLayout.Proximity(200, 50 - 160, 100, 50, 200, 60));
-        Assert.Equal(0, PerspectiveLayout.Proximity(200, 50 - 161, 100, 50, 200, 60));
-        Assert.Equal(0, PerspectiveLayout.Proximity(-5000, -5000, 100, 50, 200, 60));
+        // Points on the circle count as inside; Euclidean distance is used.
+        Assert.Equal(1.0, PerspectiveLayout.Proximity(200 + 60, 80 + 80, 100, 50, 200, 60));
+        Assert.Equal(0.0, PerspectiveLayout.Proximity(200 + 60, 80 + 81, 100, 50, 200, 60));
 
-        // Monotonic falloff while approaching the radius.
-        var previous = 1.0;
-        for (var distance = 1.0; distance <= 160; distance += 8)
-        {
-            var value = PerspectiveLayout.Proximity(200, 50 - distance, 100, 50, 200, 60);
-            Assert.InRange(value, 0, 1);
-            Assert.True(value < previous, $"Proximity must fall monotonically (d={distance}).");
-            previous = value;
-        }
+        // No minimum diameter: a short lyric has a correspondingly small circle.
+        Assert.Equal(1.0, PerspectiveLayout.Proximity(120 + 20, 80, 100, 50, 40, 60));
+        Assert.Equal(0.0, PerspectiveLayout.Proximity(120 + 21, 80, 100, 50, 40, 60));
     }
 
     [Fact]
-    public void Compose_ZeroBase_AddsAtMostHalfTheSliderLimit()
+    public void Compose_ZeroBase_AddsAtMost30PercentOfTheSliderLimit()
     {
+        Assert.Equal(0.3, PerspectiveLayout.MouseDeltaRatio, 12);
         var rest = PerspectiveLayout.RestPose(0.6);
 
         var right = PerspectiveLayout.Compose(rest, 30, 20, 1, 0, 1);
-        Assert.Equal(15, right.YawDegrees, 9);
+        Assert.Equal(9, right.YawDegrees, 9);
         Assert.Equal(0, right.PitchDegrees, 9);
         Assert.Equal(0, right.RollDegrees, 9);
         Assert.Equal(0.6, right.PerspectiveStrength, 9);
 
         var left = PerspectiveLayout.Compose(rest, 30, 20, -1, 0, 1);
-        Assert.Equal(-15, left.YawDegrees, 9);
+        Assert.Equal(-9, left.YawDegrees, 9);
 
         var below = PerspectiveLayout.Compose(rest, 30, 20, 0, 1, 1);
         Assert.Equal(0, below.YawDegrees, 9);
-        Assert.Equal(-10, below.PitchDegrees, 9);
+        Assert.Equal(-6, below.PitchDegrees, 9);
 
         var above = PerspectiveLayout.Compose(rest, 30, 20, 0, -1, 1);
-        Assert.Equal(10, above.PitchDegrees, 9);
+        Assert.Equal(6, above.PitchDegrees, 9);
 
         // Position and proximity both scale the increment.
         var scaled = PerspectiveLayout.Compose(rest, 30, 20, 0.5, 0, 0.5);
-        Assert.Equal(3.75, scaled.YawDegrees, 9);
+        Assert.Equal(2.25, scaled.YawDegrees, 9);
 
         // Out of range the base pose comes back untouched.
         var none = PerspectiveLayout.Compose(rest, 30, 20, 0.8, -0.6, 0);
@@ -104,7 +99,7 @@ public class PerspectiveLayoutTests
     }
 
     [Fact]
-    public void Compose_WithZeroBase_StaysWithinHalfTheSliderLimitForEveryDirection()
+    public void Compose_WithZeroBase_StaysWithin30PercentOfTheSliderLimitForEveryDirection()
     {
         var rest = PerspectiveLayout.RestPose(0.8);
         for (var i = -10; i <= 10; i++)
@@ -112,8 +107,8 @@ public class PerspectiveLayoutTests
             for (var j = -10; j <= 10; j++)
             {
                 var pose = PerspectiveLayout.Compose(rest, 30, 20, i / 10.0, j / 10.0, 1);
-                Assert.InRange(pose.YawDegrees, -15 - 1e-9, 15 + 1e-9);
-                Assert.InRange(pose.PitchDegrees, -10 - 1e-9, 10 + 1e-9);
+                Assert.InRange(pose.YawDegrees, -9 - 1e-9, 9 + 1e-9);
+                Assert.InRange(pose.PitchDegrees, -6 - 1e-9, 6 + 1e-9);
                 Assert.Equal(0, pose.RollDegrees, 9);
                 Assert.Equal(0.8, pose.PerspectiveStrength, 9);
             }
@@ -128,8 +123,8 @@ public class PerspectiveLayoutTests
         double pitchMax)
     {
         // A random base pose can land right on the slider limit (yaw on either
-        // sign, pitch always negative). The 1.5x total ceiling exists so the
-        // mouse still moves the pose both ways on both axes from there.
+        // sign, pitch always negative). The 30% increment still moves it both
+        // ways on both axes, staying inside the 1.5x total ceiling.
         var basePose = new PerspectivePose(yawMax, -pitchMax, 7, 0.45);
 
         var right = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 1, 0, 1);
@@ -137,19 +132,19 @@ public class PerspectiveLayoutTests
         var below = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, 1, 1);
         var above = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, -1, 1);
 
-        // Positive cursor side pushes yaw from the limit up to 1.5x; the other
-        // side pulls it back down to 0.5x.
-        Assert.Equal(yawMax * 1.5, right.YawDegrees, 9);
-        Assert.Equal(yawMax * 0.5, left.YawDegrees, 9);
+        // Positive cursor side pushes yaw from the limit up to 1.3x; the other
+        // side pulls it back down to 0.7x.
+        Assert.Equal(yawMax * 1.3, right.YawDegrees, 9);
+        Assert.Equal(yawMax * 0.7, left.YawDegrees, 9);
         Assert.True(right.YawDegrees > basePose.YawDegrees);
         Assert.True(left.YawDegrees < basePose.YawDegrees);
         Assert.Equal(basePose.PitchDegrees, right.PitchDegrees, 9);
         Assert.Equal(basePose.PitchDegrees, left.PitchDegrees, 9);
 
-        // Pitch is always negative in the random pose: above lifts it to half
-        // the limit, below pushes it to the -1.5x ceiling.
-        Assert.Equal(-pitchMax * 0.5, above.PitchDegrees, 9);
-        Assert.Equal(-pitchMax * 1.5, below.PitchDegrees, 9);
+        // Pitch is always negative in the random pose: above lifts it to 0.7x
+        // of the limit, below pushes it to the -1.3x extreme.
+        Assert.Equal(-pitchMax * 0.7, above.PitchDegrees, 9);
+        Assert.Equal(-pitchMax * 1.3, below.PitchDegrees, 9);
         Assert.True(above.PitchDegrees > basePose.PitchDegrees);
         Assert.True(below.PitchDegrees < basePose.PitchDegrees);
         Assert.Equal(basePose.YawDegrees, above.YawDegrees, 9);
@@ -173,10 +168,10 @@ public class PerspectiveLayoutTests
     {
         var basePose = new PerspectivePose(0.9 * yawMax, -0.9 * pitchMax, 5, 0.7);
 
-        Assert.Equal(1.4 * yawMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 1, 0, 1).YawDegrees, 9);
-        Assert.Equal(0.4 * yawMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, -1, 0, 1).YawDegrees, 9);
-        Assert.Equal(-0.4 * pitchMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, -1, 1).PitchDegrees, 9);
-        Assert.Equal(-1.4 * pitchMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, 1, 1).PitchDegrees, 9);
+        Assert.Equal(1.2 * yawMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 1, 0, 1).YawDegrees, 9);
+        Assert.Equal(0.6 * yawMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, -1, 0, 1).YawDegrees, 9);
+        Assert.Equal(-0.6 * pitchMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, -1, 1).PitchDegrees, 9);
+        Assert.Equal(-1.2 * pitchMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, 1, 1).PitchDegrees, 9);
 
         for (var i = -10; i <= 10; i++)
         {
@@ -196,7 +191,7 @@ public class PerspectiveLayoutTests
     {
         var basePose = new PerspectivePose(50, -30, 7, 0.45);
 
-        // yawMax 40 -> span +-20, total limit +-60; pitchMax 20 -> span +-10, total limit +-30.
+        // yawMax 40 -> span +-12, total limit +-60; pitchMax 20 -> span +-6, total limit +-30.
         var pushed = PerspectiveLayout.Compose(basePose, 40, 20, 1, 1, 1);
         Assert.Equal(60, pushed.YawDegrees, 9);
         Assert.Equal(-30, pushed.PitchDegrees, 9);
@@ -204,37 +199,52 @@ public class PerspectiveLayoutTests
         Assert.Equal(0.45, pushed.PerspectiveStrength, 9);
 
         var pulledBack = PerspectiveLayout.Compose(basePose, 40, 20, -1, -1, 1);
-        Assert.Equal(30, pulledBack.YawDegrees, 9);
-        Assert.Equal(-20, pulledBack.PitchDegrees, 9);
+        Assert.Equal(38, pulledBack.YawDegrees, 9);
+        Assert.Equal(-24, pulledBack.PitchDegrees, 9);
         Assert.Equal(7, pulledBack.RollDegrees, 9);
         Assert.Equal(0.45, pulledBack.PerspectiveStrength, 9);
     }
 
     [Fact]
-    public void ParallaxPose_MapsTheCursorInsideTheRectAndFadesOutside()
+    public void ParallaxPose_MapsTheCursorInsideTheCircleAndIsFlatOutside()
     {
         var rest = PerspectiveLayout.RestPose(0.6);
 
-        // Rect (100, 50, 200, 60): centre (200, 80).
+        // Rect (100, 50, 200, 60): centre (200, 80), circle radius 100.
         var centre = PerspectiveLayout.ParallaxPose(rest, 30, 20, 200, 80, 100, 50, 200, 60);
         Assert.Equal(rest, centre);
 
         var rightEdge = PerspectiveLayout.ParallaxPose(rest, 30, 20, 300, 80, 100, 50, 200, 60);
-        Assert.Equal(15, rightEdge.YawDegrees, 9);
+        Assert.Equal(9, rightEdge.YawDegrees, 9);
         Assert.Equal(0, rightEdge.PitchDegrees, 9);
 
-        // 80 DIP below the bottom edge: proximity 0.5, vertical clamps to +1.
-        var below = PerspectiveLayout.ParallaxPose(rest, 30, 20, 200, 110 + 80, 100, 50, 200, 60);
+        // Bottom of the circle: 80 DIP below the rect centre is inside the
+        // circle (radius 100), so proximity is 1 and vertical clamps to +1.
+        var below = PerspectiveLayout.ParallaxPose(rest, 30, 20, 200, 160, 100, 50, 200, 60);
         Assert.Equal(0, below.YawDegrees, 9);
-        Assert.Equal(-5, below.PitchDegrees, 9);
+        Assert.Equal(-6, below.PitchDegrees, 9);
 
-        // Just inside the right border: proximity is still 1.
+        // Just inside the right border.
         var nearRight = PerspectiveLayout.ParallaxPose(rest, 30, 20, 299, 80, 100, 50, 200, 60);
-        Assert.Equal(15 * 99 / 100.0, nearRight.YawDegrees, 9);
+        Assert.Equal(9 * 99 / 100.0, nearRight.YawDegrees, 9);
 
-        // Beyond the 160 DIP radius the line is flat again.
-        Assert.Equal(rest, PerspectiveLayout.ParallaxPose(rest, 30, 20, 300 + 161, 80, 100, 50, 200, 60));
-        Assert.Equal(rest, PerspectiveLayout.ParallaxPose(rest, 30, 20, 200, 110 + 160, 100, 50, 200, 60));
+        // Just outside the circle is already flat, including the rect corners
+        // which lie outside the circle.
+        Assert.Equal(rest, PerspectiveLayout.ParallaxPose(rest, 30, 20, 301, 80, 100, 50, 200, 60));
+        Assert.Equal(rest, PerspectiveLayout.ParallaxPose(rest, 30, 20, 200, 181, 100, 50, 200, 60));
+        Assert.Equal(rest, PerspectiveLayout.ParallaxPose(rest, 30, 20, 100, 50, 100, 50, 200, 60));
+    }
+
+    [Fact]
+    public void ParallaxPose_HasNoMinimumCircleDiameter()
+    {
+        var rest = PerspectiveLayout.RestPose(0.6);
+
+        // Rect (100, 50, 40, 60): centre (120, 80), circle radius 20.
+        var onEdge = PerspectiveLayout.ParallaxPose(rest, 30, 20, 140, 80, 100, 50, 40, 60);
+        Assert.Equal(9, onEdge.YawDegrees, 9);
+        var outside = PerspectiveLayout.ParallaxPose(rest, 30, 20, 141, 80, 100, 50, 40, 60);
+        Assert.Equal(rest, outside);
     }
 
     [Fact]
@@ -242,16 +252,16 @@ public class PerspectiveLayoutTests
     {
         var basePose = new PerspectivePose(12, -7, 5, 0.42);
 
-        // Rect (100, 50, 200, 60): right edge -> +0.5 * yaw limit on top of 12.
+        // Rect (100, 50, 200, 60): right edge -> +30% * yaw limit on top of 12.
         var near = PerspectiveLayout.ParallaxPose(basePose, 30, 20, 300, 80, 100, 50, 200, 60);
-        Assert.Equal(12 + 15, near.YawDegrees, 9);
+        Assert.Equal(12 + 9, near.YawDegrees, 9);
         Assert.Equal(-7, near.PitchDegrees, 9);
         Assert.Equal(5, near.RollDegrees, 9);
         Assert.Equal(0.42, near.PerspectiveStrength, 9);
 
-        // Outside the 160 DIP influence radius the pose is the random base
-        // again, not the flat zero pose.
-        var far = PerspectiveLayout.ParallaxPose(basePose, 30, 20, 300 + 161, 80, 100, 50, 200, 60);
+        // Outside the recognition circle the pose is the random base again,
+        // not the flat zero pose.
+        var far = PerspectiveLayout.ParallaxPose(basePose, 30, 20, 301, 80, 100, 50, 200, 60);
         Assert.Equal(basePose, far);
     }
 
@@ -290,13 +300,13 @@ public class PerspectiveLayoutTests
         Assert.Equal(new PerspectivePose(30 * 0.8, -20 * 0.8, 15 * 0.8 * -0.4, 0.8 * 0.8), randomBase);
 
         // Mouse parallax only: the zero-angle rest pose keeps the configured
-        // strength and the mouse adds at most half the slider limit per axis.
+        // strength and the mouse adds at most 30% of the slider limit per axis.
         var parallaxOnlyBase = PerspectiveLayout.RestPose(strength);
         Assert.Equal(new PerspectivePose(0, 0, 0, strength), parallaxOnlyBase);
         var parallaxOnly = PerspectiveLayout.Compose(
             parallaxOnlyBase, yawMax, pitchMax, horizontal, vertical, proximity);
-        Assert.Equal(horizontal * 0.5 * yawMax * proximity, parallaxOnly.YawDegrees, 9);
-        Assert.Equal(-vertical * 0.5 * pitchMax * proximity, parallaxOnly.PitchDegrees, 9);
+        Assert.Equal(horizontal * 0.3 * yawMax * proximity, parallaxOnly.YawDegrees, 9);
+        Assert.Equal(-vertical * 0.3 * pitchMax * proximity, parallaxOnly.PitchDegrees, 9);
         Assert.Equal(0, parallaxOnly.RollDegrees, 9);
         Assert.Equal(strength, parallaxOnly.PerspectiveStrength, 9);
 
@@ -304,8 +314,8 @@ public class PerspectiveLayoutTests
         // with roll and strength untouched by the mouse.
         var both = PerspectiveLayout.Compose(
             randomBase, yawMax, pitchMax, horizontal, vertical, proximity);
-        Assert.Equal(randomBase.YawDegrees + horizontal * 0.5 * yawMax * proximity, both.YawDegrees, 9);
-        Assert.Equal(randomBase.PitchDegrees - vertical * 0.5 * pitchMax * proximity, both.PitchDegrees, 9);
+        Assert.Equal(randomBase.YawDegrees + horizontal * 0.3 * yawMax * proximity, both.YawDegrees, 9);
+        Assert.Equal(randomBase.PitchDegrees - vertical * 0.3 * pitchMax * proximity, both.PitchDegrees, 9);
         Assert.Equal(randomBase.RollDegrees, both.RollDegrees, 9);
         Assert.Equal(randomBase.PerspectiveStrength, both.PerspectiveStrength, 9);
         Assert.InRange(both.YawDegrees, -yawMax * 1.5, yawMax * 1.5);
@@ -324,8 +334,8 @@ public class PerspectiveLayoutTests
             Assert.Equal(1, basePose.PerspectiveStrength, 9);
 
             var extreme = PerspectiveLayout.Compose(basePose, 60, 40, direction, 1, 1);
-            Assert.Equal(90 * direction, extreme.YawDegrees, 9);
-            Assert.Equal(-60, extreme.PitchDegrees, 9);
+            Assert.Equal(78 * direction, extreme.YawDegrees, 9);
+            Assert.Equal(-52, extreme.PitchDegrees, 9);
             Assert.Equal(20, extreme.RollDegrees, 9);
             Assert.Equal(1, extreme.PerspectiveStrength, 9);
 
@@ -334,8 +344,8 @@ public class PerspectiveLayoutTests
             Assert.Contains(poses, pose => Near(pose, basePose));
             Assert.All(poses, pose =>
             {
-                Assert.InRange(pose.YawDegrees, -90 - 1e-9, 90 + 1e-9);
-                Assert.InRange(pose.PitchDegrees, -60 - 1e-9, 60 + 1e-9);
+                Assert.InRange(pose.YawDegrees, -78 - 1e-9, 78 + 1e-9);
+                Assert.InRange(pose.PitchDegrees, -52 - 1e-9, 52 + 1e-9);
                 Assert.Equal(20, pose.RollDegrees, 9);
                 Assert.Equal(1, pose.PerspectiveStrength, 9);
             });
@@ -347,19 +357,19 @@ public class PerspectiveLayoutTests
     {
         var basePose = new PerspectivePose(10, -6, 5, 0.5);
 
-        // yawMax 40 -> +-20 span, total limit +-60; pitchMax 20 -> +-10 span, limit +-30.
+        // yawMax 40 -> +-12 span, total limit +-60; pitchMax 20 -> +-6 span, limit +-30.
         var poses = PerspectiveLayout.EnvelopePoses(basePose, 40, 20, 400, 800, 300);
 
         Assert.NotEmpty(poses);
-        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(-10, -16, 5, 0.5)));
-        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(-10, 4, 5, 0.5)));
-        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(30, -16, 5, 0.5)));
-        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(30, 4, 5, 0.5)));
+        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(-2, -12, 5, 0.5)));
+        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(-2, 0, 5, 0.5)));
+        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(22, -12, 5, 0.5)));
+        Assert.Contains(poses, pose => Near(pose, new PerspectivePose(22, 0, 5, 0.5)));
         Assert.Contains(poses, pose => Near(pose, basePose));
         Assert.All(poses, pose =>
         {
-            Assert.InRange(pose.YawDegrees, -10 - 1e-9, 30 + 1e-9);
-            Assert.InRange(pose.PitchDegrees, -16 - 1e-9, 4 + 1e-9);
+            Assert.InRange(pose.YawDegrees, -2 - 1e-9, 22 + 1e-9);
+            Assert.InRange(pose.PitchDegrees, -12 - 1e-9, 0 + 1e-9);
             Assert.Equal(5, pose.RollDegrees, 9);
             Assert.Equal(0.5, pose.PerspectiveStrength, 9);
         });
@@ -390,9 +400,10 @@ public class PerspectiveLayoutTests
         // Flat base at max strength: the strength distance is perspectiveWidth
         // (50), and the eye-clearance floor takes over once the 1.15x half
         // depth reaches it. With a 400 half-height that switch sits at
-        // pitch = asin(50 / (1.15 * 400)), well inside the +/-10 degree box.
+        // pitch = asin(50 / (1.15 * 400)), well inside the pitchMax 24 -> +-7.2
+        // degree box.
         var basePose = PerspectiveLayout.RestPose(1);
-        var poses = PerspectiveLayout.EnvelopePoses(basePose, 30, 20, 50, 400, 800);
+        var poses = PerspectiveLayout.EnvelopePoses(basePose, 30, 24, 50, 400, 800);
         var expectedPitch = Math.Asin(50.0 / (1.15 * 400)) * 180 / Math.PI;
 
         Assert.Contains(poses, pose =>
@@ -406,7 +417,7 @@ public class PerspectiveLayoutTests
     [Fact]
     public void EnvelopePoses_IncludesZeroAngleRowsInsideAnAsymmetricBox()
     {
-        // Base yaw 5 with a 30 degree slider gives the box [-10, 20]; the 33
+        // Base yaw 5 with a 30 degree slider gives the box [-4, 14]; the 33
         // grid samples do not land on zero, yet the zero rows are where the
         // eye-clearance floor turns and a peak can sit.
         var basePose = new PerspectivePose(5, 0, 0, 0.6);
@@ -414,32 +425,32 @@ public class PerspectiveLayoutTests
 
         Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees) < 1e-9);
         Assert.Contains(poses, pose => Math.Abs(pose.PitchDegrees) < 1e-9);
-        Assert.All(poses, pose => Assert.InRange(pose.YawDegrees, -10 - 1e-9, 20 + 1e-9));
-        Assert.All(poses, pose => Assert.InRange(pose.PitchDegrees, -10 - 1e-9, 10 + 1e-9));
+        Assert.All(poses, pose => Assert.InRange(pose.YawDegrees, -4 - 1e-9, 14 + 1e-9));
+        Assert.All(poses, pose => Assert.InRange(pose.PitchDegrees, -6 - 1e-9, 6 + 1e-9));
     }
 
     [Fact]
     public void EnvelopeAngularStepDegrees_ReportsTheLargestGridStep()
     {
-        // Flat base, max 60/40 sliders: box [-30, 30] x [-20, 20]; 33 samples
-        // per axis means 32 steps, so the largest step is 60 / 32 degrees.
+        // Flat base, max 60/40 sliders: yaw box [-18, 18], pitch box [-12, 12];
+        // 33 samples per axis means 32 steps, so the largest step is 36 / 32 degrees.
         var step = PerspectiveLayout.EnvelopeAngularStepDegrees(PerspectiveLayout.RestPose(1), 60, 40);
-        Assert.Equal(60.0 / 32, step, 9);
+        Assert.Equal(36.0 / 32, step, 9);
     }
 
     [Fact]
-    public void EnvelopePoses_WithZeroBase_StaysWithinHalfTheSliderLimit()
+    public void EnvelopePoses_WithZeroBase_StaysWithin30PercentOfTheSliderLimit()
     {
         var poses = PerspectiveLayout.EnvelopePoses(PerspectiveLayout.RestPose(0.9), 30, 20, 300, 600, 300);
 
         Assert.All(poses, pose =>
         {
-            Assert.InRange(pose.YawDegrees, -15 - 1e-9, 15 + 1e-9);
-            Assert.InRange(pose.PitchDegrees, -10 - 1e-9, 10 + 1e-9);
+            Assert.InRange(pose.YawDegrees, -9 - 1e-9, 9 + 1e-9);
+            Assert.InRange(pose.PitchDegrees, -6 - 1e-9, 6 + 1e-9);
             Assert.Equal(0.9, pose.PerspectiveStrength, 9);
         });
-        Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees + 15) < 1e-9 && Math.Abs(pose.PitchDegrees + 10) < 1e-9);
-        Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees - 15) < 1e-9 && Math.Abs(pose.PitchDegrees - 10) < 1e-9);
+        Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees + 9) < 1e-9 && Math.Abs(pose.PitchDegrees + 6) < 1e-9);
+        Assert.Contains(poses, pose => Math.Abs(pose.YawDegrees - 9) < 1e-9 && Math.Abs(pose.PitchDegrees - 6) < 1e-9);
     }
 
     [Fact]
@@ -550,10 +561,10 @@ public class PerspectiveLayoutTests
     [Fact]
     public void SmoothPose_FullAmplitudeIsVisuallySettledByHalfASecondAndConvergesUnderNinetyMilliseconds()
     {
-        // Default sliders: yaw max 30, pitch max 20; the mouse adds at most 50%
-        // of each limit, so the largest step is (15, -10) degrees.
+        // Default sliders: yaw max 30, pitch max 20; the mouse adds at most 30%
+        // of each limit, so the largest step is (9, -6) degrees.
         var rest = PerspectiveLayout.RestPose(0.9);
-        var target = new PerspectivePose(15, -10, 0, 0.9);
+        var target = new PerspectivePose(9, -6, 0, 0.9);
         const double frame = 0.016;
         var pose = rest;
         var convergedAt = double.NaN;
@@ -566,13 +577,13 @@ public class PerspectiveLayoutTests
             var elapsed = i * frame;
 
             // Never overshoot on the way down.
-            Assert.InRange(pose.YawDegrees, 0, 15);
-            Assert.InRange(pose.PitchDegrees, -10, 0);
+            Assert.InRange(pose.YawDegrees, 0, 9);
+            Assert.InRange(pose.PitchDegrees, -6, 0);
 
             if (double.IsNaN(yawAtHalfSecond) && elapsed >= 0.5)
             {
-                yawAtHalfSecond = 15 - pose.YawDegrees;
-                pitchAtHalfSecond = -10 - pose.PitchDegrees;
+                yawAtHalfSecond = 9 - pose.YawDegrees;
+                pitchAtHalfSecond = -6 - pose.PitchDegrees;
             }
 
             if (PerspectiveLayout.IsConverged(pose, target))
@@ -583,11 +594,11 @@ public class PerspectiveLayoutTests
 
         // tau = 140 ms: at 0.5 s the residual is exp(-0.5 / 0.14) = 2.8% of the
         // full amplitude, already imperceptible, well under 5%.
-        Assert.True(yawAtHalfSecond < 15 * 0.05, $"Yaw residual at 0.5 s was {yawAtHalfSecond}.");
-        Assert.True(pitchAtHalfSecond < 10 * 0.05, $"Pitch residual at 0.5 s was {pitchAtHalfSecond}.");
+        Assert.True(yawAtHalfSecond < 9 * 0.05, $"Yaw residual at 0.5 s was {yawAtHalfSecond}.");
+        Assert.True(pitchAtHalfSecond < 6 * 0.05, $"Pitch residual at 0.5 s was {pitchAtHalfSecond}.");
 
         // Reaching the 0.05 degree convergence threshold from full amplitude
-        // takes tau * ln(15 / 0.05) = 0.799 s, i.e. 0.8-0.9 s, not 0.5 s.
+        // takes tau * ln(9 / 0.05) = 0.727 s, i.e. 0.7-0.8 s, not 0.5 s.
         Assert.InRange(convergedAt, 0.6, 0.9);
     }
 

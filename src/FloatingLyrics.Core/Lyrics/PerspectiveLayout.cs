@@ -9,16 +9,10 @@ public readonly record struct PerspectivePose(
 public static class PerspectiveLayout
 {
     /// <summary>
-    /// Distance outside the visible lyric rect, in DIP, over which the mouse
-    /// influence fades from full to zero.
-    /// </summary>
-    public const double InfluenceRadiusDip = 160;
-
-    /// <summary>
     /// Largest mouse increment per axis as a fraction of the configured slider
-    /// maximum (the mouse may contribute at most 50% of the slider limit).
+    /// maximum (the mouse may contribute at most 30% of the slider limit).
     /// </summary>
-    public const double MouseDeltaRatio = 0.5;
+    public const double MouseDeltaRatio = 0.3;
 
     /// <summary>
     /// Hard ceiling of the total angle per axis, as a multiple of the slider
@@ -180,10 +174,9 @@ public static class PerspectiveLayout
     }
 
     /// <summary>
-    /// Mouse influence of one line: 1 while the cursor is inside the visible
-    /// rect, then a smoothstep falloff over <paramref name="radius"/> DIP
-    /// measured from the nearest rect edge or corner, and 0 from the radius
-    /// outwards.
+    /// Mouse influence of one line: 1 everywhere inside the recognition circle
+    /// whose centre is the visible lyric rect centre and whose diameter is the
+    /// lyric width (no minimum), and 0 outside it.
     /// </summary>
     public static double Proximity(
         double cursorX,
@@ -191,27 +184,19 @@ public static class PerspectiveLayout
         double left,
         double top,
         double width,
-        double height,
-        double radius = InfluenceRadiusDip)
+        double height)
     {
-        var right = left + Math.Max(0, width);
-        var bottom = top + Math.Max(0, height);
-        var outsideX = Math.Max(0, Math.Max(left - cursorX, cursorX - right));
-        var outsideY = Math.Max(0, Math.Max(top - cursorY, cursorY - bottom));
-        var distance = Math.Sqrt(outsideX * outsideX + outsideY * outsideY);
-        if (distance <= 0)
-        {
-            return 1;
-        }
-
-        if (!(radius > 0) || distance >= radius)
+        if (!(width > 0) || !(height > 0))
         {
             return 0;
         }
 
-        var t = distance / radius;
-        var smoothstep = t * t * (3 - 2 * t);
-        return 1 - smoothstep;
+        var radius = width / 2;
+        var centerX = left + radius;
+        var centerY = top + height / 2;
+        var dx = cursorX - centerX;
+        var dy = cursorY - centerY;
+        return dx * dx + dy * dy <= radius * radius ? 1 : 0;
     }
 
     /// <summary>
@@ -251,7 +236,9 @@ public static class PerspectiveLayout
 
     /// <summary>
     /// Pose for a cursor at (<paramref name="cursorX"/>, <paramref name="cursorY"/>)
-    /// relative to a visible rect, using the built-in influence radius.
+    /// relative to a visible rect: the cursor drives yaw/pitch by its position
+    /// in the rect, and only counts while it lies inside the recognition
+    /// circle (diameter = lyric width, centred on the rect).
     /// </summary>
     public static PerspectivePose ParallaxPose(
         PerspectivePose basePose,

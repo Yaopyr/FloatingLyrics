@@ -406,8 +406,8 @@ public partial class StageView : UserControl, IDisposable
     /// screen position with the per-monitor DPI and the layer's placement).
     /// A cursor outside the visible stage layer yields null, which the renderer
     /// treats as "no mouse influence" and returns the lines to their base pose;
-    /// a cursor inside the layer but up to 160 DIP from a lyric line still
-    /// reaches the renderer's distance check. The renderer only calls this while
+    /// a cursor inside the layer is still checked against each line's circular
+    /// recognition range (diameter = lyric width). The renderer only calls this while
     /// the switch is on; the check here keeps a disabled stage from touching the
     /// mouse at all.
     /// </summary>

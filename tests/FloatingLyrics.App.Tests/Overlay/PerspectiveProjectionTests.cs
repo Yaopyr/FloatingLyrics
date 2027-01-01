@@ -285,11 +285,11 @@ public class PerspectiveProjectionTests
     public void ExtremeComposedPose_KeepsEveryContentCornerInFrontOfTheEye()
     {
         // Dual-switch worst case: a positive random base at the slider limit
-        // plus the full mouse increment reaches 1.5x the limit per axis.
+        // plus the full 30% mouse increment reaches 1.3x the limit per axis.
         var basePose = new PerspectivePose(60, -40, 20, 1);
         var pose = PerspectiveLayout.Compose(basePose, 60, 40, 1, 1, 1);
-        Assert.Equal(90, pose.YawDegrees, 9);
-        Assert.Equal(-60, pose.PitchDegrees, 9);
+        Assert.Equal(78, pose.YawDegrees, 9);
+        Assert.Equal(-52, pose.PitchDegrees, 9);
 
         const double width = 320;
         const double height = 96;

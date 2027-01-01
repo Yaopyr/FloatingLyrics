@@ -380,8 +380,8 @@ public class LineLayoutTests
     public void DualPerspective_EnvelopeCoversEveryAllowedPoseAtTheExtremeBase()
     {
         // Maximum sliders and strength 1; the fixed random stream yields the
-        // random base pose right at the slider limits, so the full mouse
-        // increment reaches the 90/60 degree corner of the 1.5x ceiling.
+        // random base pose right at the slider limits, so the full 30% mouse
+        // increment reaches the 78/52 degree corner.
         var animation = CreateAnimation(
             perspective3D: true,
             floatAmplitude: 6,
@@ -432,8 +432,8 @@ public class LineLayoutTests
 
             var direction = Math.Sign(expectedYaw);
             var extreme = PerspectiveLayout.Compose(plan.BasePose, 60, 40, direction, 1, 1);
-            Assert.Equal(90 * direction, extreme.YawDegrees, 9);
-            Assert.Equal(-60, extreme.PitchDegrees, 9);
+            Assert.Equal(78 * direction, extreme.YawDegrees, 9);
+            Assert.Equal(-52, extreme.PitchDegrees, 9);
             Assert.Equal(20, extreme.RollDegrees, 9);
             Assert.Equal(1, extreme.PerspectiveStrength, 9);
             AssertProjectedContentInside(plan, extreme);
@@ -449,8 +449,8 @@ public class LineLayoutTests
                 {
                     var vertical = -1 + 2.0 * j / steps;
                     var pose = PerspectiveLayout.Compose(plan.BasePose, 60, 40, horizontal, vertical, 1);
-                    Assert.InRange(pose.YawDegrees, -90 - 1e-9, 90 + 1e-9);
-                    Assert.InRange(pose.PitchDegrees, -60 - 1e-9, 60 + 1e-9);
+                    Assert.InRange(pose.YawDegrees, -78 - 1e-9, 78 + 1e-9);
+                    Assert.InRange(pose.PitchDegrees, -52 - 1e-9, 52 + 1e-9);
                     Assert.Equal(plan.BasePose.RollDegrees, pose.RollDegrees, 9);
                     Assert.Equal(plan.BasePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
                     AssertProjectedContentInside(plan, pose);
@@ -498,8 +498,8 @@ public class LineLayoutTests
                 {
                     var vertical = -1 + 2.0 * j / steps;
                     var pose = PerspectiveLayout.Compose(plan.BasePose, 60, 40, horizontal, vertical, 1);
-                    Assert.InRange(pose.YawDegrees, -90 - 1e-9, 90 + 1e-9);
-                    Assert.InRange(pose.PitchDegrees, -60 - 1e-9, 60 + 1e-9);
+                    Assert.InRange(pose.YawDegrees, -78 - 1e-9, 78 + 1e-9);
+                    Assert.InRange(pose.PitchDegrees, -52 - 1e-9, 52 + 1e-9);
                     Assert.Equal(plan.BasePose.RollDegrees, pose.RollDegrees, 9);
                     Assert.Equal(plan.BasePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
                     AssertProjectedContentInside(plan, pose);
@@ -553,7 +553,7 @@ public class LineLayoutTests
         AssertContentCornersInside(randomOnly);
 
         // Parallax only: flat zero-angle base that keeps the configured
-        // strength; the mouse stays within half the slider limit per axis.
+        // strength; the mouse stays within 30% of the slider limit per axis.
         Assert.True(parallaxOnly.PerspectiveEnabled);
         Assert.Equal(2, parallaxOnly.TextureScale);
         Assert.Equal(0, parallaxOnly.BasePose.YawDegrees, 9);
@@ -735,8 +735,8 @@ public class LineLayoutTests
     public void MouseEnvelope_HoldsUnderADenseCursorGridOnWrappedLongLinesAtMaxSliders()
     {
         // Max sliders and strength 1: the mouse can drive a random base already
-        // at the 60/40 slider limits all the way to the 90/60 degree 1.5x
-        // ceiling. Wrapping a 20-glyph line into two rows makes the layout long
+        // at the 60/40 slider limits all the way to the 78/52 degree 30%
+        // increment corner. Wrapping a 20-glyph line into two rows makes the layout long
         // and off-square, and the extreme base (+60, -40, roll +20) puts the
         // eye-clearance switch curve inside the reachable angle box. The dense
         // cursor grid below is deliberately much finer than - and independent

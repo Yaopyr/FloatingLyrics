@@ -53,7 +53,7 @@ public class ParallaxMotionTests
         motion.SetCursorPixels(x, y, anchor, 180, 180, dpiScale: 1.5);
 
         Assert.True(motion.NeedsFrame);
-        Assert.Equal(YawMax * 0.5 * 0.5, motion.Target.YawDegrees, 9);
+        Assert.Equal(YawMax * 0.3 * 0.5, motion.Target.YawDegrees, 9);
         Assert.Equal(0, motion.Target.PitchDegrees, 9);
         Assert.Equal(Strength, motion.Target.PerspectiveStrength, 9);
     }
@@ -64,7 +64,7 @@ public class ParallaxMotionTests
         // Line on a 150% monitor starting at physical x = 2000; the cursor sits
         // on the 100% monitor far to its left. The distance is measured in
         // physical pixels and converted with the line's DPI, so the cursor is
-        // well outside the 160 DIP influence radius.
+        // well outside the line's recognition circle (radius 50 DIP).
         var plan = CreatePlan(new Rect(50, 30, 100, 40));
         var motion = new ParallaxMotion(plan, CreateAnimation());
         var anchor = new PixelRect(2000, 300, 1200, 600);
@@ -80,7 +80,8 @@ public class ParallaxMotionTests
     public void SeveralLines_RespondIndependentlyToTheSameCursor()
     {
         // Three lines on the same 150% monitor, only their visible rects differ:
-        // the cursor sits on the right edge of the first one.
+        // each line only recognises the cursor inside its own circle (diameter =
+        // visible width = 100 DIP, centred on the rect).
         var anchor = new PixelRect(2000, 300, 1600, 600);
         var near = new ParallaxMotion(CreatePlan(new Rect(50, 30, 100, 40)), CreateAnimation());
         var neighbour = new ParallaxMotion(CreatePlan(new Rect(200, 30, 100, 40)), CreateAnimation());
@@ -93,16 +94,17 @@ public class ParallaxMotionTests
             motion.SetCursorPixels(cursorX, cursorY, anchor, 180, 180, dpiScale: 1.5);
         }
 
-        // The line under the cursor reaches its full increment.
-        Assert.Equal(YawMax * 0.5, near.Target.YawDegrees, 9);
+        // The line under the cursor, on its circle edge, reaches its full increment.
+        Assert.Equal(YawMax * 0.3, near.Target.YawDegrees, 9);
         Assert.Equal(0, near.Target.PitchDegrees, 9);
 
-        // The neighbour 50 DIP to the left of the cursor edge still reacts, but
-        // less: the influence fades outside the rect and its direction flips.
-        Assert.InRange(neighbour.Target.YawDegrees, -YawMax * 0.5, -YawMax * 0.15);
-        Assert.Equal(0, neighbour.Target.PitchDegrees, 9);
+        // The neighbour 50 DIP to the right starts its circle 50 DIP further
+        // away: the cursor is outside it, so it stays flat. There is no feather
+        // band beyond the circle.
+        Assert.Equal(PerspectiveLayout.RestPose(Strength), neighbour.Target);
+        Assert.False(neighbour.NeedsFrame);
 
-        // The line more than the 160 DIP radius away is not affected at all.
+        // The line far away is not affected at all.
         Assert.Equal(PerspectiveLayout.RestPose(Strength), far.Target);
         Assert.False(far.NeedsFrame);
     }
@@ -117,7 +119,7 @@ public class ParallaxMotionTests
         // Cursor on the right edge of the visible rect: the full increment.
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
         Assert.True(motion.NeedsFrame);
-        Assert.Equal(YawMax * 0.5, motion.Target.YawDegrees, 9);
+        Assert.Equal(YawMax * 0.3, motion.Target.YawDegrees, 9);
 
         var previous = 0.0;
         var frames = 0;
@@ -129,7 +131,7 @@ public class ParallaxMotionTests
             frames++;
 
             // Strictly closer to the target every frame, never past it.
-            Assert.InRange(motion.Current.YawDegrees, previous, YawMax * 0.5);
+            Assert.InRange(motion.Current.YawDegrees, previous, YawMax * 0.3);
             Assert.True(motion.Current.YawDegrees > yawBefore, $"Frame {frames} must make progress.");
             Assert.True(motion.Current.YawDegrees > previous);
             Assert.Equal(0, motion.Current.PitchDegrees, 9);
@@ -139,8 +141,8 @@ public class ParallaxMotionTests
             matrixMoved |= !MatrixClose(plan.PlaneToWindow, motion.PlaneToWindow);
         }
 
-        // Full amplitude (15 deg) settles below the 0.05 deg threshold in about
-        // tau * ln(15 / 0.05) = 0.8 s, i.e. 50 frames at 16 ms.
+        // Full amplitude (9 deg at 30%) settles below the 0.05 deg threshold in
+        // about tau * ln(9 / 0.05) = 0.73 s, i.e. about 46 frames at 16 ms.
         Assert.InRange(frames, 30, 57);
 
         // The converging frame snaps exactly onto the target and publishes the
@@ -200,15 +202,15 @@ public class ParallaxMotionTests
 
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
         DriveToConvergence(motion);
-        Assert.Equal(YawMax * 0.5, motion.Current.YawDegrees, 9);
+        Assert.Equal(YawMax * 0.3, motion.Current.YawDegrees, 9);
 
-        // Cursor leaves the influence radius: the target returns to the base
+        // Cursor leaves the recognition circle: the target returns to the base
         // pose and the rendered pose follows it smoothly, frame by frame.
         Assert.True(motion.SetCursorPixels(anchor.X - 1000, anchor.Y - 1000, anchor, 120, 120, dpiScale: 1.0));
         Assert.True(motion.NeedsFrame);
         Assert.True(motion.Advance(Frame));
-        Assert.InRange(motion.Current.YawDegrees, 0, YawMax * 0.5);
-        Assert.True(motion.Current.YawDegrees < YawMax * 0.5, "The pose must not drop to the base in one frame.");
+        Assert.InRange(motion.Current.YawDegrees, 0, YawMax * 0.3);
+        Assert.True(motion.Current.YawDegrees < YawMax * 0.3, "The pose must not drop to the base in one frame.");
         Assert.True(motion.NeedsFrame);
 
         DriveToConvergence(motion);
@@ -253,24 +255,24 @@ public class ParallaxMotionTests
 
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
         DriveToConvergence(motion);
-        Assert.Equal(YawMax * 0.5, motion.Current.YawDegrees, 9);
+        Assert.Equal(YawMax * 0.3, motion.Current.YawDegrees, 9);
 
         // Left edge of the visible rect: x = 120 + 50 (the rect starts at 50).
         Assert.True(motion.SetCursorPixels(anchor.X + 120 + 50, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0));
         Assert.True(motion.NeedsFrame);
-        Assert.Equal(-YawMax * 0.5, motion.Target.YawDegrees, 9);
+        Assert.Equal(-YawMax * 0.3, motion.Target.YawDegrees, 9);
 
         var previous = motion.Current.YawDegrees;
         while (motion.NeedsFrame)
         {
             Assert.True(motion.Advance(Frame));
-            Assert.InRange(motion.Current.YawDegrees, -YawMax * 0.5, previous);
+            Assert.InRange(motion.Current.YawDegrees, -YawMax * 0.3, previous);
             Assert.True(motion.Current.YawDegrees < previous);
             previous = motion.Current.YawDegrees;
         }
 
         Assert.Equal(motion.Target, motion.Current);
-        Assert.Equal(-YawMax * 0.5, motion.Current.YawDegrees, 9);
+        Assert.Equal(-YawMax * 0.3, motion.Current.YawDegrees, 9);
         AssertSameMatrix(PerspectiveProjection.BuildPlaneToWindow(plan, motion.Target), motion.PlaneToWindow);
     }
 
@@ -335,11 +337,11 @@ public class ParallaxMotionTests
         Assert.Equal(basePose, motion.Target);
         AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
 
-        // Cursor on the right edge: yaw adds +15 (half the 30 limit), pitch
+        // Cursor on the circle edge: yaw adds +9 (30% of the 30 limit), pitch
         // stays at the random -7, roll stays at 5 and the random strength
         // (configured 0.6 * random t = 0.42) is never touched by the mouse.
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0);
-        Assert.Equal(12 + YawMax * 0.5, motion.Target.YawDegrees, 9);
+        Assert.Equal(12 + YawMax * 0.3, motion.Target.YawDegrees, 9);
         Assert.Equal(-7, motion.Target.PitchDegrees, 9);
         Assert.Equal(5, motion.Target.RollDegrees, 9);
         Assert.Equal(0.42, motion.Target.PerspectiveStrength, 9);
@@ -347,7 +349,7 @@ public class ParallaxMotionTests
 
         DriveToConvergence(motion);
         Assert.Equal(motion.Target, motion.Current);
-        Assert.Equal(12 + YawMax * 0.5, motion.Current.YawDegrees, 9);
+        Assert.Equal(12 + YawMax * 0.3, motion.Current.YawDegrees, 9);
         Assert.Equal(-7, motion.Current.PitchDegrees, 9);
         Assert.Equal(5, motion.Current.RollDegrees, 9);
         Assert.Equal(0.42, motion.Current.PerspectiveStrength, 9);
@@ -369,9 +371,9 @@ public class ParallaxMotionTests
 
         motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0);
         DriveToConvergence(motion);
-        Assert.Equal(12 + YawMax * 0.5, motion.Current.YawDegrees, 9);
+        Assert.Equal(12 + YawMax * 0.3, motion.Current.YawDegrees, 9);
 
-        // Cursor leaves the influence radius: the target is this line's random
+        // Cursor leaves the recognition circle: the target is this line's random
         // base pose, never the flat zero pose, and the pose follows it smoothly.
         Assert.True(motion.SetCursorPixels(anchor.X - 1000, anchor.Y - 1000, anchor, 120, 120, 1.0));
         Assert.Equal(basePose, motion.Target);
@@ -425,17 +427,17 @@ public class ParallaxMotionTests
         var below = TargetFor(left + width / 2, top + height);
         var above = TargetFor(left + width / 2, top);
 
-        // Random yaw at +30 (the slider limit) still moves both ways: +15 to
-        // the 1.5x ceiling (45) on the right, -15 down to 15 on the left.
-        Assert.Equal(YawMax * 1.5, right.YawDegrees, 9);
-        Assert.Equal(YawMax * 0.5, leftEdge.YawDegrees, 9);
+        // Random yaw at +30 (the slider limit) still moves both ways: +9 to
+        // 1.3x the limit (39) on the right, -9 down to 0.7x (21) on the left.
+        Assert.Equal(YawMax * 1.3, right.YawDegrees, 9);
+        Assert.Equal(YawMax * 0.7, leftEdge.YawDegrees, 9);
         Assert.Equal(basePose.PitchDegrees, right.PitchDegrees, 9);
         Assert.Equal(basePose.PitchDegrees, leftEdge.PitchDegrees, 9);
 
-        // Random pitch is always negative (-20): above lifts it to -10, below
-        // pushes it to the -1.5x ceiling (-30).
-        Assert.Equal(-PitchMax * 0.5, above.PitchDegrees, 9);
-        Assert.Equal(-PitchMax * 1.5, below.PitchDegrees, 9);
+        // Random pitch is always negative (-20): above lifts it to -0.7x (-14),
+        // below pushes it to -1.3x (-26).
+        Assert.Equal(-PitchMax * 0.7, above.PitchDegrees, 9);
+        Assert.Equal(-PitchMax * 1.3, below.PitchDegrees, 9);
         Assert.Equal(basePose.YawDegrees, above.YawDegrees, 9);
         Assert.Equal(basePose.YawDegrees, below.YawDegrees, 9);
 
@@ -443,8 +445,8 @@ public class ParallaxMotionTests
         {
             Assert.Equal(basePose.RollDegrees, target.RollDegrees, 9);
             Assert.Equal(basePose.PerspectiveStrength, target.PerspectiveStrength, 9);
-            Assert.InRange(target.YawDegrees, -YawMax * 1.5 - 1e-9, YawMax * 1.5 + 1e-9);
-            Assert.InRange(target.PitchDegrees, -PitchMax * 1.5 - 1e-9, PitchMax * 1.5 + 1e-9);
+            Assert.InRange(target.YawDegrees, -YawMax * 1.3 - 1e-9, YawMax * 1.3 + 1e-9);
+            Assert.InRange(target.PitchDegrees, -PitchMax * 1.3 - 1e-9, PitchMax * 1.3 + 1e-9);
         }
     }
 
