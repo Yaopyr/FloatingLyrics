@@ -1,9 +1,11 @@
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
+using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Lyrics.Arbitration;
 using FloatingLyrics.Core.Matching;
@@ -52,7 +54,17 @@ public sealed class LyricEngine : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _tickTimer;
 
+    // The engine owns the current track's 封面调色板: it decodes/extracts the
+    // sample's cover bytes off the UI thread, pushes the palette to the overlay
+    // before the first line of a track is shown, and exposes the same value to
+    // the settings stage and swatches through this source (null while nothing
+    // is playing, the track has no cover or extraction failed).
+    private readonly CoverPaletteSource _coverPaletteSource = new();
+    private readonly CoverPaletteService _coverPaletteService = new();
+
     private CancellationTokenSource? _loadCancellation;
+    private CancellationTokenSource? _paletteCancellation;
+    private int _paletteGeneration;
     private PlaybackSample? _currentSample;
     private string? _songKey;
     private LyricDocument? _document;
@@ -98,6 +110,13 @@ public sealed class LyricEngine : IDisposable
     public bool IsPaused => _paused;
 
     public PlaybackSample? CurrentSample => _currentSample;
+
+    /// <summary>
+    /// The current track's 封面调色板 and its change notifications, raised on
+    /// the UI thread; <see cref="ICoverPaletteSource.Current"/> is null when no
+    /// palette is available. Shared with the settings stage and swatches.
+    /// </summary>
+    public ICoverPaletteSource CoverPaletteSource => _coverPaletteSource;
 
     public void Start()
     {
@@ -168,6 +187,7 @@ public sealed class LyricEngine : IDisposable
         _watcher.SampleReceived -= OnWatcherSample;
         _config.Changed -= OnConfigChanged;
         CancelLoad();
+        CancelPaletteWork();
         _document = null;
         _lastScheduled = null;
 
@@ -252,11 +272,15 @@ public sealed class LyricEngine : IDisposable
         if (_currentSample is null && _songKey is null && _document is null)
         {
             // Normalize a stale failure status once playback has disappeared.
+            CancelPaletteWork();
+            ApplyCoverPalette(null);
             SetStatus(WaitingStatus);
             return;
         }
 
         CancelLoad();
+        CancelPaletteWork();
+        ApplyCoverPalette(null);
         ResetRetry();
         _currentSample = null;
         _songKey = null;
@@ -283,10 +307,22 @@ public sealed class LyricEngine : IDisposable
             sample.SampledAt);
 
         _overlay.ClearAll();
-        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey!);
+
+        // The palette is resolved alongside the lyrics so the very first line
+        // of the new track already uses the new cover colours; a missing or
+        // failed cover completes immediately with a null palette (manual
+        // fallback) instead of delaying the lyrics.
+        var paletteReady = StartCoverPalette(sample);
+        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey!, paletteReady: paletteReady);
     }
 
-    private void BeginLoad(string title, string artist, TimeSpan duration, string key, bool silent = false)
+    private void BeginLoad(
+        string title,
+        string artist,
+        TimeSpan duration,
+        string key,
+        bool silent = false,
+        Task? paletteReady = null)
     {
         CancelLoad();
 
@@ -297,7 +333,7 @@ public sealed class LyricEngine : IDisposable
             SetStatus(MatchingStatus);
         }
 
-        _ = LoadAsync(title, artist, duration, key, cancellation);
+        _ = LoadAsync(title, artist, duration, key, cancellation, paletteReady);
     }
 
     private async Task LoadAsync(
@@ -305,7 +341,8 @@ public sealed class LyricEngine : IDisposable
         string artist,
         TimeSpan duration,
         string key,
-        CancellationTokenSource cancellation)
+        CancellationTokenSource cancellation,
+        Task? paletteReady)
     {
         var token = cancellation.Token;
         var song = new NowPlayingSong(title, artist, duration);
@@ -344,6 +381,26 @@ public sealed class LyricEngine : IDisposable
             {
                 SetLoadFailure(NoLyricStatus);
                 return;
+            }
+
+            // Gate the first visible line on the palette: when the cover
+            // resolves after the lyrics, wait for it here so the first line
+            // never flashes the manual colours or the previous track's palette.
+            if (paletteReady is not null)
+            {
+                try
+                {
+                    await paletteReady.ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"Cover palette task failed for '{title}' - '{artist}': {ex.GetType().Name}: {ex.Message}");
+                }
+
+                if (!IsCurrent(key, token))
+                {
+                    return;
+                }
             }
 
             ApplyDocument(document);
@@ -660,6 +717,112 @@ public sealed class LyricEngine : IDisposable
 
         // The load task observes the token and disposes the source in its finally.
         cancellation?.Cancel();
+    }
+
+    /// <summary>
+    /// Starts resolving the cover palette for the track that just became
+    /// current. The previous track's palette is cleared on the UI thread first
+    /// so stale colours never survive a track switch, then the cover bytes are
+    /// decoded and extracted on a worker thread. The returned task completes
+    /// once the palette has been applied (or cleared) on the UI thread; it
+    /// completes immediately when the sample carries no cover bytes.
+    /// </summary>
+    private Task StartCoverPalette(PlaybackSample sample)
+    {
+        CancelPaletteWork();
+        ApplyCoverPalette(null);
+
+        var coverBytes = sample.CoverBytes;
+        if (coverBytes is null || coverBytes.Length == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        _paletteCancellation = cancellation;
+        var generation = ++_paletteGeneration;
+        var key = _songKey!;
+        return ComputeCoverPaletteAsync(key, coverBytes, cancellation, generation);
+    }
+
+    private async Task ComputeCoverPaletteAsync(
+        string key,
+        byte[] coverBytes,
+        CancellationTokenSource cancellation,
+        int generation)
+    {
+        try
+        {
+            var token = cancellation.Token;
+            var palette = await Task.Run(
+                () => _coverPaletteService.Get(key, coverBytes),
+                token).ConfigureAwait(true);
+
+            if (_disposed || token.IsCancellationRequested || generation != _paletteGeneration
+                || !string.Equals(_songKey, key, StringComparison.Ordinal))
+            {
+                // A newer track (or shutdown) superseded this palette.
+                return;
+            }
+
+            ApplyCoverPalette(palette);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer track or shutdown superseded this palette.
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"Cover palette extraction failed for '{key}': {ex.GetType().Name}: {ex.Message}");
+            if (!_disposed && generation == _paletteGeneration && string.Equals(_songKey, key, StringComparison.Ordinal))
+            {
+                ApplyCoverPalette(null);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_paletteCancellation, cancellation))
+            {
+                _paletteCancellation = null;
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private void CancelPaletteWork()
+    {
+        var cancellation = _paletteCancellation;
+        _paletteCancellation = null;
+
+        // The extraction task observes the token and disposes the source in its finally.
+        cancellation?.Cancel();
+    }
+
+    /// <summary>
+    /// Applies the current 封面调色板 on the UI thread: the overlay picks it up
+    /// for the next prepared line, then the settings stage and swatches are
+    /// notified through the palette source. Assigning the same palette is a
+    /// no-op.
+    /// </summary>
+    private void ApplyCoverPalette(CoverPalette? palette)
+    {
+        if (Nullable.Equals(_coverPaletteSource.Current, palette))
+        {
+            return;
+        }
+
+        try
+        {
+            _overlay.SetCoverPalette(palette);
+            _coverPaletteSource.Current = palette;
+        }
+        catch (Exception ex)
+        {
+            // A failing subscriber (settings stage, swatches) must not break
+            // the lyric pipeline.
+            AppLog.Error("Cover palette change propagation failed.", ex);
+        }
     }
 
     private void Dispatch(Action action)

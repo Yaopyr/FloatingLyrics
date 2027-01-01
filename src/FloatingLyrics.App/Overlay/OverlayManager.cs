@@ -9,6 +9,7 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Placement;
 
@@ -57,6 +58,7 @@ public sealed partial class OverlayManager : IDisposable
     private readonly FrameTimingRecorder _frameTimings = new();
     private readonly Dispatcher _dispatcher;
     private VisibleLine? _previewLine;
+    private CoverPalette? _coverPalette;
     private string _glyphFontFamily;
     private string _glyphWeight;
     private string _displayDpiSignature;
@@ -296,6 +298,28 @@ public sealed partial class OverlayManager : IDisposable
             {
                 fading.Line.Surface.BringToTop();
             }
+        }
+    }
+
+    /// <summary>
+    /// Sets the current track's 封面调色板; <c>null</c> clears it (no playback,
+    /// no cover or a failed extraction) so the manual colour path runs again.
+    /// The palette is only a glyph fill input while 封面取色 is on. Changing it
+    /// while lines are visible rebuilds them through the existing style refresh
+    /// path, which keeps anchors and motion; with nothing on screen the next
+    /// prepared line simply picks the new palette up.
+    /// </summary>
+    public void SetCoverPalette(CoverPalette? palette)
+    {
+        if (_disposed || Nullable.Equals(_coverPalette, palette))
+        {
+            return;
+        }
+
+        _coverPalette = palette;
+        if (_config.Current.Appearance.CoverTint && (_lines.Count > 0 || _previewLine is not null))
+        {
+            RefreshStyle();
         }
     }
 
@@ -867,7 +891,8 @@ public sealed partial class OverlayManager : IDisposable
             _cache,
             _measurer,
             _random,
-            SystemParameters.ClientAreaAnimation);
+            SystemParameters.ClientAreaAnimation,
+            _coverPalette);
 
         // The old window added a transparent border around the content; the
         // surface keeps it so exit motion and the perspective edge stay inside.

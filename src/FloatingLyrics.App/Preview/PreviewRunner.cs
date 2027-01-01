@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Cover;
 
 namespace FloatingLyrics.App.Preview;
 
@@ -49,6 +50,10 @@ public sealed class PreviewRunner : IDisposable
         _monitors = new MonitorService();
         _cache = new GlyphBitmapCache();
         _overlay = new OverlayManager(_monitors, _cache, _config);
+
+        // Preview mode has no real track or cover: while 封面取色 is on, the
+        // lines and preview use the built-in 演示封面调色板.
+        _overlay.SetCoverPalette(DemoCoverPalette.Default);
 
         _lineTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(LineIntervalMs) };
         _lineTimer.Tick += OnLineTick;
