@@ -27,6 +27,32 @@ public class LineCompositorTests
     }
 
     [StaFact]
+    public void PerFrameMatrixOverride_ReplacesThePlanMatrix()
+    {
+        var bitmap = CreateBitmap(4, 4, white: true);
+        var compositor = new LineCompositor(16, 16);
+        var pixels = new byte[16 * 16 * 4];
+        var shifted = Matrix3D.Identity;
+        shifted.Translate(new Vector3D(6, 2, 0));
+
+        compositor.Render(
+            pixels,
+            16 * 4,
+            CreateGlyphPlan(bitmap),
+            CreateGlyphSample(),
+            dpiScale: 1,
+            surfaceOpacity: 1,
+            planeToWindowOverride: shifted);
+
+        // The quad follows the override matrix instead of the plan's identity.
+        AssertPixel(pixels, 16, 0, 0, 0, 0, 0, 0);
+        AssertPixel(pixels, 16, 5, 2, 0, 0, 0, 0);
+        AssertPixel(pixels, 16, 6, 2, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 9, 5, 255, 255, 255, 255);
+        AssertPixel(pixels, 16, 10, 5, 0, 0, 0, 0);
+    }
+
+    [StaFact]
     public void DpiScaleTwo_ExpandsTheQuadToDevicePixels()
     {
         var bitmap = CreateBitmap(4, 4, white: true);

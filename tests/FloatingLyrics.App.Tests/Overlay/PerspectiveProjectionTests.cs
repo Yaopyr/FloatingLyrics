@@ -201,6 +201,141 @@ public class PerspectiveProjectionTests
             "Different seeds should resolve different pivots.");
     }
 
+    [Fact]
+    public void ParallaxPose_CursorOnTheRight_RecedesTheRightEdge()
+    {
+        // The visible lyric rect is the layout rect (0, 0, 300, 120); the pivot
+        // sits at its centre so the edge heights are directly comparable.
+        const double width = 300;
+        const double height = 120;
+        const double exitMargin = 112;
+        var rest = PerspectiveLayout.RestPose(0.6);
+
+        Matrix3D MatrixFor(double cursorX)
+        {
+            var pose = PerspectiveLayout.ParallaxPose(rest, 30, 20, cursorX, height / 2, 0, 0, width, height);
+            return PerspectiveProjection.CreateMatrix(
+                width, height, width, width + exitMargin * 2, height + exitMargin * 2, pose, width / 2, height / 2);
+        }
+
+        // Cursor on the right edge: the right side is "further away", so it is
+        // foreshortened (shorter on screen) while the left side grows.
+        var right = MatrixFor(width);
+        Assert.True(
+            EdgeHeight(right, width, height) < EdgeHeight(right, 0, height) - 1e-6,
+            $"Cursor right must recede the right edge: left={EdgeHeight(right, 0, height)}, "
+            + $"right={EdgeHeight(right, width, height)}.");
+
+        // Mirrored cursor on the left edge recedes the left edge instead.
+        var left = MatrixFor(0);
+        Assert.True(
+            EdgeHeight(left, 0, height) < EdgeHeight(left, width, height) - 1e-6,
+            $"Cursor left must recede the left edge: left={EdgeHeight(left, 0, height)}, "
+            + $"right={EdgeHeight(left, width, height)}.");
+    }
+
+    [Fact]
+    public void ParallaxPose_CursorAboveOrBelow_RecedesThatHorizontalEdge()
+    {
+        const double width = 300;
+        const double height = 120;
+        const double exitMargin = 112;
+        var rest = PerspectiveLayout.RestPose(0.6);
+
+        Matrix3D MatrixFor(double cursorY)
+        {
+            var pose = PerspectiveLayout.ParallaxPose(rest, 30, 20, width / 2, cursorY, 0, 0, width, height);
+            return PerspectiveProjection.CreateMatrix(
+                width, height, width, width + exitMargin * 2, height + exitMargin * 2, pose, width / 2, height / 2);
+        }
+
+        // Cursor on the top edge: the top recedes (narrower), the bottom grows.
+        var above = MatrixFor(0);
+        Assert.True(
+            EdgeWidth(above, 0, width) < EdgeWidth(above, height, width) - 1e-6,
+            $"Cursor above must recede the top edge: top={EdgeWidth(above, 0, width)}, "
+            + $"bottom={EdgeWidth(above, height, width)}.");
+
+        // Cursor on the bottom edge: the bottom recedes, the top grows.
+        var below = MatrixFor(height);
+        Assert.True(
+            EdgeWidth(below, height, width) < EdgeWidth(below, 0, width) - 1e-6,
+            $"Cursor below must recede the bottom edge: top={EdgeWidth(below, 0, width)}, "
+            + $"bottom={EdgeWidth(below, height, width)}.");
+    }
+
+    [Fact]
+    public void ParallaxPose_CursorAtTheCentre_IsTheFlatRestPose()
+    {
+        var rest = PerspectiveLayout.RestPose(0.6);
+        var pose = PerspectiveLayout.ParallaxPose(rest, 30, 20, 150, 60, 0, 0, 300, 120);
+        Assert.Equal(rest, pose);
+
+        var matrix = PerspectiveProjection.CreateMatrix(300, 120, 300, 300 + 224, 120 + 224, pose, 150, 60);
+        (double X, double Y)[] corners = [(0, 0), (300, 0), (300, 120), (0, 120)];
+        foreach (var (x, y) in corners)
+        {
+            var projected = Project(matrix, x, y);
+            Assert.Equal(x, projected.X, 9);
+            Assert.Equal(y, projected.Y, 9);
+        }
+    }
+
+    [Fact]
+    public void ExtremeComposedPose_KeepsEveryContentCornerInFrontOfTheEye()
+    {
+        // Dual-switch worst case: a positive random base at the slider limit
+        // plus the full mouse increment reaches 1.5x the limit per axis.
+        var basePose = new PerspectivePose(60, -40, 20, 1);
+        var pose = PerspectiveLayout.Compose(basePose, 60, 40, 1, 1, 1);
+        Assert.Equal(90, pose.YawDegrees, 9);
+        Assert.Equal(-60, pose.PitchDegrees, 9);
+
+        const double width = 320;
+        const double height = 96;
+        const double exitMargin = 112;
+        var matrix = PerspectiveProjection.CreateMatrix(
+            width,
+            height,
+            width,
+            width + exitMargin * 2,
+            height + exitMargin * 2,
+            pose,
+            width * 0.2,
+            height * 0.8);
+        var content = new Rect(0, 0, width, height);
+        var bounds = PerspectiveProjection.ProjectBounds(matrix, content);
+
+        Assert.True(double.IsFinite(bounds.Width) && bounds.Width > 0);
+        Assert.True(double.IsFinite(bounds.Height) && bounds.Height > 0);
+
+        Point[] corners = [content.TopLeft, content.TopRight, content.BottomRight, content.BottomLeft];
+        foreach (var corner in corners)
+        {
+            var projected = matrix.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+            Assert.True(projected.W > 0, $"Corner ({corner.X}, {corner.Y}) fell behind the eye.");
+            var x = projected.X / projected.W;
+            var y = projected.Y / projected.W;
+            Assert.True(double.IsFinite(x) && double.IsFinite(y));
+            Assert.InRange(x, bounds.Left - 1e-6, bounds.Right + 1e-6);
+            Assert.InRange(y, bounds.Top - 1e-6, bounds.Bottom + 1e-6);
+        }
+    }
+
+    private static double EdgeHeight(Matrix3D matrix, double x, double height)
+    {
+        var top = Project(matrix, x, 0);
+        var bottom = Project(matrix, x, height);
+        return Math.Abs(bottom.Y - top.Y);
+    }
+
+    private static double EdgeWidth(Matrix3D matrix, double y, double width)
+    {
+        var left = Project(matrix, 0, y);
+        var right = Project(matrix, width, y);
+        return Math.Abs(right.X - left.X);
+    }
+
     private static Point Project(Matrix3D matrix, double x, double y)
     {
         var projected = matrix.Transform(new Point4D(x, y, 0, 1));

@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
@@ -131,6 +133,67 @@ public class LinePreparationTests
         Assert.True(
             limitedPlan.Plan.ContentSize.Width < widePlan.Plan.ContentSize.Width,
             "Expected the smaller width budget to produce a narrower line.");
+    }
+
+    [StaFact]
+    public void Plan_WithOnlyPerspectiveParallax_LongLineStaysInsideTheWidthLimitAndEnvelope()
+    {
+        const double dpiScale = 1.0;
+        const double safety = 4;
+        var config = CreateConfig();
+        config.Animation.PerspectiveParallax = true;
+        config.Animation.PerspectiveYawMax = 30;
+        config.Animation.PerspectivePitchMax = 20;
+        config.Animation.PerspectiveStrength = 0.6;
+        config.Layout.MaxWidthRatio = 0.3;
+        var line = CreateLine(new string('歌', 24));
+
+        var plan = LinePreparation.Plan(
+            line, 0, config, dpiScale, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
+
+        Assert.True(plan.Plan.PerspectiveEnabled);
+        Assert.Equal(24, plan.Plan.Glyphs.Count);
+
+        // The width fit measures the envelope content, so even the worst-case
+        // mouse tilt stays inside the configured width budget.
+        var contentLimit = LineFit.ContentLimit(
+            WorkArea.Width * config.Layout.MaxWidthRatio,
+            WorkArea.Width,
+            LinePreparation.PaddingPixels(dpiScale));
+        Assert.True(
+            plan.Plan.ContentSize.Width * dpiScale <= contentLimit + 1e-6,
+            $"Expected content width {plan.Plan.ContentSize.Width * dpiScale} to stay within {contentLimit}.");
+
+        double[] directions = [-1, -0.5, 0, 0.5, 1];
+        foreach (var horizontal in directions)
+        {
+            foreach (var vertical in directions)
+            {
+                var pose = PerspectiveLayout.Compose(
+                    plan.Plan.BasePose,
+                    config.Animation.PerspectiveYawMax,
+                    config.Animation.PerspectivePitchMax,
+                    horizontal,
+                    vertical,
+                    1);
+                var matrix = PerspectiveProjection.BuildPlaneToWindow(plan.Plan, pose);
+                var content = new Rect(
+                    plan.Plan.PlaneMarginX,
+                    plan.Plan.PlaneMarginY,
+                    plan.Plan.LayoutWidth,
+                    plan.Plan.LayoutHeight);
+                Point[] corners = [content.TopLeft, content.TopRight, content.BottomRight, content.BottomLeft];
+                foreach (var corner in corners)
+                {
+                    var projected = matrix.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+                    Assert.True(projected.W > 0);
+                    var x = projected.X / projected.W;
+                    var y = projected.Y / projected.W;
+                    Assert.InRange(x, safety - 1e-6, plan.Plan.ContentSize.Width - safety + 1e-6);
+                    Assert.InRange(y, safety - 1e-6, plan.Plan.ContentSize.Height - safety + 1e-6);
+                }
+            }
+        }
     }
 
     [Fact]

@@ -148,6 +148,25 @@ public class ParallaxMotionTests
     }
 
     [Fact]
+    public void Reset_DropsTheTiltBackToTheBasePose()
+    {
+        var plan = CreatePlan(new Rect(50, 30, 100, 40));
+        var motion = new ParallaxMotion(plan, CreateAnimation());
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, dpiScale: 1.0);
+        Assert.True(motion.Advance());
+        Assert.NotEqual(PerspectiveLayout.RestPose(Strength), motion.Current);
+
+        motion.Reset();
+
+        Assert.Equal(PerspectiveLayout.RestPose(Strength), motion.Current);
+        Assert.Equal(PerspectiveLayout.RestPose(Strength), motion.Target);
+        Assert.False(motion.NeedsFrame);
+        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+    }
+
+    [Fact]
     public void MotionWithoutTheParallaxSwitch_IgnoresTheCursor()
     {
         var plan = CreatePlan(new Rect(50, 30, 100, 40));

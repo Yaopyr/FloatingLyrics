@@ -179,7 +179,7 @@ public class LineLayoutTests
     }
 
     [StaFact]
-    public void PerspectiveParallaxOnly_KeepsTheFlatLayoutStaticPosition()
+    public void PerspectiveParallaxOnly_KeepsTheStaticPositionCenteredAndSymmetricallyPadded()
     {
         var style = CreateStyle();
         var flat = BuildLinePlan(
@@ -196,37 +196,44 @@ public class LineLayoutTests
         var flatLayout = LayoutRectInWindow(flat);
         var parallaxLayout = LayoutRectInWindow(parallax);
 
-        // Both paths put the layout rect at the safety border and fill the
-        // content box symmetrically; the flat line does not jump or clip.
-        Assert.Equal(Safety, flatLayout.Left, 6);
-        Assert.Equal(Safety, parallaxLayout.Left, 6);
-        Assert.Equal(Safety, parallaxLayout.Top, 6);
-        Assert.Equal(parallax.ContentSize.Width - Safety, parallaxLayout.Right, 6);
-        Assert.Equal(parallax.ContentSize.Height - Safety, parallaxLayout.Bottom, 6);
-        Assert.InRange(Math.Abs(parallax.ContentSize.Width - flat.ContentSize.Width), 0, 2.0);
-        Assert.InRange(Math.Abs(parallax.ContentSize.Height - flat.ContentSize.Height), 0, 2.0);
+        // Without mouse influence the projected layout is the flat rect. The
+        // envelope only adds the same margin on both sides, so the resting text
+        // keeps the flat line's centre on the window content.
+        Assert.Equal(flat.ContentSize.Width / 2, (flatLayout.Left + flatLayout.Right) / 2, 6);
+        Assert.Equal(flat.ContentSize.Height / 2, (flatLayout.Top + flatLayout.Bottom) / 2, 6);
+        Assert.Equal(parallax.ContentSize.Width / 2, (parallaxLayout.Left + parallaxLayout.Right) / 2, 6);
+        Assert.Equal(parallax.ContentSize.Height / 2, (parallaxLayout.Top + parallaxLayout.Bottom) / 2, 6);
+
+        // The envelope slack is split symmetrically around the base layout.
+        Assert.Equal(parallaxLayout.Left - Safety, parallax.ContentSize.Width - Safety - parallaxLayout.Right, 6);
+        Assert.Equal(parallaxLayout.Top - Safety, parallax.ContentSize.Height - Safety - parallaxLayout.Bottom, 6);
+        Assert.True(parallaxLayout.Left > Safety);
+        Assert.True(parallaxLayout.Top > Safety);
+
+        // The base layout keeps its flat size (the 2x texture is sampled back
+        // down to DIPs, so only bitmap rounding differs); the envelope grew.
+        Assert.InRange(Math.Abs(flatLayout.Width - parallaxLayout.Width), 0, 2.5);
+        Assert.InRange(Math.Abs(flatLayout.Height - parallaxLayout.Height), 0, 2.5);
+        Assert.True(parallax.ContentSize.Width > flat.ContentSize.Width);
+        Assert.True(parallax.ContentSize.Height > flat.ContentSize.Height);
     }
 
     [StaFact]
-    public void PerspectiveParallaxOnly_WithMotion_StaysAtTheFlatLayoutPosition()
+    public void PerspectiveParallaxOnly_WithMotion_KeepsTheBaseLayoutCenteredInTheEnvelope()
     {
         var style = CreateStyle();
-        var flat = BuildLinePlan(
-            CreateLine("你好世界"),
-            style,
-            CreateAnimation(perspective3D: false, floatAmplitude: 6, shakeAmplitude: 2),
-            motionAllowed: true);
         var parallax = BuildLinePlan(
             CreateLine("你好世界"),
             style,
             CreateAnimation(perspectiveParallax: true, floatAmplitude: 6, shakeAmplitude: 2),
             motionAllowed: true);
 
-        var flatLayout = LayoutRectInWindow(flat);
         var parallaxLayout = LayoutRectInWindow(parallax);
 
-        Assert.InRange(Math.Abs(parallaxLayout.Left - flatLayout.Left), 0, 0.5);
-        Assert.InRange(Math.Abs(parallaxLayout.Top - flatLayout.Top), 0, 0.5);
+        Assert.Equal(parallax.ContentSize.Width / 2, (parallaxLayout.Left + parallaxLayout.Right) / 2, 6);
+        Assert.Equal(parallax.ContentSize.Height / 2, (parallaxLayout.Top + parallaxLayout.Bottom) / 2, 6);
+        Assert.True(parallaxLayout.Left > Safety);
+        Assert.True(parallaxLayout.Top > Safety);
         AssertContentCornersInside(parallax);
     }
 
@@ -255,7 +262,7 @@ public class LineLayoutTests
     }
 
     [StaFact]
-    public void PerspectiveParallaxAlongsidePerspective3D_LeavesTheLayoutUnchanged()
+    public void PerspectiveParallaxAlongsidePerspective3D_KeepsTheRandomBasePoseAndOnlyAddsEnvelopeSlack()
     {
         var style = CreateStyle();
         var animation3D = CreateAnimation(perspective3D: true, jitterPixels: 2, jitterDegrees: 4);
@@ -266,19 +273,134 @@ public class LineLayoutTests
             animation3D with { PerspectiveParallax = true },
             motionAllowed: false);
 
+        // Enabling parallax adds no random draw and replaces nothing: same
+        // texture scale, same glyphs, same random base pose.
         Assert.Equal(only3D.TextureScale, both.TextureScale);
         Assert.Equal(only3D.PlaneWidth, both.PlaneWidth, 6);
         Assert.Equal(only3D.LayoutWidth, both.LayoutWidth, 6);
-        Assert.Equal(only3D.ContentSize.Width, both.ContentSize.Width, 9);
-        Assert.Equal(only3D.ContentSize.Height, both.ContentSize.Height, 9);
-
-        var onlyCorners = ProjectLayoutCorners(only3D);
-        var bothCorners = ProjectLayoutCorners(both);
-        for (var i = 0; i < onlyCorners.Length; i++)
+        Assert.Equal(only3D.Glyphs.Count, both.Glyphs.Count);
+        for (var i = 0; i < only3D.Glyphs.Count; i++)
         {
-            Assert.Equal(onlyCorners[i].X, bothCorners[i].X, 9);
-            Assert.Equal(onlyCorners[i].Y, bothCorners[i].Y, 9);
+            Assert.Equal(only3D.Glyphs[i].Left, both.Glyphs[i].Left, 6);
+            Assert.Equal(only3D.Glyphs[i].Top, both.Glyphs[i].Top, 6);
         }
+
+        Assert.Equal(only3D.BasePose.YawDegrees, both.BasePose.YawDegrees, 9);
+        Assert.Equal(only3D.BasePose.PitchDegrees, both.BasePose.PitchDegrees, 9);
+        Assert.Equal(only3D.BasePose.RollDegrees, both.BasePose.RollDegrees, 9);
+        Assert.Equal(only3D.BasePose.PerspectiveStrength, both.BasePose.PerspectiveStrength, 9);
+
+        // The only layout difference is the worst-case mouse envelope.
+        Assert.True(both.ContentSize.Width > only3D.ContentSize.Width);
+        Assert.True(both.ContentSize.Height > only3D.ContentSize.Height);
+        AssertContentCornersInside(both);
+
+        // The random base pose still projects to its original size, now centred
+        // in the enlarged content box so the resting line does not jump.
+        var bothLayout = LayoutRectInWindow(both);
+        Assert.Equal(both.ContentSize.Width / 2, (bothLayout.Left + bothLayout.Right) / 2, 6);
+        Assert.Equal(both.ContentSize.Height / 2, (bothLayout.Top + bothLayout.Bottom) / 2, 6);
+        Assert.Equal(only3D.ContentSize.Width - Safety * 2, bothLayout.Width, 6);
+        Assert.Equal(only3D.ContentSize.Height - Safety * 2, bothLayout.Height, 6);
+    }
+
+    [StaFact]
+    public void PerspectiveParallaxOnly_EnvelopeCoversEveryAllowedPose()
+    {
+        var animation = CreateAnimation(
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            perspectiveParallax: true,
+            perspectiveStrength: 1) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+        };
+        var plan = BuildLinePlan(CreateLine("你好世界"), CreateStyle(), animation, motionAllowed: true);
+
+        Assert.True(plan.PerspectiveEnabled);
+        Assert.Equal(0, plan.BasePose.YawDegrees, 9);
+        Assert.Equal(0, plan.BasePose.PitchDegrees, 9);
+
+        // Sample the reachable normalised cursor square on a grid that does not
+        // line up with the envelope's own samples, including every extreme.
+        const int steps = 24;
+        for (var i = 0; i <= steps; i++)
+        {
+            var horizontal = -1 + 2.0 * i / steps;
+            for (var j = 0; j <= steps; j++)
+            {
+                var vertical = -1 + 2.0 * j / steps;
+                var pose = PerspectiveLayout.Compose(plan.BasePose, 60, 40, horizontal, vertical, 1);
+                AssertProjectedContentInside(plan, pose);
+            }
+        }
+    }
+
+    [StaFact]
+    public void PerspectiveParallaxOnly_KeepsTheBaseProjectionCenteredAndDerivesThePerFrameMatrix()
+    {
+        var animation = CreateAnimation(
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            perspectiveParallax: true,
+            perspectiveStrength: 0.6) with
+        {
+            PerspectiveYawMax = 30,
+            PerspectivePitchMax = 20,
+        };
+        var plan = BuildLinePlan(CreateLine("你好世界"), CreateStyle(), animation, motionAllowed: true);
+
+        Assert.True(plan.PerspectiveEnabled);
+
+        // The per-frame matrix rebuilt from the stored metadata at the base pose
+        // is the layout matrix: nothing moves until the mouse does.
+        var rebuilt = PerspectiveProjection.BuildPlaneToWindow(plan, plan.BasePose);
+        AssertMatricesEqual(plan.PlaneToWindow, rebuilt, 9);
+
+        // The visible lyric rect is the base-projected layout rect in content
+        // DIPs, centred on the content box.
+        Assert.Equal(plan.LayoutWidth / plan.TextureScale, plan.VisibleRectDip.Width, 6);
+        Assert.Equal(plan.LayoutHeight / plan.TextureScale, plan.VisibleRectDip.Height, 6);
+        Assert.Equal(plan.ContentSize.Width / 2, plan.VisibleRectDip.X + plan.VisibleRectDip.Width / 2, 6);
+        Assert.Equal(plan.ContentSize.Height / 2, plan.VisibleRectDip.Y + plan.VisibleRectDip.Height / 2, 6);
+
+        // The base projection is centred with the envelope slack split evenly.
+        var layout = LayoutRectInWindow(plan);
+        Assert.Equal(plan.ContentSize.Width / 2, (layout.Left + layout.Right) / 2, 6);
+        Assert.Equal(plan.ContentSize.Height / 2, (layout.Top + layout.Bottom) / 2, 6);
+        Assert.Equal(layout.Left - Safety, plan.ContentSize.Width - Safety - layout.Right, 6);
+        Assert.Equal(layout.Top - Safety, plan.ContentSize.Height - Safety - layout.Bottom, 6);
+        Assert.True(layout.Left > Safety);
+        Assert.True(layout.Top > Safety);
+    }
+
+    [StaFact]
+    public void Perspective3DOnly_RebuildsTheLayoutMatrixFromTheBasePose()
+    {
+        var plan = BuildLinePlan(
+            CreateLine("你好世界"),
+            CreateStyle(),
+            CreateAnimation(perspective3D: true, floatAmplitude: 6, shakeAmplitude: 2),
+            motionAllowed: true);
+
+        Assert.True(plan.PerspectiveEnabled);
+        var rebuilt = PerspectiveProjection.BuildPlaneToWindow(plan, plan.BasePose);
+        AssertMatricesEqual(plan.PlaneToWindow, rebuilt, 9);
+    }
+
+    [StaFact]
+    public void FlatLayout_HasNoPerFrameProjectionOverride()
+    {
+        var plan = BuildLinePlan(
+            CreateLine("你好"),
+            CreateStyle(),
+            CreateAnimation(perspective3D: false, perspectiveParallax: false),
+            motionAllowed: false);
+
+        Assert.False(plan.PerspectiveEnabled);
+        var rebuilt = PerspectiveProjection.BuildPlaneToWindow(plan, plan.BasePose);
+        AssertMatricesEqual(plan.PlaneToWindow, rebuilt, 9);
     }
 
     [StaFact]
@@ -627,6 +749,58 @@ public class LineLayoutTests
             MapPlanePoint(plan.PlaneToWindow, new Point(right, bottom)),
             MapPlanePoint(plan.PlaneToWindow, new Point(left, bottom)),
         ];
+    }
+
+    private static void AssertProjectedContentInside(LineLayoutPlan plan, PerspectivePose pose)
+    {
+        var matrix = PerspectiveProjection.BuildPlaneToWindow(plan, pose);
+        var content = new Rect(plan.PlaneMarginX, plan.PlaneMarginY, plan.LayoutWidth, plan.LayoutHeight);
+        Point[] corners =
+        [
+            content.TopLeft,
+            content.TopRight,
+            content.BottomRight,
+            content.BottomLeft,
+        ];
+
+        foreach (var corner in corners)
+        {
+            var projected = matrix.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+            Assert.True(
+                projected.W > 0,
+                $"Pose ({pose.YawDegrees}, {pose.PitchDegrees}): corner ({corner.X}, {corner.Y}) fell behind the eye.");
+
+            var x = projected.X / projected.W;
+            var y = projected.Y / projected.W;
+            Assert.InRange(
+                x,
+                Safety - 1e-6,
+                plan.ContentSize.Width - Safety + 1e-6);
+            Assert.InRange(
+                y,
+                Safety - 1e-6,
+                plan.ContentSize.Height - Safety + 1e-6);
+        }
+    }
+
+    private static void AssertMatricesEqual(Matrix3D expected, Matrix3D actual, int precision)
+    {
+        Assert.Equal(expected.M11, actual.M11, precision);
+        Assert.Equal(expected.M12, actual.M12, precision);
+        Assert.Equal(expected.M13, actual.M13, precision);
+        Assert.Equal(expected.M14, actual.M14, precision);
+        Assert.Equal(expected.M21, actual.M21, precision);
+        Assert.Equal(expected.M22, actual.M22, precision);
+        Assert.Equal(expected.M23, actual.M23, precision);
+        Assert.Equal(expected.M24, actual.M24, precision);
+        Assert.Equal(expected.M31, actual.M31, precision);
+        Assert.Equal(expected.M32, actual.M32, precision);
+        Assert.Equal(expected.M33, actual.M33, precision);
+        Assert.Equal(expected.M34, actual.M34, precision);
+        Assert.Equal(expected.OffsetX, actual.OffsetX, precision);
+        Assert.Equal(expected.OffsetY, actual.OffsetY, precision);
+        Assert.Equal(expected.OffsetZ, actual.OffsetZ, precision);
+        Assert.Equal(expected.M44, actual.M44, precision);
     }
 
     private static Point MapPlanePoint(Matrix3D planeToWindow, Point point)

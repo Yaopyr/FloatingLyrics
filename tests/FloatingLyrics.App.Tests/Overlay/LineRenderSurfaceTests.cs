@@ -66,6 +66,24 @@ public class LineRenderSurfaceTests
     }
 
     [Fact]
+    public void Invalidate_RequestsTheNextPresentWithoutTouchingTheFrameVersion()
+    {
+        var presenter = new FakeLayerPresenter(400 * 200 * 4);
+        using var surface = new LineRenderSurface(new Size(200, 100), dpi: 2, presenter);
+        surface.PlaceAt(new PixelRect(12, 34, 400, 200));
+        surface.Present(1, frameVersion: 3);
+        Assert.False(surface.NeedsPresent(frameVersion: 3));
+
+        // Per-frame pose changes (mouse parallax) mark the pixels stale while
+        // the timeline version stays untouched.
+        surface.Invalidate();
+
+        Assert.True(surface.NeedsPresent(frameVersion: 3));
+        Assert.True(surface.Present(1, frameVersion: 3));
+        Assert.False(surface.NeedsPresent(frameVersion: 3));
+    }
+
+    [Fact]
     public void Present_AlwaysCallsThePresenter()
     {
         // The skip decision lives in NeedsPresent. A called Present must upload
