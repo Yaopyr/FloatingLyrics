@@ -3,12 +3,14 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Windows;
+using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Placement;
+using Point = System.Windows.Point;
 
 namespace FloatingLyrics.App.Settings.Stage;
 
@@ -45,6 +47,7 @@ internal sealed class StageRenderer : IDisposable
     private readonly GlyphBitmapCache _cache = new(GlyphCacheBudget);
     private readonly TextMeasurer _measurer = new();
     private readonly Action<string> _logInfo;
+    private readonly Func<Point?>? _stageCursor;
     private readonly List<Slot> _slots = [];
 
     private readonly Stopwatch _frameWatch = new();
@@ -57,7 +60,18 @@ internal sealed class StageRenderer : IDisposable
     private double _smoothedFrameMs;
     private bool _disposed;
 
-    internal StageRenderer(int pixelWidth, int pixelHeight, Action<string>? logInfo = null)
+    /// <param name="stageCursor">
+    /// Optional source of the cursor position in virtual stage DIPs
+    /// (1280x720). It is consulted at most once per <see cref="RenderFrame"/>
+    /// and only while <see cref="AnimationConfig.PerspectiveParallax"/> is on
+    /// and at least one slot listens to it; tests inject a fixed point, the
+    /// settings view maps the real cursor into the virtual stage.
+    /// </param>
+    internal StageRenderer(
+        int pixelWidth,
+        int pixelHeight,
+        Action<string>? logInfo = null,
+        Func<Point?>? stageCursor = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pixelWidth, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(pixelHeight, 1);
@@ -65,6 +79,7 @@ internal sealed class StageRenderer : IDisposable
         _pixelWidth = pixelWidth;
         _pixelHeight = pixelHeight;
         _logInfo = logInfo ?? (message => AppLog.Info(message));
+        _stageCursor = stageCursor;
     }
 
     /// <summary>Budget of the stage-owned glyph cache, exposed for the test.</summary>
@@ -83,13 +98,30 @@ internal sealed class StageRenderer : IDisposable
     internal int FirstLineSampleIndex => _slots.Count == 0 ? -1 : _slots[0].SampleIndex;
 
     /// <summary>
-    /// True while at least one line still animates or has not been presented
-    /// since its last mutation. Does not account for due scheduled transitions,
-    /// which <see cref="RenderFrame"/> also checks.
+    /// Visible lyric rect of a slot in virtual stage DIPs (surface anchor plus
+    /// the transparent border plus the layout's visible rect), exposed for the
+    /// test and for the cursor mapping.
+    /// </summary>
+    internal Rect VisibleRectOfSlot(int index) => VisibleRectOf(_slots[index]);
+
+    /// <summary>
+    /// Current mouse-parallax pose of a slot, exposed for the test so it can
+    /// tell "no tilt" apart from "tilted by the cursor".
+    /// </summary>
+    internal PerspectivePose ParallaxPoseOfSlot(int index) => _slots[index].Parallax.Current;
+
+    /// <summary>
+    /// True while at least one line still animates, has not been presented
+    /// since its last mutation, or its parallax pose still owes a frame. Does
+    /// not account for due scheduled transitions, which <see cref="RenderFrame"/>
+    /// also checks.
     /// </summary>
     internal bool NeedsFrame =>
         _slots.Any(slot =>
-            slot.Timeline.HasActiveFrame || slot.Timeline.FrameVersion != slot.LastRenderedVersion);
+            slot.Timeline.HasActiveFrame
+            || slot.Timeline.FrameVersion != slot.LastRenderedVersion
+            || slot.Parallax.NeedsFrame
+            || slot.ParallaxVersion != slot.LastComposedParallaxVersion);
 
     /// <summary>
     /// Rebuilds every slot for the current configuration, one slot per
@@ -194,6 +226,11 @@ internal sealed class StageRenderer : IDisposable
             throw new ArgumentException("The target is smaller than its pixel size.", nameof(target));
         }
 
+        // Feed this frame's cursor into every listening line before asking
+        // whether anything changed: a cursor that entered the influence zone
+        // is exactly what wakes an otherwise idle stage.
+        UpdateParallaxTargets();
+
         if (!NeedsRender(now))
         {
             return false;
@@ -213,6 +250,18 @@ internal sealed class StageRenderer : IDisposable
         foreach (var slot in _slots)
         {
             Advance(slot, now);
+        }
+
+        // Mouse parallax only swaps the projection matrix for this frame; the
+        // layout, the baked glyphs and the surface size stay untouched. A pose
+        // change bumps the slot's parallax version so the composite below and
+        // the next NeedsRender agree on what has been drawn.
+        foreach (var slot in _slots)
+        {
+            if (slot.Parallax.Advance(deltaSeconds))
+            {
+                slot.ParallaxVersion++;
+            }
         }
 
         foreach (var slot in _slots)
@@ -461,6 +510,12 @@ internal sealed class StageRenderer : IDisposable
             musicEnergy: null,
             MusicReactiveOptions.Disabled,
             line);
+        // Every rebuild starts the line at its layout pose: the parallax
+        // motion is born at the base pose, so no stale tilt survives a style
+        // change.
+        slot.Parallax = new ParallaxMotion(plan.Plan, plan.Animation);
+        slot.ParallaxVersion = 0;
+        slot.LastComposedParallaxVersion = 0;
         slot.Anchor = Place(slot, config);
         slot.LastRenderedVersion = -1;
         slot.LastSample = null;
@@ -575,13 +630,80 @@ internal sealed class StageRenderer : IDisposable
             if (slot.State == SlotState.PendingStart
                 || slot.Timeline.HasActiveFrame
                 || slot.Timeline.FrameVersion != slot.LastRenderedVersion
-                || HasDueEvent(slot, now))
+                || HasDueEvent(slot, now)
+                || slot.Parallax.NeedsFrame
+                || slot.ParallaxVersion != slot.LastComposedParallaxVersion)
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Samples the virtual-stage cursor at most once and hands every listening
+    /// slot its cursor in that slot's window-content DIPs: the slot's surface
+    /// sits at <c>Anchor</c> in the virtual stage and the content starts after
+    /// the transparent border (<c>OffsetX</c>/<c>OffsetY</c>), both in virtual
+    /// DIPs because the stage renders at dpi 1. Nothing — not even a cursor
+    /// read — happens while the switch is off, the stage has no slots or no
+    /// source was supplied.
+    /// </summary>
+    private void UpdateParallaxTargets()
+    {
+        if (_stageCursor is null || _slots.Count == 0 || !_config.Animation.PerspectiveParallax)
+        {
+            return;
+        }
+
+        var sampled = false;
+        Point? cursor = null;
+        foreach (var slot in _slots)
+        {
+            if (!slot.Parallax.Active)
+            {
+                continue;
+            }
+
+            if (!sampled)
+            {
+                sampled = true;
+                cursor = ReadStageCursor();
+            }
+
+            // A failed read (null) keeps the previous target, mirroring the
+            // desktop overlay skipping that frame.
+            if (cursor is { } position)
+            {
+                slot.Parallax.SetCursor(
+                    position.X - (slot.Anchor.X + slot.OffsetX),
+                    position.Y - (slot.Anchor.Y + slot.OffsetY));
+            }
+        }
+    }
+
+    private Point? ReadStageCursor()
+    {
+        try
+        {
+            return _stageCursor!();
+        }
+        catch (Exception ex)
+        {
+            _logInfo($"Stage cursor sampling failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static Rect VisibleRectOf(Slot slot)
+    {
+        var visible = slot.Plan.VisibleRectDip;
+        return new Rect(
+            slot.Anchor.X + slot.OffsetX + visible.X,
+            slot.Anchor.Y + slot.OffsetY + visible.Y,
+            visible.Width,
+            visible.Height);
     }
 
     private static bool HasDueEvent(Slot slot, TimeSpan now) => slot.State switch
@@ -744,6 +866,10 @@ internal sealed class StageRenderer : IDisposable
 
             var length = slot.Width * slot.Height * 4;
             var line = _scratch.AsSpan(0, length);
+
+            // Mouse parallax replaces only the projection matrix for this
+            // frame; an inactive line keeps the plan's own matrix (null).
+            Matrix3D? planeToWindow = slot.Parallax.Active ? slot.Parallax.PlaneToWindow : null;
             slot.Compositor.Render(
                 line,
                 slot.Width * 4,
@@ -752,7 +878,8 @@ internal sealed class StageRenderer : IDisposable
                 dpiScale: 1.0,
                 surfaceOpacity: slot.StyleOpacity,
                 offsetX: slot.OffsetX,
-                offsetY: slot.OffsetY);
+                offsetY: slot.OffsetY,
+                planeToWindowOverride: planeToWindow);
             slot.LastCompositeBounds = Composite(
                 stage,
                 line,
@@ -760,6 +887,7 @@ internal sealed class StageRenderer : IDisposable
                 slot.Height,
                 (int)Math.Round(slot.Anchor.X),
                 (int)Math.Round(slot.Anchor.Y));
+            slot.LastComposedParallaxVersion = slot.ParallaxVersion;
         }
     }
 
@@ -770,7 +898,12 @@ internal sealed class StageRenderer : IDisposable
         foreach (var slot in _slots)
         {
             var delta = slot.Timeline.FrameVersion - slot.LastRenderedVersion;
-            if (delta <= 0 && slot.Timeline.HasActiveFrame)
+            if (slot.ParallaxVersion != slot.LastComposedParallaxVersion)
+            {
+                delta += 1;
+            }
+
+            if (delta <= 0 && (slot.Timeline.HasActiveFrame || slot.Parallax.NeedsFrame))
             {
                 delta = 1;
             }
@@ -897,6 +1030,8 @@ internal sealed class StageRenderer : IDisposable
 
         public LineAnimationTimeline Timeline { get; set; } = null!;
 
+        public ParallaxMotion Parallax { get; set; } = null!;
+
         public int Width { get; set; }
 
         public int Height { get; set; }
@@ -924,6 +1059,12 @@ internal sealed class StageRenderer : IDisposable
         public ExitEffect? ExitEffect { get; set; }
 
         public int LastRenderedVersion { get; set; }
+
+        /// <summary>Bumped every time <see cref="Parallax"/> publishes a new pose.</summary>
+        public int ParallaxVersion { get; set; }
+
+        /// <summary>Parallax version the last composite of this slot used.</summary>
+        public int LastComposedParallaxVersion { get; set; }
 
         public LineSample? LastSample { get; set; }
 

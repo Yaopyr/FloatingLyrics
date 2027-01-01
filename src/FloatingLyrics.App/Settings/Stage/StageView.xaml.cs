@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
@@ -9,6 +10,7 @@ using FloatingLyrics.Core.Config;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
 using Pen = System.Windows.Media.Pen;
+using Point = System.Windows.Point;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using UserControl = System.Windows.Controls.UserControl;
 
@@ -366,8 +368,55 @@ public partial class StageView : UserControl, IDisposable
             PixelFormats.Pbgra32,
             null);
         StageImage.Source = _bitmap;
-        _renderer = new StageRenderer(_pixelWidth, _pixelHeight);
+        _renderer = new StageRenderer(_pixelWidth, _pixelHeight, stageCursor: ReadStageCursor);
         _rendererGeneration++;
+    }
+
+    /// <summary>
+    /// Maps a point in <see cref="StageLayer"/> DIPs to the renderer's virtual
+    /// 1280x720 stage DIPs. The layer is that virtual stage scaled to fit its
+    /// slot (same 16:9 ratio), so each axis scales by its own layer extent;
+    /// points outside the layer keep their signed offset so a cursor beyond the
+    /// stage still yields a coordinate for the distance check. Returns null
+    /// before the layer has a size.
+    /// </summary>
+    internal static Point? ToVirtualStagePoint(Point layerPoint, double layerWidth, double layerHeight)
+    {
+        if (!(layerWidth > 0) || !(layerHeight > 0))
+        {
+            return null;
+        }
+
+        return new Point(
+            layerPoint.X * StageRenderer.VirtualWidth / layerWidth,
+            layerPoint.Y * StageRenderer.VirtualHeight / layerHeight);
+    }
+
+    /// <summary>
+    /// Reads the real cursor for the stage parallax. <see cref="Mouse.GetPosition(UIElement)"/>
+    /// returns DIPs relative to <see cref="StageLayer"/> (WPF resolves the
+    /// screen position with the per-monitor DPI and the layer's placement) and
+    /// keeps returning a signed coordinate when the cursor is outside the
+    /// window, so the renderer's distance check — not the window bounds — decides
+    /// whether a line reacts. The renderer only calls this while the switch is
+    /// on; the check here keeps a disabled stage from touching the mouse at all.
+    /// </summary>
+    private Point? ReadStageCursor()
+    {
+        if (_disposed || !_config.Animation.PerspectiveParallax)
+        {
+            return null;
+        }
+
+        try
+        {
+            return ToVirtualStagePoint(Mouse.GetPosition(StageLayer), StageLayer.ActualWidth, StageLayer.ActualHeight);
+        }
+        catch (InvalidOperationException)
+        {
+            // No presentation source yet (e.g. while tearing down): skip frame.
+            return null;
+        }
     }
 
     private void ReleaseRenderer()

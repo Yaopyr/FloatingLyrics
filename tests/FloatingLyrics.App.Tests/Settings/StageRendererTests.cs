@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Windows;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Settings.Stage;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
 using Xunit.Abstractions;
+using Point = System.Windows.Point;
 
 namespace FloatingLyrics.App.Tests.Settings;
 
@@ -29,6 +32,64 @@ public class StageRendererTests
     /// </summary>
     private static StageRenderer CreateRenderer(int width = Width, int height = Height) =>
         new(width, height, _ => { });
+
+    /// <summary>
+    /// Renderer fed with a test-controlled cursor in virtual stage DIPs, plus
+    /// the no-op log hook so nothing lands in the user's log directory.
+    /// </summary>
+    private static StageRenderer CreateParallaxRenderer(Func<Point?> stageCursor, int width = Width, int height = Height) =>
+        new(width, height, _ => { }, stageCursor);
+
+    /// <summary>
+    /// One visible line with float/shake off and the mouse parallax switch on;
+    /// <paramref name="randomPerspective"/> picks single-on (flat base) or the
+    /// dual stack (random base pose).
+    /// </summary>
+    private static AppConfig CreateParallaxConfig(bool randomPerspective, int visibleLines = 1)
+    {
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = visibleLines;
+        config.Animation.FloatAmplitude = 0;
+        config.Animation.ShakeAmplitude = 0;
+        config.Animation.Perspective3D = randomPerspective;
+        config.Animation.PerspectiveParallax = true;
+        return config;
+    }
+
+    // The synthetic line finishes popping and the translation fade well before
+    // 5.5 s, and its hold phase runs past 6 s, so at 5.5 s only mouse parallax
+    // can still ask for a frame.
+    private static readonly TimeSpan HoldPhase = TimeSpan.FromSeconds(5.5);
+
+    private static void SettleRestingFrame(StageRenderer renderer, byte[] buffer, TimeSpan now)
+    {
+        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
+        var guard = 0;
+        while (renderer.RenderFrame(now, 0, buffer, Stride))
+        {
+            Assert.True(++guard < 20, "The stage did not settle into its hold phase.");
+        }
+    }
+
+    private static int ConvergeFrames(StageRenderer renderer, byte[] buffer, TimeSpan now, double deltaSeconds)
+    {
+        var steps = 0;
+        while (steps < 300 && renderer.RenderFrame(now, deltaSeconds, buffer, Stride))
+        {
+            steps++;
+        }
+
+        Assert.True(steps > 0, "Expected at least one frame to move the parallax pose.");
+        Assert.True(steps < 300, "The stage did not converge.");
+        return steps;
+    }
+
+    private static double Separation(Rect first, Rect second)
+    {
+        var dx = Math.Max(0, Math.Max(first.Left - second.Right, second.Left - first.Right));
+        var dy = Math.Max(0, Math.Max(first.Top - second.Bottom, second.Top - first.Bottom));
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
 
     [StaFact]
     public void FirstFrame_IsRenderedAndContainsVisiblePixels()
@@ -231,6 +292,211 @@ public class StageRendererTests
 
         Assert.False(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, Stride));
         Assert.Equal(snapshot, buffer);
+    }
+
+    [StaFact]
+    public void CursorInsideALine_TiltsSmoothlyTowardsItThenStopsAndReturnsFlat()
+    {
+        var config = CreateParallaxConfig(randomPerspective: false);
+        Point? cursor = null;
+        using var renderer = CreateParallaxRenderer(() => cursor);
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+        SettleRestingFrame(renderer, buffer, HoldPhase);
+
+        var basePose = renderer.ParallaxPoseOfSlot(0);
+        Assert.Equal(0, basePose.YawDegrees, 9);
+        Assert.Equal(0, basePose.PitchDegrees, 9);
+        var flat = (byte[])buffer.Clone();
+
+        // Cursor inside the visible rect at 90 % right and bottom: normalised
+        // (+0.8, +0.8) with proximity 1.
+        var rect = renderer.VisibleRectOfSlot(0);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+
+        var expectedYaw = 0.8 * 0.5 * config.Animation.PerspectiveYawMax;
+        var expectedPitch = -0.8 * 0.5 * config.Animation.PerspectivePitchMax;
+
+        var steps = 0;
+        var previousYaw = basePose.YawDegrees;
+        while (steps < 200 && renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride))
+        {
+            steps++;
+            var pose = renderer.ParallaxPoseOfSlot(0);
+            Assert.True(pose.YawDegrees >= previousYaw - 1e-9, "Yaw must approach the cursor monotonically.");
+            Assert.True(pose.YawDegrees <= expectedYaw + 1e-9, "Yaw must never overshoot the cursor target.");
+            previousYaw = pose.YawDegrees;
+        }
+
+        Assert.InRange(steps, 1, 199);
+        var tiltedPose = renderer.ParallaxPoseOfSlot(0);
+        Assert.Equal(expectedYaw, tiltedPose.YawDegrees, 6);
+        Assert.Equal(expectedPitch, tiltedPose.PitchDegrees, 6);
+        Assert.Equal(0, tiltedPose.RollDegrees, 9);
+        Assert.Equal(config.Animation.PerspectiveStrength, tiltedPose.PerspectiveStrength, 9);
+        Assert.NotEqual(flat, buffer);
+
+        // Converged onto a stationary cursor: the next frame is not composited
+        // and not a single byte of the buffer changes.
+        var tilted = (byte[])buffer.Clone();
+        Assert.False(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
+        Assert.Equal(tilted, buffer);
+
+        // The cursor leaves: the pose smooths back to the flat base and the
+        // resting image is identical to the no-cursor baseline again.
+        cursor = new Point(-4000, -4000);
+        var returnSteps = ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
+        Assert.InRange(returnSteps, 1, 199);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).YawDegrees, 6);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).PitchDegrees, 6);
+        Assert.Equal(flat, buffer);
+        Assert.False(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
+    }
+
+    [StaFact]
+    public void CursorOutsideTheInfluenceRadius_DoesNotTriggerAFrame()
+    {
+        var config = CreateParallaxConfig(randomPerspective: false);
+        Point? cursor = new Point(-4000, -4000);
+        var reads = 0;
+        using var renderer = CreateParallaxRenderer(() =>
+        {
+            reads++;
+            return cursor;
+        });
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+        SettleRestingFrame(renderer, buffer, HoldPhase);
+        var resting = (byte[])buffer.Clone();
+
+        var rect = renderer.VisibleRectOfSlot(0);
+
+        // 200 DIP beyond the right edge is outside the 160 DIP influence
+        // radius: the cursor is still sampled, but no frame is produced.
+        cursor = new Point(rect.Right + 200, rect.Top + rect.Height / 2);
+        var readsBefore = reads;
+        Assert.False(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
+        Assert.Equal(resting, buffer);
+        Assert.True(reads > readsBefore, "The far cursor must still be sampled to notice it coming closer.");
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).YawDegrees, 9);
+
+        // 80 DIP outside sits inside the fade band, so the line reacts.
+        cursor = new Point(rect.Right + 80, rect.Top + rect.Height / 2);
+        Assert.True(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
+        Assert.True(renderer.ParallaxPoseOfSlot(0).YawDegrees > 0);
+    }
+
+    [StaFact]
+    public void DualStack_AddsTheCursorIncrementToTheRandomPoseAndReturnsToIt()
+    {
+        var config = CreateParallaxConfig(randomPerspective: true);
+        Point? cursor = new Point(-4000, -4000);
+        using var renderer = CreateParallaxRenderer(() => cursor);
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+        SettleRestingFrame(renderer, buffer, HoldPhase);
+
+        var basePose = renderer.ParallaxPoseOfSlot(0);
+        Assert.True(Math.Abs(basePose.YawDegrees) > 1, "The random 3D base pose must not be flat.");
+        var randomBaseImage = (byte[])buffer.Clone();
+
+        var rect = renderer.VisibleRectOfSlot(0);
+        cursor = new Point(rect.Left + rect.Width * 0.9, rect.Top + rect.Height * 0.9);
+        ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
+
+        var yawCeiling = config.Animation.PerspectiveYawMax * 1.5;
+        var pitchCeiling = config.Animation.PerspectivePitchMax * 1.5;
+        var tiltedPose = renderer.ParallaxPoseOfSlot(0);
+        Assert.Equal(
+            Math.Clamp(basePose.YawDegrees + 0.8 * 0.5 * config.Animation.PerspectiveYawMax, -yawCeiling, yawCeiling),
+            tiltedPose.YawDegrees,
+            6);
+        Assert.Equal(
+            Math.Clamp(basePose.PitchDegrees - 0.8 * 0.5 * config.Animation.PerspectivePitchMax, -pitchCeiling, pitchCeiling),
+            tiltedPose.PitchDegrees,
+            6);
+        Assert.Equal(basePose.RollDegrees, tiltedPose.RollDegrees, 9);
+        Assert.Equal(basePose.PerspectiveStrength, tiltedPose.PerspectiveStrength, 9);
+        Assert.NotEqual(randomBaseImage, buffer);
+
+        // Leaving the stage returns to the line's random pose, not a flat plane.
+        cursor = new Point(-4000, -4000);
+        ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
+        var returned = renderer.ParallaxPoseOfSlot(0);
+        Assert.Equal(basePose.YawDegrees, returned.YawDegrees, 6);
+        Assert.Equal(basePose.PitchDegrees, returned.PitchDegrees, 6);
+        Assert.Equal(basePose.RollDegrees, returned.RollDegrees, 6);
+        Assert.Equal(randomBaseImage, buffer);
+        Assert.False(renderer.RenderFrame(HoldPhase, 0.04, buffer, Stride));
+    }
+
+    [StaFact]
+    public void TwoLines_ReactIndependentlyToTheSameCursor()
+    {
+        var config = CreateParallaxConfig(randomPerspective: false, visibleLines: 2);
+        Point? cursor = new Point(-4000, -4000);
+        using var renderer = CreateParallaxRenderer(() => cursor);
+        renderer.Rebuild(config);
+        var buffer = new byte[Stride * Height];
+        SettleRestingFrame(renderer, buffer, HoldPhase);
+
+        var first = renderer.VisibleRectOfSlot(0);
+        var second = renderer.VisibleRectOfSlot(1);
+        Assert.True(
+            Separation(first, second) > 160,
+            "The two visible rects must be farther apart than the 160 DIP influence radius.");
+        var resting = (byte[])buffer.Clone();
+
+        cursor = new Point(first.Left + first.Width * 0.9, first.Top + first.Height * 0.9);
+        ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
+
+        Assert.True(renderer.ParallaxPoseOfSlot(0).YawDegrees > 1);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(1).YawDegrees, 6);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(1).PitchDegrees, 6);
+        Assert.NotEqual(resting, buffer);
+
+        cursor = new Point(second.Left + second.Width * 0.1, second.Top + second.Height * 0.1);
+        ConvergeFrames(renderer, buffer, HoldPhase, 0.04);
+
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).YawDegrees, 6);
+        Assert.Equal(0, renderer.ParallaxPoseOfSlot(0).PitchDegrees, 6);
+        Assert.True(Math.Abs(renderer.ParallaxPoseOfSlot(1).YawDegrees) > 1);
+    }
+
+    [StaFact]
+    public void CursorIsOnlyReadWhenParallaxIsOnAndLinesExist()
+    {
+        var reads = 0;
+
+        // Switch off: the stage behaves as before and never consults the source.
+        var offConfig = AppConfig.CreateDefault();
+        offConfig.Layout.MaxVisibleLines = 1;
+        offConfig.Animation.FloatAmplitude = 0;
+        offConfig.Animation.ShakeAmplitude = 0;
+        offConfig.Animation.PerspectiveParallax = false;
+        using (var renderer = CreateParallaxRenderer(() =>
+        {
+            reads++;
+            return new Point(640, 360);
+        }))
+        {
+            renderer.Rebuild(offConfig);
+            var buffer = new byte[Stride * Height];
+            SettleRestingFrame(renderer, buffer, HoldPhase);
+            Assert.Equal(0, reads);
+        }
+
+        // Switch on, but no lines built yet: there is nothing to sample for.
+        using (var renderer = CreateParallaxRenderer(() =>
+        {
+            reads++;
+            return new Point(640, 360);
+        }))
+        {
+            var buffer = new byte[Stride * Height];
+            Assert.False(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
+            Assert.Equal(0, reads);
+        }
     }
 
     [StaFact]
