@@ -1071,14 +1071,78 @@ public class LineAnimationTimelineTests
     }
 
     [StaFact]
-    public void SetLineProgress_NullPosition_LeavesEveryGlyphDim()
+    public void SetLineProgress_NullPosition_ShowsWholeLineAtFullFill()
     {
+        // ADR-0010: with no usable playback position the whole line shows at
+        // normal brightness instead of holding every glyph hidden.
         var timeline = CreateTimeline(CreatePlan(2));
 
         timeline.SetLineProgress(null, null);
         var glyphs = timeline.Sample(Zero, 0).Glyphs;
 
-        Assert.All(glyphs, glyph => Assert.Equal(0, glyph.Fill, 9));
+        Assert.All(glyphs, glyph => Assert.Equal(1, glyph.Fill, 9));
+    }
+
+    [StaFact]
+    public void SetLineProgress_NullPosition_ShowsWholeLineEvenWhenWipeOn()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(4),
+            "AB",
+            null,
+            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
+        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: true);
+
+        timeline.SetLineProgress(line, null);
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
+
+        Assert.Equal(1, glyph.Fill, 9);
+        Assert.True(glyph.Visible);
+    }
+
+    [StaFact]
+    public void WordWipeDisabled_UnpoppedGlyph_RemainsHiddenUntilItsUnitPops()
+    {
+        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: false);
+
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
+
+        Assert.False(glyph.Visible);
+        Assert.Equal(0, glyph.Opacity, 9);
+    }
+
+    [StaFact]
+    public void WordWipeDisabled_PoppedGlyph_AppearsWholeAtFullFill()
+    {
+        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: false);
+
+        timeline.Pop(0, false, Zero);
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
+
+        Assert.True(glyph.Visible);
+        Assert.Equal(1, glyph.Opacity, 9);
+        Assert.Equal(1, glyph.Fill, 9);
+    }
+
+    [StaFact]
+    public void WordWipeDisabled_PositionChange_DoesNotHoldTheFrameLoop()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(4),
+            "AB",
+            null,
+            [new LyricUnit("AB", TimeSpan.Zero, false, TimeSpan.FromSeconds(4))]);
+        var timeline = CreateTimeline(CreatePlan(1), wordWipeEnabled: false);
+        timeline.Pop(0, false, Zero);
+
+        timeline.SetLineProgress(line, TimeSpan.Zero);
+        timeline.Sample(Zero, 0);
+        timeline.SetLineProgress(line, TimeSpan.FromSeconds(2));
+        timeline.Sample(TimeSpan.FromSeconds(2), 0);
+
+        Assert.False(timeline.HasActiveFrame);
     }
 
     [StaFact]
@@ -1184,8 +1248,9 @@ public class LineAnimationTimelineTests
         LineLayoutPlan plan,
         AnimationSettings? animation = null,
         bool motionAllowed = false,
-        int seed = 1234) =>
-        new(plan, animation ?? CreateAnimation(), motionAllowed, seed);
+        int seed = 1234,
+        bool wordWipeEnabled = true) =>
+        new(plan, animation ?? CreateAnimation(), motionAllowed, seed, wordWipeEnabled: wordWipeEnabled);
 
     private static LineLayoutPlan CreatePlan(
         int glyphCount,
