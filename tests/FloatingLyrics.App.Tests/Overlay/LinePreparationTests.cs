@@ -196,6 +196,101 @@ public class LinePreparationTests
         }
     }
 
+    [StaFact]
+    public void Plan_WithBothPerspectiveSwitches_LongLineStaysInsideTheWidthLimitAndEnvelope()
+    {
+        const double dpiScale = 1.0;
+        const double safety = 4;
+        var config = CreateConfig();
+        config.Animation.Perspective3D = true;
+        config.Animation.PerspectiveParallax = true;
+        config.Layout.MaxWidthRatio = 0.3;
+        var line = CreateLine(new string('歌', 24));
+
+        var plan = LinePreparation.Plan(
+            line, 0, config, dpiScale, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
+
+        // The whole line stays rendered (all 24 glyphs, possibly slightly
+        // shrunk by the fit) and the dual-switch envelope fits the width budget.
+        Assert.True(plan.Plan.PerspectiveEnabled);
+        Assert.Equal(24, plan.Plan.Glyphs.Count);
+        Assert.True(Math.Abs(plan.Plan.BasePose.YawDegrees) > 0);
+        Assert.True(plan.Plan.BasePose.PitchDegrees < 0);
+        Assert.InRange(plan.Style.FontSize, config.Appearance.FontSize * LinePreparation.MinFontScale - 1e-6, config.Appearance.FontSize + 1e-6);
+
+        var contentLimit = LineFit.ContentLimit(
+            WorkArea.Width * config.Layout.MaxWidthRatio,
+            WorkArea.Width,
+            LinePreparation.PaddingPixels(dpiScale));
+        Assert.True(
+            plan.Plan.ContentSize.Width * dpiScale <= contentLimit + 1e-6,
+            $"Expected content width {plan.Plan.ContentSize.Width * dpiScale} to stay within {contentLimit}.");
+
+        // Every allowed mouse pose keeps all four content corners in front of
+        // the eye and inside the reserved content box.
+        double[] directions = [-1, -0.5, 0, 0.5, 1];
+        foreach (var horizontal in directions)
+        {
+            foreach (var vertical in directions)
+            {
+                var pose = PerspectiveLayout.Compose(
+                    plan.Plan.BasePose,
+                    config.Animation.PerspectiveYawMax,
+                    config.Animation.PerspectivePitchMax,
+                    horizontal,
+                    vertical,
+                    1);
+                Assert.Equal(plan.Plan.BasePose.RollDegrees, pose.RollDegrees, 9);
+                Assert.Equal(plan.Plan.BasePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
+
+                var matrix = PerspectiveProjection.BuildPlaneToWindow(plan.Plan, pose);
+                var content = new Rect(
+                    plan.Plan.PlaneMarginX,
+                    plan.Plan.PlaneMarginY,
+                    plan.Plan.LayoutWidth,
+                    plan.Plan.LayoutHeight);
+                Point[] corners = [content.TopLeft, content.TopRight, content.BottomRight, content.BottomLeft];
+                foreach (var corner in corners)
+                {
+                    var projected = matrix.Transform(new Point4D(corner.X, corner.Y, 0, 1));
+                    Assert.True(projected.W > 0);
+                    var x = projected.X / projected.W;
+                    var y = projected.Y / projected.W;
+                    Assert.InRange(x, safety - 1e-6, plan.Plan.ContentSize.Width - safety + 1e-6);
+                    Assert.InRange(y, safety - 1e-6, plan.Plan.ContentSize.Height - safety + 1e-6);
+                }
+            }
+        }
+    }
+
+    [StaFact]
+    public void Plan_DualPerspective_ConsumesNoExtraRandomDrawsComparedToRandomOnly()
+    {
+        var randomOnlyConfig = CreateConfig();
+        randomOnlyConfig.Animation.Perspective3D = true;
+        var dualConfig = CreateConfig();
+        dualConfig.Animation.Perspective3D = true;
+        dualConfig.Animation.PerspectiveParallax = true;
+        var line = CreateLine("你好世界");
+        var cache = new GlyphBitmapCache();
+        var measurer = new TextMeasurer();
+        var randomOnly = new Random(1234);
+        var dual = new Random(1234);
+
+        var randomOnlyPlan = LinePreparation.Plan(
+            line, 0, randomOnlyConfig, 1.0, WorkArea, cache, measurer, randomOnly, motionAllowed: false);
+        var dualPlan = LinePreparation.Plan(
+            line, 0, dualConfig, 1.0, WorkArea, cache, measurer, dual, motionAllowed: false);
+
+        Assert.False(randomOnlyPlan.Animation.PerspectiveParallax);
+        Assert.True(dualPlan.Animation.PerspectiveParallax);
+
+        // The random base pose matches and the seeded stream is left at the
+        // same position, so FL_DETERMINISTIC_SEED stays reproducible.
+        Assert.Equal(randomOnlyPlan.Plan.BasePose, dualPlan.Plan.BasePose);
+        Assert.Equal(randomOnly.Next(), dual.Next());
+    }
+
     [Fact]
     public void PreviewLineFactory_SplitsTextIntoUnitsAndKeepsTranslation()
     {

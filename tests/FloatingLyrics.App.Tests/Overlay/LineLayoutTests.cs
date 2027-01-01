@@ -305,6 +305,292 @@ public class LineLayoutTests
     }
 
     [StaFact]
+    public void DualPerspective_KeepsTheRandomBasePosePivotAndProjectedPosition()
+    {
+        var style = CreateStyle() with { GlyphSizeSeed = 3 };
+        var animation3D = CreateAnimation(
+            perspective3D: true,
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            jitterPixels: 2,
+            jitterDegrees: 4);
+        var only3D = BuildLinePlan(CreateLine("你好世界"), style, animation3D, motionAllowed: true);
+        var both = BuildLinePlan(
+            CreateLine("你好世界"),
+            style,
+            animation3D with { PerspectiveParallax = true },
+            motionAllowed: true);
+
+        // Enabling mouse parallax next to random 3D changes no random draw: the
+        // base pose, the seeded pivot, the glyphs and the plane are identical.
+        Assert.Equal(only3D.BasePose, both.BasePose);
+        Assert.True(Math.Abs(both.BasePose.YawDegrees) > 0);
+        Assert.True(both.BasePose.PitchDegrees < 0);
+        Assert.Equal(only3D.PivotX, both.PivotX, 9);
+        Assert.Equal(only3D.PivotY, both.PivotY, 9);
+        Assert.Equal(only3D.PlaneWidth, both.PlaneWidth, 6);
+        Assert.Equal(only3D.PlaneHeight, both.PlaneHeight, 6);
+        Assert.Equal(only3D.LayoutWidth, both.LayoutWidth, 6);
+        Assert.Equal(only3D.LayoutHeight, both.LayoutHeight, 6);
+        Assert.Equal(only3D.TextureScale, both.TextureScale);
+        for (var i = 0; i < only3D.Glyphs.Count; i++)
+        {
+            Assert.Equal(only3D.Glyphs[i].Left, both.Glyphs[i].Left, 6);
+            Assert.Equal(only3D.Glyphs[i].Top, both.Glyphs[i].Top, 6);
+            Assert.Equal(only3D.Glyphs[i].RestingRotation, both.Glyphs[i].RestingRotation, 9);
+        }
+
+        // The extra envelope room is split symmetrically around the random base
+        // projection: every base-projected point shifts by exactly half the
+        // growth, so its position relative to the content centre is unchanged.
+        var onlyLayout = LayoutRectInWindow(only3D);
+        var bothLayout = LayoutRectInWindow(both);
+        var shiftX = (both.ContentSize.Width - only3D.ContentSize.Width) / 2;
+        var shiftY = (both.ContentSize.Height - only3D.ContentSize.Height) / 2;
+        Assert.True(shiftX > 0);
+        Assert.True(shiftY > 0);
+        Assert.Equal(onlyLayout.Left + shiftX, bothLayout.Left, 6);
+        Assert.Equal(onlyLayout.Right + shiftX, bothLayout.Right, 6);
+        Assert.Equal(onlyLayout.Top + shiftY, bothLayout.Top, 6);
+        Assert.Equal(onlyLayout.Bottom + shiftY, bothLayout.Bottom, 6);
+        Assert.Equal(onlyLayout.Width, bothLayout.Width, 6);
+        Assert.Equal(onlyLayout.Height, bothLayout.Height, 6);
+        Assert.Equal(only3D.VisibleRectDip.X + shiftX, both.VisibleRectDip.X, 6);
+        Assert.Equal(only3D.VisibleRectDip.Y + shiftY, both.VisibleRectDip.Y, 6);
+        Assert.Equal(only3D.VisibleRectDip.Width, both.VisibleRectDip.Width, 6);
+        Assert.Equal(only3D.VisibleRectDip.Height, both.VisibleRectDip.Height, 6);
+        Assert.Equal(
+            onlyLayout.Left - only3D.ContentSize.Width / 2,
+            bothLayout.Left - both.ContentSize.Width / 2,
+            6);
+        Assert.Equal(
+            onlyLayout.Top - only3D.ContentSize.Height / 2,
+            bothLayout.Top - both.ContentSize.Height / 2,
+            6);
+
+        // The per-frame matrix at the random base pose is the layout matrix.
+        AssertMatricesEqual(
+            both.PlaneToWindow,
+            PerspectiveProjection.BuildPlaneToWindow(both, both.BasePose),
+            9);
+        AssertContentCornersInside(both);
+    }
+
+    [StaFact]
+    public void DualPerspective_EnvelopeCoversEveryAllowedPoseAtTheExtremeBase()
+    {
+        // Maximum sliders and strength 1; the fixed random stream yields the
+        // random base pose right at the slider limits, so the full mouse
+        // increment reaches the 90/60 degree corner of the 1.5x ceiling.
+        var animation = CreateAnimation(
+            perspective3D: true,
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            perspectiveParallax: true,
+            perspectiveStrength: 1) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+            PerspectiveRollMax = 20,
+        };
+
+        foreach (var (draws, expectedYaw) in new[]
+                 {
+                     (Draws: new[] { 1.0, 1.0, 1.0 }, ExpectedYaw: 60.0),
+                     (Draws: new[] { 1.0, 0.0, 1.0 }, ExpectedYaw: -60.0),
+                 })
+        {
+            var style = CreateStyle();
+            var plan = BuildLinePlan(
+                CreateLine("你好世界"),
+                style,
+                animation,
+                motionAllowed: true,
+                random: new SequenceRandom(draws));
+            var only3D = BuildLinePlan(
+                CreateLine("你好世界"),
+                style,
+                animation with { PerspectiveParallax = false },
+                motionAllowed: true,
+                random: new SequenceRandom(draws));
+
+            Assert.Equal(expectedYaw, plan.BasePose.YawDegrees, 9);
+            Assert.Equal(-40, plan.BasePose.PitchDegrees, 9);
+            Assert.Equal(20, plan.BasePose.RollDegrees, 9);
+            Assert.Equal(1, plan.BasePose.PerspectiveStrength, 9);
+            Assert.Equal(only3D.BasePose, plan.BasePose);
+            Assert.True(plan.PerspectiveEnabled);
+
+            // The dual envelope is strictly larger than the random-only layout.
+            Assert.True(plan.ContentSize.Width > only3D.ContentSize.Width);
+            Assert.True(plan.ContentSize.Height > only3D.ContentSize.Height);
+            AssertContentCornersInside(plan);
+            AssertMatricesEqual(
+                plan.PlaneToWindow,
+                PerspectiveProjection.BuildPlaneToWindow(plan, plan.BasePose),
+                9);
+
+            var direction = Math.Sign(expectedYaw);
+            var extreme = PerspectiveLayout.Compose(plan.BasePose, 60, 40, direction, 1, 1);
+            Assert.Equal(90 * direction, extreme.YawDegrees, 9);
+            Assert.Equal(-60, extreme.PitchDegrees, 9);
+            Assert.Equal(20, extreme.RollDegrees, 9);
+            Assert.Equal(1, extreme.PerspectiveStrength, 9);
+            AssertProjectedContentInside(plan, extreme);
+
+            // Sample the whole reachable cursor square on a grid that does not
+            // line up with the envelope's own samples, immune to clipping and
+            // to any corner falling behind the eye.
+            const int steps = 24;
+            for (var i = 0; i <= steps; i++)
+            {
+                var horizontal = -1 + 2.0 * i / steps;
+                for (var j = 0; j <= steps; j++)
+                {
+                    var vertical = -1 + 2.0 * j / steps;
+                    var pose = PerspectiveLayout.Compose(plan.BasePose, 60, 40, horizontal, vertical, 1);
+                    Assert.InRange(pose.YawDegrees, -90 - 1e-9, 90 + 1e-9);
+                    Assert.InRange(pose.PitchDegrees, -60 - 1e-9, 60 + 1e-9);
+                    Assert.Equal(plan.BasePose.RollDegrees, pose.RollDegrees, 9);
+                    Assert.Equal(plan.BasePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
+                    AssertProjectedContentInside(plan, pose);
+                }
+            }
+        }
+    }
+
+    [StaFact]
+    public void DualPerspective_WithMaxSlidersAndRandomSeeds_EnvelopeCoversAllowedPoses()
+    {
+        var animation = CreateAnimation(
+            perspective3D: true,
+            floatAmplitude: 6,
+            shakeAmplitude: 2,
+            perspectiveParallax: true,
+            perspectiveStrength: 1) with
+        {
+            PerspectiveYawMax = 60,
+            PerspectivePitchMax = 40,
+            PerspectiveRollMax = 20,
+        };
+
+        foreach (var seed in new[] { 1, 2, 3, 4, 5 })
+        {
+            var style = CreateStyle() with { GlyphSizeSeed = seed };
+            var plan = BuildLinePlan(CreateLine("你好世界"), style, animation, motionAllowed: true);
+
+            Assert.True(plan.PerspectiveEnabled);
+            Assert.True(Math.Abs(plan.BasePose.YawDegrees) > 0);
+            Assert.True(plan.BasePose.PitchDegrees < 0);
+            Assert.InRange(plan.BasePose.RollDegrees, -20, 20);
+            Assert.InRange(plan.BasePose.PerspectiveStrength, 0.35 - 1e-9, 1 + 1e-9);
+            AssertContentCornersInside(plan);
+            AssertMatricesEqual(
+                plan.PlaneToWindow,
+                PerspectiveProjection.BuildPlaneToWindow(plan, plan.BasePose),
+                9);
+
+            const int steps = 8;
+            for (var i = 0; i <= steps; i++)
+            {
+                var horizontal = -1 + 2.0 * i / steps;
+                for (var j = 0; j <= steps; j++)
+                {
+                    var vertical = -1 + 2.0 * j / steps;
+                    var pose = PerspectiveLayout.Compose(plan.BasePose, 60, 40, horizontal, vertical, 1);
+                    Assert.InRange(pose.YawDegrees, -90 - 1e-9, 90 + 1e-9);
+                    Assert.InRange(pose.PitchDegrees, -60 - 1e-9, 60 + 1e-9);
+                    Assert.Equal(plan.BasePose.RollDegrees, pose.RollDegrees, 9);
+                    Assert.Equal(plan.BasePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
+                    AssertProjectedContentInside(plan, pose);
+                }
+            }
+        }
+    }
+
+    [StaFact]
+    public void FourSwitchCombinations_LockTheBasePoseAndEnvelopeSemantics()
+    {
+        var style = CreateStyle();
+        var line = CreateLine("你好世界");
+
+        var offOff = BuildLinePlan(
+            line,
+            style,
+            CreateAnimation(perspective3D: false, perspectiveParallax: false, perspectiveStrength: 0.75));
+        var randomOnly = BuildLinePlan(
+            line,
+            style,
+            CreateAnimation(perspective3D: true, perspectiveParallax: false, perspectiveStrength: 0.75));
+        var parallaxOnly = BuildLinePlan(
+            line,
+            style,
+            CreateAnimation(perspective3D: false, perspectiveParallax: true, perspectiveStrength: 0.75));
+        var both = BuildLinePlan(
+            line,
+            style,
+            CreateAnimation(perspective3D: true, perspectiveParallax: true, perspectiveStrength: 0.75));
+
+        // Both off: the legacy flat 1x path, no 3D projection metadata.
+        Assert.False(offOff.PerspectiveEnabled);
+        Assert.Equal(1, offOff.TextureScale);
+        Assert.Equal(default(PerspectivePose), offOff.BasePose);
+        Assert.Equal(default(Rect), offOff.VisibleRectDip);
+        AssertMatricesEqual(offOff.PlaneToWindow, PerspectiveProjection.BuildPlaneToWindow(offOff, default), 9);
+        AssertContentCornersInside(offOff);
+
+        // Random 3D only: random base pose with its rolled tilt and strength t,
+        // projected once, without any mouse envelope.
+        Assert.True(randomOnly.PerspectiveEnabled);
+        Assert.Equal(2, randomOnly.TextureScale);
+        Assert.True(Math.Abs(randomOnly.BasePose.YawDegrees) > 0);
+        Assert.True(randomOnly.BasePose.PitchDegrees < 0);
+        Assert.InRange(randomOnly.BasePose.PerspectiveStrength, 0.75 * 0.35 - 1e-9, 0.75 + 1e-9);
+        AssertMatricesEqual(
+            randomOnly.PlaneToWindow,
+            PerspectiveProjection.BuildPlaneToWindow(randomOnly, randomOnly.BasePose),
+            9);
+        AssertContentCornersInside(randomOnly);
+
+        // Parallax only: flat zero-angle base that keeps the configured
+        // strength; the mouse stays within half the slider limit per axis.
+        Assert.True(parallaxOnly.PerspectiveEnabled);
+        Assert.Equal(2, parallaxOnly.TextureScale);
+        Assert.Equal(0, parallaxOnly.BasePose.YawDegrees, 9);
+        Assert.Equal(0, parallaxOnly.BasePose.PitchDegrees, 9);
+        Assert.Equal(0, parallaxOnly.BasePose.RollDegrees, 9);
+        Assert.Equal(0.75, parallaxOnly.BasePose.PerspectiveStrength, 9);
+        AssertContentCornersInside(parallaxOnly);
+        foreach (var (horizontal, vertical) in new[] { (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0) })
+        {
+            var pose = PerspectiveLayout.Compose(parallaxOnly.BasePose, 20, 8, horizontal, vertical, 1);
+            Assert.InRange(pose.YawDegrees, -10 - 1e-9, 10 + 1e-9);
+            Assert.InRange(pose.PitchDegrees, -4 - 1e-9, 4 + 1e-9);
+            Assert.Equal(0, pose.RollDegrees, 9);
+            Assert.Equal(0.75, pose.PerspectiveStrength, 9);
+            AssertProjectedContentInside(parallaxOnly, pose);
+        }
+
+        // Both on: the random base pose is identical to random-only (same
+        // random stream), the envelope grows, and every composed pose stays
+        // inside the content box with roll and strength untouched.
+        Assert.Equal(randomOnly.BasePose, both.BasePose);
+        Assert.True(both.ContentSize.Width > randomOnly.ContentSize.Width);
+        Assert.True(both.ContentSize.Height > randomOnly.ContentSize.Height);
+        AssertContentCornersInside(both);
+        for (var i = -1; i <= 1; i++)
+        {
+            for (var j = -1; j <= 1; j++)
+            {
+                var pose = PerspectiveLayout.Compose(both.BasePose, 20, 8, i, j, 1);
+                Assert.Equal(both.BasePose.RollDegrees, pose.RollDegrees, 9);
+                Assert.Equal(both.BasePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
+                AssertProjectedContentInside(both, pose);
+            }
+        }
+    }
+
+    [StaFact]
     public void PerspectiveParallaxOnly_EnvelopeCoversEveryAllowedPose()
     {
         var animation = CreateAnimation(
@@ -817,7 +1103,8 @@ public class LineLayoutTests
         TranslationStyle? translation = null,
         bool motionAllowed = false,
         double maxContentWidthDip = 0,
-        int maxRows = 0) =>
+        int maxRows = 0,
+        Random? random = null) =>
         LineLayoutBuilder.Build(
             line,
             style,
@@ -825,10 +1112,23 @@ public class LineLayoutTests
             animation,
             translation,
             new TextMeasurer(),
-            new Random(1234),
+            random ?? new Random(1234),
             motionAllowed,
             maxContentWidthDip,
             maxRows);
+
+    /// <summary>
+    /// Deterministic random stream for layout tests: <see cref="NextDouble"/>
+    /// returns the listed values in order and <c>0.5</c> afterwards, so the
+    /// random base pose (intensity, direction sign, roll) can be pinned exactly.
+    /// </summary>
+    private sealed class SequenceRandom(double[] draws) : Random
+    {
+        private int _index;
+
+        public override double NextDouble() =>
+            _index < draws.Length ? draws[_index++] : 0.5;
+    }
 
     private static LyricLine CreateLine(string text, string? translation = null) => new(
         TimeSpan.Zero,

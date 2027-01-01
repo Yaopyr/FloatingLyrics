@@ -297,6 +297,199 @@ public class ParallaxMotionTests
     }
 
     [Fact]
+    public void DualSwitch_KeepsTheRandomBasePoseAndCursorAddsOnlyYawAndPitch()
+    {
+        var basePose = new PerspectivePose(12, -7, 5, 0.42);
+        var plan = CreatePlan(new Rect(50, 30, 100, 40), basePose);
+        var motion = new ParallaxMotion(
+            plan,
+            CreateAnimation(perspectiveParallax: true, perspective3D: true));
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        Assert.True(motion.Active);
+        Assert.Equal(basePose, motion.Current);
+        Assert.Equal(basePose, motion.Target);
+        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+
+        // Cursor on the right edge: yaw adds +15 (half the 30 limit), pitch
+        // stays at the random -7, roll stays at 5 and the random strength
+        // (configured 0.6 * random t = 0.42) is never touched by the mouse.
+        motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0);
+        Assert.Equal(12 + YawMax * 0.5, motion.Target.YawDegrees, 9);
+        Assert.Equal(-7, motion.Target.PitchDegrees, 9);
+        Assert.Equal(5, motion.Target.RollDegrees, 9);
+        Assert.Equal(0.42, motion.Target.PerspectiveStrength, 9);
+        Assert.True(motion.NeedsFrame);
+
+        DriveToConvergence(motion);
+        Assert.Equal(motion.Target, motion.Current);
+        Assert.Equal(12 + YawMax * 0.5, motion.Current.YawDegrees, 9);
+        Assert.Equal(-7, motion.Current.PitchDegrees, 9);
+        Assert.Equal(5, motion.Current.RollDegrees, 9);
+        Assert.Equal(0.42, motion.Current.PerspectiveStrength, 9);
+        AssertSameMatrix(
+            PerspectiveProjection.BuildPlaneToWindow(plan, motion.Current),
+            motion.PlaneToWindow);
+        Assert.False(motion.NeedsFrame);
+    }
+
+    [Fact]
+    public void DualSwitch_CursorLeavingTheRadius_ReturnsSmoothlyToTheRandomBasePose()
+    {
+        var basePose = new PerspectivePose(12, -7, 5, 0.42);
+        var plan = CreatePlan(new Rect(50, 30, 100, 40), basePose);
+        var motion = new ParallaxMotion(
+            plan,
+            CreateAnimation(perspectiveParallax: true, perspective3D: true));
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0);
+        DriveToConvergence(motion);
+        Assert.Equal(12 + YawMax * 0.5, motion.Current.YawDegrees, 9);
+
+        // Cursor leaves the influence radius: the target is this line's random
+        // base pose, never the flat zero pose, and the pose follows it smoothly.
+        Assert.True(motion.SetCursorPixels(anchor.X - 1000, anchor.Y - 1000, anchor, 120, 120, 1.0));
+        Assert.Equal(basePose, motion.Target);
+        Assert.True(motion.NeedsFrame);
+
+        var yawBefore = motion.Current.YawDegrees;
+        Assert.True(motion.Advance(Frame));
+        Assert.True(
+            motion.Current.YawDegrees < yawBefore,
+            "The pose must not hold the tilted angle after the cursor leaves.");
+        Assert.True(
+            motion.Current.YawDegrees > basePose.YawDegrees,
+            "The pose must not snap straight back to the base pose.");
+        Assert.Equal(basePose.PitchDegrees, motion.Current.PitchDegrees, 9);
+        Assert.Equal(basePose.RollDegrees, motion.Current.RollDegrees, 9);
+        Assert.Equal(basePose.PerspectiveStrength, motion.Current.PerspectiveStrength, 9);
+
+        DriveToConvergence(motion);
+        Assert.Equal(basePose, motion.Current);
+        Assert.Equal(basePose, motion.Target);
+        Assert.False(motion.NeedsFrame);
+        Assert.False(motion.Advance(Frame));
+        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+        AssertSameMatrix(
+            PerspectiveProjection.BuildPlaneToWindow(plan, basePose),
+            motion.PlaneToWindow);
+    }
+
+    [Fact]
+    public void DualSwitch_BaseAtTheSliderLimit_RespondsInAllFourDirections()
+    {
+        var basePose = new PerspectivePose(YawMax, -PitchMax, 5, 0.42);
+        var plan = CreatePlan(new Rect(50, 30, 100, 40), basePose);
+        var anchor = new PixelRect(0, 0, 1200, 600);
+        const double left = 50;
+        const double top = 30;
+        const double width = 100;
+        const double height = 40;
+
+        PerspectivePose TargetFor(double localX, double localY)
+        {
+            var motion = new ParallaxMotion(
+                plan,
+                CreateAnimation(perspectiveParallax: true, perspective3D: true));
+            motion.SetCursorPixels(anchor.X + 120 + localX, anchor.Y + 120 + localY, anchor, 120, 120, 1.0);
+            return motion.Target;
+        }
+
+        var right = TargetFor(left + width, top + height / 2);
+        var leftEdge = TargetFor(left, top + height / 2);
+        var below = TargetFor(left + width / 2, top + height);
+        var above = TargetFor(left + width / 2, top);
+
+        // Random yaw at +30 (the slider limit) still moves both ways: +15 to
+        // the 1.5x ceiling (45) on the right, -15 down to 15 on the left.
+        Assert.Equal(YawMax * 1.5, right.YawDegrees, 9);
+        Assert.Equal(YawMax * 0.5, leftEdge.YawDegrees, 9);
+        Assert.Equal(basePose.PitchDegrees, right.PitchDegrees, 9);
+        Assert.Equal(basePose.PitchDegrees, leftEdge.PitchDegrees, 9);
+
+        // Random pitch is always negative (-20): above lifts it to -10, below
+        // pushes it to the -1.5x ceiling (-30).
+        Assert.Equal(-PitchMax * 0.5, above.PitchDegrees, 9);
+        Assert.Equal(-PitchMax * 1.5, below.PitchDegrees, 9);
+        Assert.Equal(basePose.YawDegrees, above.YawDegrees, 9);
+        Assert.Equal(basePose.YawDegrees, below.YawDegrees, 9);
+
+        foreach (var target in new[] { right, leftEdge, above, below })
+        {
+            Assert.Equal(basePose.RollDegrees, target.RollDegrees, 9);
+            Assert.Equal(basePose.PerspectiveStrength, target.PerspectiveStrength, 9);
+            Assert.InRange(target.YawDegrees, -YawMax * 1.5 - 1e-9, YawMax * 1.5 + 1e-9);
+            Assert.InRange(target.PitchDegrees, -PitchMax * 1.5 - 1e-9, PitchMax * 1.5 + 1e-9);
+        }
+    }
+
+    [Fact]
+    public void DualSwitch_Reset_DropsTheTiltBackToTheRandomBasePose()
+    {
+        var basePose = new PerspectivePose(12, -7, 5, 0.42);
+        var plan = CreatePlan(new Rect(50, 30, 100, 40), basePose);
+        var motion = new ParallaxMotion(
+            plan,
+            CreateAnimation(perspectiveParallax: true, perspective3D: true));
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0);
+        DriveToConvergence(motion);
+        Assert.NotEqual(basePose, motion.Current);
+
+        motion.Reset();
+
+        Assert.Equal(basePose, motion.Current);
+        Assert.Equal(basePose, motion.Target);
+        Assert.False(motion.NeedsFrame);
+        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+        AssertSameMatrix(
+            PerspectiveProjection.BuildPlaneToWindow(plan, basePose),
+            motion.PlaneToWindow);
+    }
+
+    [Fact]
+    public void Random3DOnly_LeavesTheRandomPoseUntouchedByTheCursor()
+    {
+        var basePose = new PerspectivePose(12, -7, 5, 0.42);
+        var plan = CreatePlan(new Rect(50, 30, 100, 40), basePose);
+        var motion = new ParallaxMotion(
+            plan,
+            CreateAnimation(perspectiveParallax: false, perspective3D: true));
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        Assert.False(motion.Active);
+        Assert.Equal(basePose, motion.Current);
+        Assert.False(motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0));
+        Assert.False(motion.NeedsFrame);
+        Assert.False(motion.Advance(Frame));
+        Assert.Equal(basePose, motion.Current);
+        AssertSameMatrix(plan.PlaneToWindow, motion.PlaneToWindow);
+        AssertSameMatrix(
+            PerspectiveProjection.BuildPlaneToWindow(plan, basePose),
+            motion.PlaneToWindow);
+    }
+
+    [Fact]
+    public void BothSwitchesOff_PlanStaysFlatAndIgnoresTheCursor()
+    {
+        var plan = CreatePlan(new Rect(0, 0, 0, 0), perspectiveEnabled: false);
+        var motion = new ParallaxMotion(
+            plan,
+            CreateAnimation(perspectiveParallax: false, perspective3D: false));
+        var anchor = new PixelRect(0, 0, 1200, 600);
+
+        Assert.False(motion.Active);
+        Assert.Equal(default(PerspectivePose), motion.Current);
+        Assert.Equal(default(PerspectivePose), motion.Target);
+        Assert.False(motion.SetCursorPixels(anchor.X + 120 + 150, anchor.Y + 120 + 50, anchor, 120, 120, 1.0));
+        Assert.False(motion.NeedsFrame);
+        Assert.False(motion.Advance(Frame));
+        AssertSameMatrix(Matrix3D.Identity, motion.PlaneToWindow);
+    }
+
+    [Fact]
     public void MotionWithoutTheParallaxSwitch_IgnoresTheCursor()
     {
         var plan = CreatePlan(new Rect(50, 30, 100, 40));
@@ -325,7 +518,10 @@ public class ParallaxMotionTests
         return frames;
     }
 
-    private static LineLayoutPlan CreatePlan(Rect visibleRect)
+    private static LineLayoutPlan CreatePlan(
+        Rect visibleRect,
+        PerspectivePose? basePose = null,
+        bool perspectiveEnabled = true)
     {
         var plan = new LineLayoutPlan(
             [],
@@ -342,19 +538,21 @@ public class ParallaxMotionTests
             2,
             Matrix3D.Identity,
             new Size(200, 160),
-            PerspectiveEnabled: true,
-            BasePose: PerspectiveLayout.RestPose(Strength),
+            PerspectiveEnabled: perspectiveEnabled,
+            BasePose: perspectiveEnabled ? basePose ?? PerspectiveLayout.RestPose(Strength) : default,
             PivotX: 30,
             PivotY: 12,
             ViewOffsetX: 4,
             ViewOffsetY: 4,
-            VisibleRectDip: visibleRect);
+            VisibleRectDip: perspectiveEnabled ? visibleRect : default);
 
         // The layout matrix of a plan is its base-pose projection.
         return plan with { PlaneToWindow = PerspectiveProjection.BuildPlaneToWindow(plan, plan.BasePose) };
     }
 
-    private static AnimationSettings CreateAnimation(bool perspectiveParallax = true) => new(
+    private static AnimationSettings CreateAnimation(
+        bool perspectiveParallax = true,
+        bool perspective3D = false) => new(
         Elastic: true,
         Rotate: false,
         FlyIn: true,
@@ -362,7 +560,7 @@ public class ParallaxMotionTests
         JitterPixels: 0,
         JitterDegrees: 0,
         FadeOutMs: 200,
-        Perspective3D: false,
+        Perspective3D: perspective3D,
         PerspectiveYawMax: YawMax,
         PerspectivePitchMax: PitchMax,
         PerspectiveRollMax: 15,

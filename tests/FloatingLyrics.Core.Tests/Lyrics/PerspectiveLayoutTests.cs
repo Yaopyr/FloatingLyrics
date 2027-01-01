@@ -120,6 +120,77 @@ public class PerspectiveLayoutTests
         }
     }
 
+    [Theory]
+    [InlineData(30, 20)]
+    [InlineData(60, 40)]
+    public void Compose_WithRandomBaseAtTheSliderLimit_RespondsInAllFourDirections(
+        double yawMax,
+        double pitchMax)
+    {
+        // A random base pose can land right on the slider limit (yaw on either
+        // sign, pitch always negative). The 1.5x total ceiling exists so the
+        // mouse still moves the pose both ways on both axes from there.
+        var basePose = new PerspectivePose(yawMax, -pitchMax, 7, 0.45);
+
+        var right = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 1, 0, 1);
+        var left = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, -1, 0, 1);
+        var below = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, 1, 1);
+        var above = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, -1, 1);
+
+        // Positive cursor side pushes yaw from the limit up to 1.5x; the other
+        // side pulls it back down to 0.5x.
+        Assert.Equal(yawMax * 1.5, right.YawDegrees, 9);
+        Assert.Equal(yawMax * 0.5, left.YawDegrees, 9);
+        Assert.True(right.YawDegrees > basePose.YawDegrees);
+        Assert.True(left.YawDegrees < basePose.YawDegrees);
+        Assert.Equal(basePose.PitchDegrees, right.PitchDegrees, 9);
+        Assert.Equal(basePose.PitchDegrees, left.PitchDegrees, 9);
+
+        // Pitch is always negative in the random pose: above lifts it to half
+        // the limit, below pushes it to the -1.5x ceiling.
+        Assert.Equal(-pitchMax * 0.5, above.PitchDegrees, 9);
+        Assert.Equal(-pitchMax * 1.5, below.PitchDegrees, 9);
+        Assert.True(above.PitchDegrees > basePose.PitchDegrees);
+        Assert.True(below.PitchDegrees < basePose.PitchDegrees);
+        Assert.Equal(basePose.YawDegrees, above.YawDegrees, 9);
+        Assert.Equal(basePose.YawDegrees, below.YawDegrees, 9);
+
+        foreach (var pose in new[] { right, left, above, below })
+        {
+            Assert.Equal(basePose.RollDegrees, pose.RollDegrees, 9);
+            Assert.Equal(basePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
+            Assert.InRange(pose.YawDegrees, -yawMax * 1.5 - 1e-9, yawMax * 1.5 + 1e-9);
+            Assert.InRange(pose.PitchDegrees, -pitchMax * 1.5 - 1e-9, pitchMax * 1.5 + 1e-9);
+        }
+    }
+
+    [Theory]
+    [InlineData(30, 20)]
+    [InlineData(60, 40)]
+    public void Compose_WithRandomBaseNearTheSliderLimit_StaysInsideThe150PercentCeiling(
+        double yawMax,
+        double pitchMax)
+    {
+        var basePose = new PerspectivePose(0.9 * yawMax, -0.9 * pitchMax, 5, 0.7);
+
+        Assert.Equal(1.4 * yawMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 1, 0, 1).YawDegrees, 9);
+        Assert.Equal(0.4 * yawMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, -1, 0, 1).YawDegrees, 9);
+        Assert.Equal(-0.4 * pitchMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, -1, 1).PitchDegrees, 9);
+        Assert.Equal(-1.4 * pitchMax, PerspectiveLayout.Compose(basePose, yawMax, pitchMax, 0, 1, 1).PitchDegrees, 9);
+
+        for (var i = -10; i <= 10; i++)
+        {
+            for (var j = -10; j <= 10; j++)
+            {
+                var pose = PerspectiveLayout.Compose(basePose, yawMax, pitchMax, i / 10.0, j / 10.0, 1);
+                Assert.InRange(pose.YawDegrees, -yawMax * 1.5 - 1e-9, yawMax * 1.5 + 1e-9);
+                Assert.InRange(pose.PitchDegrees, -pitchMax * 1.5 - 1e-9, pitchMax * 1.5 + 1e-9);
+                Assert.Equal(basePose.RollDegrees, pose.RollDegrees, 9);
+                Assert.Equal(basePose.PerspectiveStrength, pose.PerspectiveStrength, 9);
+            }
+        }
+    }
+
     [Fact]
     public void Compose_WithARandomBase_ClampsTheTotalAngleTo150PercentAndKeepsRollAndStrength()
     {
@@ -164,6 +235,111 @@ public class PerspectiveLayoutTests
         // Beyond the 160 DIP radius the line is flat again.
         Assert.Equal(rest, PerspectiveLayout.ParallaxPose(rest, 30, 20, 300 + 161, 80, 100, 50, 200, 60));
         Assert.Equal(rest, PerspectiveLayout.ParallaxPose(rest, 30, 20, 200, 110 + 160, 100, 50, 200, 60));
+    }
+
+    [Fact]
+    public void ParallaxPose_WithARandomBase_AddsOnTopAndReturnsToTheRandomBaseWhenFar()
+    {
+        var basePose = new PerspectivePose(12, -7, 5, 0.42);
+
+        // Rect (100, 50, 200, 60): right edge -> +0.5 * yaw limit on top of 12.
+        var near = PerspectiveLayout.ParallaxPose(basePose, 30, 20, 300, 80, 100, 50, 200, 60);
+        Assert.Equal(12 + 15, near.YawDegrees, 9);
+        Assert.Equal(-7, near.PitchDegrees, 9);
+        Assert.Equal(5, near.RollDegrees, 9);
+        Assert.Equal(0.42, near.PerspectiveStrength, 9);
+
+        // Outside the 160 DIP influence radius the pose is the random base
+        // again, not the flat zero pose.
+        var far = PerspectiveLayout.ParallaxPose(basePose, 30, 20, 300 + 161, 80, 100, 50, 200, 60);
+        Assert.Equal(basePose, far);
+    }
+
+    [Fact]
+    public void SwitchCombinations_BasePoseAndMouseCompositionMatchTheSwitchStates()
+    {
+        const double yawMax = 30;
+        const double pitchMax = 20;
+        const double rollMax = 15;
+        const double strength = 0.8;
+        const double intensity = 0.8;
+        const double direction = 0.6;
+        const double rollRandom = -0.4;
+        const double horizontal = 0.5;
+        const double vertical = -0.5;
+        const double proximity = 0.5;
+
+        var randomBase = PerspectiveLayout.Resolve(
+            yawMax, pitchMax, rollMax, strength, intensity, direction, rollRandom);
+
+        // The random base keeps strength = configured * random intensity t, a
+        // sign-following yaw, a negative pitch and the rolled tilt.
+        Assert.Equal(strength * intensity, randomBase.PerspectiveStrength, 9);
+        Assert.Equal(yawMax * intensity, randomBase.YawDegrees, 9);
+        Assert.Equal(-pitchMax * intensity, randomBase.PitchDegrees, 9);
+        Assert.Equal(rollMax * intensity * rollRandom, randomBase.RollDegrees, 9);
+
+        // Both switches off: flat zero pose, no mouse increment.
+        var offOff = default(PerspectivePose);
+        Assert.Equal(0, offOff.YawDegrees, 9);
+        Assert.Equal(0, offOff.PitchDegrees, 9);
+        Assert.Equal(0, offOff.RollDegrees, 9);
+        Assert.Equal(0, offOff.PerspectiveStrength, 9);
+
+        // Random 3D only: the resolved pose is final, the mouse switch is off.
+        Assert.Equal(new PerspectivePose(30 * 0.8, -20 * 0.8, 15 * 0.8 * -0.4, 0.8 * 0.8), randomBase);
+
+        // Mouse parallax only: the zero-angle rest pose keeps the configured
+        // strength and the mouse adds at most half the slider limit per axis.
+        var parallaxOnlyBase = PerspectiveLayout.RestPose(strength);
+        Assert.Equal(new PerspectivePose(0, 0, 0, strength), parallaxOnlyBase);
+        var parallaxOnly = PerspectiveLayout.Compose(
+            parallaxOnlyBase, yawMax, pitchMax, horizontal, vertical, proximity);
+        Assert.Equal(horizontal * 0.5 * yawMax * proximity, parallaxOnly.YawDegrees, 9);
+        Assert.Equal(-vertical * 0.5 * pitchMax * proximity, parallaxOnly.PitchDegrees, 9);
+        Assert.Equal(0, parallaxOnly.RollDegrees, 9);
+        Assert.Equal(strength, parallaxOnly.PerspectiveStrength, 9);
+
+        // Both switches on: the same random base plus the same mouse increment,
+        // with roll and strength untouched by the mouse.
+        var both = PerspectiveLayout.Compose(
+            randomBase, yawMax, pitchMax, horizontal, vertical, proximity);
+        Assert.Equal(randomBase.YawDegrees + horizontal * 0.5 * yawMax * proximity, both.YawDegrees, 9);
+        Assert.Equal(randomBase.PitchDegrees - vertical * 0.5 * pitchMax * proximity, both.PitchDegrees, 9);
+        Assert.Equal(randomBase.RollDegrees, both.RollDegrees, 9);
+        Assert.Equal(randomBase.PerspectiveStrength, both.PerspectiveStrength, 9);
+        Assert.InRange(both.YawDegrees, -yawMax * 1.5, yawMax * 1.5);
+        Assert.InRange(both.PitchDegrees, -pitchMax * 1.5, pitchMax * 1.5);
+    }
+
+    [Fact]
+    public void EnvelopePoses_CoversTheComposedExtremeAtMaximumSlidersFromEitherYawSign()
+    {
+        foreach (var direction in new[] { 1.0, -1.0 })
+        {
+            var basePose = PerspectiveLayout.Resolve(60, 40, 20, 1, intensity: 1, direction, rollRandom: 1);
+            Assert.Equal(60 * direction, basePose.YawDegrees, 9);
+            Assert.Equal(-40, basePose.PitchDegrees, 9);
+            Assert.Equal(20, basePose.RollDegrees, 9);
+            Assert.Equal(1, basePose.PerspectiveStrength, 9);
+
+            var extreme = PerspectiveLayout.Compose(basePose, 60, 40, direction, 1, 1);
+            Assert.Equal(90 * direction, extreme.YawDegrees, 9);
+            Assert.Equal(-60, extreme.PitchDegrees, 9);
+            Assert.Equal(20, extreme.RollDegrees, 9);
+            Assert.Equal(1, extreme.PerspectiveStrength, 9);
+
+            var poses = PerspectiveLayout.EnvelopePoses(basePose, 60, 40);
+            Assert.Contains(poses, pose => Near(pose, extreme));
+            Assert.Contains(poses, pose => Near(pose, basePose));
+            Assert.All(poses, pose =>
+            {
+                Assert.InRange(pose.YawDegrees, -90 - 1e-9, 90 + 1e-9);
+                Assert.InRange(pose.PitchDegrees, -60 - 1e-9, 60 + 1e-9);
+                Assert.Equal(20, pose.RollDegrees, 9);
+                Assert.Equal(1, pose.PerspectiveStrength, 9);
+            });
+        }
     }
 
     [Fact]
