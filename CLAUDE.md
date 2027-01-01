@@ -83,6 +83,8 @@ SMTC 轮询 (500ms, 后台线程) ─┐
 - **线程模型**：SMTC 轮询在后台线程；所有 overlay/窗口/配置变更必须回到 UI Dispatcher。后台事件通过 `Dispatcher.BeginInvoke` 编组，渲染与 surface 操作只在 UI 线程。
 - **帧调度**：`OverlayFrameClock` 是共享的 16ms DispatcherTimer，只在有活动动画/淡出/preview/鼠标视差未收敛时运行；每行 `LineAnimationTimeline.HasActiveFrame`、`FrameVersion` 与 `ParallaxMotion.NeedsFrame` 决定是否需要合成新帧。动画是纯函数，输入相同则跳过合成。鼠标视差透视（`Animation.PerspectiveParallax`）开启且存在可见行时另有 60ms 轻量全局光标轮询负责从空闲态唤醒帧时钟；帧时钟运行期间由逐帧采样读取光标、轮询不重复读，姿态收敛且光标静止后停帧回落轮询，无可见行或隐藏时停止轮询。
 - **渲染层禁止回退到 WPF 视觉树**：1.4 起歌词直接合成到 Win32 分层窗口的 32bpp DIB（premultiplied BGRA，top-down），每行一个 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE` 窗口。字形来自 `GlyphBitmapCache` 烘焙的原始像素（`byte[]`），不是 `BitmapSource`。这是 80MB vs 300MB 内存差异的来源。
+- **字形材质（烘焙，ADR-0013）**：`LineStyleFactory` 把 `Appearance.Material` / `MaterialStrength` 带入 `LineStyle` / `GlyphStyle`，两者都进入 `GlyphBitmapCache` 缓存键。`GlyphBitmapCache.Bake` 只在非标准材质且强度 > 0 时追加一次材质 pass：`CompositeMaterialFill` 只重写填充覆盖的像素，把材质填充按强度叠加在标准（含光晕）结果上，填充外像素（外侧描边与光晕）逐字节不变；标准材质或强度 0 跳过 pass，与基线逐字节一致。填充内只保留描边位于填充外的份额（`stroke × (1 − fillCoverage)`），内侧描边不会透出；颗粒由文本与样式确定性哈希，无随机源、无逐帧材质计算。常量集中在 `GlyphBitmapCache` 顶部：亚克力 `MaterialMinCoreAlpha 0.12`、颗粒 0.16、边带 5% 字号、高光 0.38、外缘暗边 0.45；磨砂 `FrostedMinCoreAlpha 0.06`、`FrostedContourAlpha 0.78`、过渡带 6% 字号、颗粒 0.08、雾 0.12。描边颜色规则不变，光晕继续跟随最终字色。
+- **封面取色（ADR-0013）**：`SmtcSessionHub` 在 `PlaybackSample.CoverBytes` 携带封面缩略图字节；`LyricEngine` 拥有当前曲目调色板与 `CoverPaletteSource`（`ICoverPaletteSource.Current` 为 null 表示无调色板），后台线程经 `CoverPaletteService` 调用 `CoverPixelDecoder`（App，短边 96px 上限）解码后交给 Core 纯算法 `CoverPaletteExtractor`（OKLab 聚类 + 可读性校正 + 同色相变体补足），结果按曲目指纹做容量 8 的 LRU 缓存。切歌时调色板任务与歌词加载并行启动，首句（含手动重匹配与静默重试）等待 `paletteReady` 后才上屏；停止播放或无样本立即清空。`LyricEngine.CoverPaletteSource` 同时供 `OverlayManager.SetCoverPalette`（仅 `CoverTint` 开启且有可见行/预览时走 `RefreshStyle` 重建）、`StageView.CoverPaletteSource`（重建设置舞台并保留播放进度）与 `AppearancePanel` 只读色块使用。`LineStyleFactory.Create(..., coverPalette)` 仅在 `CoverTint` 开启且有调色板时生效：单色取主色且不启用随机彩色，随机彩色用 5 色封面调色板替代预设/自定义调色板；否则走原手动颜色路径。描边颜色不参与封面取色。`DemoCoverPalette.Default` 是舞台、色块与 `PreviewRunner`（`--preview` 经 `OverlayManager.SetCoverPalette` 注入）在无真实封面时的回退；有封面的新曲在解析完成前保留上一份调色板（无封面曲目立即清空），避免设置页闪演示色。
 - **落点与多显示器**：`PlacementEngine` 在显示器工作区内随机放置并避让已占用矩形；所有坐标是物理像素，DIP↔像素通过每显示器 `DpiScale` 转换。显示器拓扑/DPI 变化会重建受影响的 surface 并清空字形缓存。
 - **全屏**：`FullscreenService`/`FullscreenDetector` 检测“前台窗口铺满所在显示器”。全屏时歌词不隐藏，而是每秒重压 topmost；任务栏小组件在全屏时隐藏。独占全屏无法覆盖。
 - **任务栏小组件**：独立于歌词引擎，由共享的 `SmtcSessionHub` 拥有唯一的 session manager 与轮询，并向两个视图分发样本（歌词引擎按配置选择会话，小组件只跟随网易云）；小组件控制器不拥有也不释放该轮询。250ms 定位/自动隐藏/重定位 + 16ms topmost 复位。
@@ -90,6 +92,7 @@ SMTC 轮询 (500ms, 后台线程) ─┐
 ## 配置
 
 - 配置模型在 Core 的 `AppConfig`（Appearance/Animation/Layout/Lyrics/System 五组），`Normalize()` 负责所有范围钳制与旧字段迁移；新增配置项必须同时更新 `Clone()` 和 `Normalize()`。`System.NeteaseMemoryClock`（只读内存时钟）默认开启，关闭即不打开网易云进程。
+- `AppearanceConfig` 的字形材质与封面取色：`Material`（`GlyphMaterial`：Standard / Acrylic / Frosted，默认 Standard）、`MaterialStrength`（0–1，默认 0.5，`AppearanceConfig.DefaultMaterialStrength` 与 `ClampMaterialStrength` 是唯一口径，`Normalize` 与渲染侧共用）、`CoverTint`（默认 false，纯开关）。三者已纳入 `Clone()`、`Normalize()`（未定义枚举回退 Standard、强度 NaN 回退 0.5 后钳制 [0,1]）、`SettingsScopes` 外观范围复制/恢复默认与 `AppConfigTests` / `SettingsScopesTests`；旧配置缺字段自然落默认值。
 - App 的 `ConfigService` 负责 300ms 防抖保存、`FileSystemWatcher` 热重载、自保存抑制与“启动加载失败时不覆盖用户文件”的保护。设置页与外部编辑都通过 `Changed` 事件驱动，不要直接写 `config.json`。
 - 文件位置：`%APPDATA%\FloatingLyrics\config.json`、`lyrics\`、`local-lyrics\`、`song-matches.json`、`update-state.json`、`logs\`（`AppPaths`）。
 - 内存中 `Current` 是共享可变对象；设置修改走 `ConfigService.Update(mutate)`，消费方只读。
@@ -97,7 +100,7 @@ SMTC 轮询 (500ms, 后台线程) ─┐
 ## 约定与约束
 
 - Core 不引用任何 UI/平台库；平台相关逻辑放 App。App.Tests 通过 `InternalsVisibleTo` 访问 internal 类型。
-- 测试用 xUnit；App.Tests 需要 STA 的用例使用 `Xunit.StaFact`。渲染/布局测试通过传入 seeded `Random` 保证确定性。
+- 测试用 xUnit；App.Tests 需要 STA 的用例使用 `Xunit.StaFact`。渲染/布局测试通过传入 seeded `Random` 保证确定性。`LyricEngine` 的调色板门控通过 internal 构造函数注入 `CoverPaletteService` 测试（`LyricEngineCoverPaletteTests`）；`OverlayManager`/SMTC 的真实封面流转仍走 Windows 实机验收。
 - 环境变量 `FL_DETERMINISTIC_SEED` 可为 overlay 的随机源设定固定种子（视觉调试用）。
 - 代码注释与日志用英文；面向用户的 UI 文案/托盘提示用中文。`AppLog` 写到 `%APPDATA%\FloatingLyrics\logs\`，WPF `Trace` 已桥接。
 - WPF storyboard 帧率在启动时统一压到 60 FPS；高刷新率显示器不应让动画更快。
