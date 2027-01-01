@@ -13,7 +13,12 @@ using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Taskbar;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
-using FloatingLyrics.Core.Netease;
+using FloatingLyrics.Core.Lyrics.Arbitration;
+using FloatingLyrics.Core.Lyrics.Providers.Kugou;
+using FloatingLyrics.Core.Lyrics.Providers.Local;
+using FloatingLyrics.Core.Lyrics.Providers.Lrclib;
+using FloatingLyrics.Core.Lyrics.Providers.Netease;
+using FloatingLyrics.Core.Lyrics.Providers.Qq;
 
 namespace FloatingLyrics.App;
 
@@ -30,7 +35,7 @@ public partial class App : System.Windows.Application
     private GlyphBitmapCache? _cache;
     private OverlayManager? _overlay;
     private FullscreenService? _fullscreen;
-    private NeteaseClient? _netease;
+    private IReadOnlyList<ILyricsProvider>? _providers;
     private SmtcSessionHub? _sessionHub;
     private SmtcPlaybackView? _watcher;
     private LyricEngine? _engine;
@@ -98,8 +103,16 @@ public partial class App : System.Windows.Application
         InstallTraceBridge();
         _config = new ConfigService(new ConfigStore(AppPaths.ConfigFile));
         var lyricCache = new LyricCacheStore(AppPaths.LyricsDirectory);
-        var matchCache = new SongMatchCacheStore(AppPaths.SongMatchCacheFile);
-        _netease = new NeteaseClient(lyricCache: lyricCache);
+        var registeredProviders = new List<ILyricsProvider>
+        {
+            new LocalLyricsProvider(AppPaths.LocalLyricsDirectory),
+            new NeteaseLyricsProvider(lyricCache, AppPaths.SongMatchCacheFile),
+            new KugouLyricsProvider(lyricCache),
+            new QqLyricsProvider(),
+            new LrclibLyricsProvider(lyricCache),
+        };
+        _providers = LyricsProviderFactory.Select(registeredProviders, _config.Current.Lyrics.Providers);
+        var resolver = new LyricsResolver(_providers);
         _monitors = new MonitorService();
         _cache = new GlyphBitmapCache();
         _overlay = new OverlayManager(_monitors, _cache, _config);
@@ -109,12 +122,10 @@ public partial class App : System.Windows.Application
         _watcher = _sessionHub.CreateView(_config.Current.System.FollowAnyPlayer);
         _engine = new LyricEngine(
             _watcher,
-            _netease,
+            resolver,
             new LyricScheduler(),
             _overlay,
-            _config,
-            lyricCache,
-            matchCache);
+            _config);
 
         _fullscreen = new FullscreenService();
         _fullscreen.FullscreenChanged += OnFullscreenChanged;
@@ -263,8 +274,19 @@ public partial class App : System.Windows.Application
             _overlay = null;
             TryDispose("monitor service", _monitors);
             _monitors = null;
-            TryDispose("netease client", _netease);
-            _netease = null;
+            if (_providers is not null)
+            {
+                foreach (var provider in _providers)
+                {
+                    if (provider is IDisposable disposable)
+                    {
+                        TryDispose($"lyrics provider '{provider.Id}'", disposable);
+                    }
+                }
+
+                _providers = null;
+            }
+
             TryDispose("configuration service", _config);
             _config = null;
             TryDispose("preview runner", _preview);

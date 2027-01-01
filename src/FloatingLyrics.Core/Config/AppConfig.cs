@@ -1,3 +1,5 @@
+using FloatingLyrics.Core.Lyrics;
+
 namespace FloatingLyrics.Core.Config;
 
 public enum ColorMode
@@ -180,6 +182,12 @@ public sealed class LyricConfig
     public bool ShowTranslation { get; set; }
 
     public double SyncOffsetSeconds { get; set; }
+
+    /// <summary>
+    /// Enabled lyrics providers in priority order. A null list falls back to
+    /// the shipped default; an explicit empty list means no provider is enabled.
+    /// </summary>
+    public List<string> Providers { get; set; } = [.. LyricsProviderIds.DefaultIds];
 }
 
 public sealed class SystemConfig
@@ -286,6 +294,7 @@ public sealed class AppConfig
         {
             ShowTranslation = Lyrics.ShowTranslation,
             SyncOffsetSeconds = Lyrics.SyncOffsetSeconds,
+            Providers = [.. Lyrics.Providers],
         },
         System = new SystemConfig
         {
@@ -406,6 +415,7 @@ public sealed class AppConfig
 
         var lyrics = Lyrics;
         lyrics.SyncOffsetSeconds = Math.Clamp(lyrics.SyncOffsetSeconds, -5, 5);
+        lyrics.Providers = NormalizeProviders(lyrics.Providers);
 
         var system = System;
         system.ToggleHotkey = NormalizeOptionalText(system.ToggleHotkey);
@@ -444,6 +454,23 @@ public sealed class AppConfig
                 // a hand-edited config file stays bounded.
                 .Take(16)
                 .ToList();
+
+    private static List<string> NormalizeProviders(List<string>? values)
+    {
+        // A null list falls back to the shipped default; an explicit empty
+        // list is preserved so the user can disable every provider.
+        if (values is null)
+        {
+            return [.. LyricsProviderIds.DefaultIds];
+        }
+
+        return values
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
+            .Where(id => LyricsProviderIds.Known.Contains(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
 
     private static List<string> NormalizeTextList(List<string>? values) =>
         values is null

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FloatingLyrics.Core.Lyrics;
 
 namespace FloatingLyrics.Core.Config;
 
@@ -267,6 +268,29 @@ public class AppConfigTests
     public void Defaults_EnableNeteaseMemoryClock()
     {
         Assert.True(AppConfig.CreateDefault().System.NeteaseMemoryClock);
+    }
+
+    [Fact]
+    public void SerializedConfig_DoesNotIncludeWordWipeEnabled()
+    {
+        var json = ConfigStore.Serialize(AppConfig.CreateDefault());
+
+        Assert.DoesNotContain("wordWipeEnabled", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LegacyJson_WithWordWipeEnabled_DeserializesWithoutThrowing()
+    {
+        const string json = """
+            { "lyrics": { "wordWipeEnabled": true, "showTranslation": true } }
+            """;
+
+        var config = JsonSerializer.Deserialize<AppConfig>(
+            json,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        config.Normalize();
+
+        Assert.True(config.Lyrics.ShowTranslation);
     }
 
     [Theory]
@@ -661,5 +685,62 @@ public class AppConfigTests
         clone.Animation.GlitchBurstEffects.Add(GlitchBurstEffect.Slice);
 
         Assert.Single(c.Animation.GlitchBurstEffects);
+    }
+
+    [Fact]
+    public void Defaults_EnableLocalFirstThenNeteaseKugouLrclib()
+    {
+        var c = AppConfig.CreateDefault();
+
+        Assert.Equal(
+            [LyricsProviderIds.Local, LyricsProviderIds.Netease, LyricsProviderIds.Kugou, LyricsProviderIds.Lrclib],
+            c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Normalize_NullProvidersFallsBackToDefault()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = null!;
+
+        c.Normalize();
+
+        Assert.Equal(
+            [LyricsProviderIds.Local, LyricsProviderIds.Netease, LyricsProviderIds.Kugou, LyricsProviderIds.Lrclib],
+            c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Normalize_ExplicitEmptyProviderListIsPreserved()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = [];
+
+        c.Normalize();
+
+        Assert.Empty(c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Normalize_DropsUnknownProviders_KeepsKnownAndDeduplicates()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = ["qq", " kugou ", "netease", "QQ", "local", "lrclib", "netease"];
+
+        c.Normalize();
+
+        Assert.Equal(["qq", "kugou", "netease", "local", "lrclib"], c.Lyrics.Providers);
+    }
+
+    [Fact]
+    public void Clone_DeepCopiesProviderList()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Lyrics.Providers = ["qq", "netease"];
+
+        var clone = c.Clone();
+        clone.Lyrics.Providers.Add("qq");
+
+        Assert.Equal(["qq", "netease"], c.Lyrics.Providers);
     }
 }

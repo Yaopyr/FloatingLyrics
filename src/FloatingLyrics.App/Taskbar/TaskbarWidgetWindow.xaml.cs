@@ -9,7 +9,7 @@ namespace FloatingLyrics.App.Taskbar;
 /// <summary>
 /// Borderless, non-activating now-playing pill hosted above the shell taskbar.
 /// It never takes focus or enters Alt+Tab, stays fully transparent so only the
-/// cover, controls and progress line are painted, and is positioned exclusively
+/// cover and transport controls are painted, and is positioned exclusively
 /// through <see cref="PlaceAt"/> so the physical pixel rectangle from
 /// <c>TaskbarLayout</c> is authoritative.
 /// </summary>
@@ -32,15 +32,12 @@ public partial class TaskbarWidgetWindow : Window
 
     private static readonly IntPtr HwndTopmost = new(-1);
 
-    private double _progressRatio;
-
     public TaskbarWidgetWindow()
     {
         InitializeComponent();
 
         SourceInitialized += OnSourceInitialized;
         RootBorder.MouseRightButtonUp += OnRootRightButtonUp;
-        ProgressTrack.SizeChanged += (_, _) => UpdateProgressWidth();
     }
 
     public event EventHandler? PreviousRequested;
@@ -52,9 +49,9 @@ public partial class TaskbarWidgetWindow : Window
     public event EventHandler? MenuRequested;
 
     /// <summary>
-    /// Updates cover, transport state and the read-only progress line. A null
-    /// state means there is no playback session: the pill dims to 40% and every
-    /// transport button is disabled.
+    /// Updates the cover and transport state. A null state means there is no
+    /// playback session: the pill dims to 40% and every transport button is
+    /// disabled.
     /// </summary>
     public void Apply(TaskbarWidgetState? state)
     {
@@ -67,9 +64,6 @@ public partial class TaskbarWidgetWindow : Window
             PlayPauseGlyph.Text = PlayGlyph;
             CoverImage.Source = null;
             CoverImage.Visibility = Visibility.Collapsed;
-            ProgressTrack.Visibility = Visibility.Collapsed;
-            _progressRatio = 0;
-            ProgressFill.Width = 0;
             return;
         }
 
@@ -88,20 +82,6 @@ public partial class TaskbarWidgetWindow : Window
         {
             CoverImage.Source = null;
             CoverImage.Visibility = Visibility.Collapsed;
-        }
-
-        if (state.HasProgress && state.Duration > TimeSpan.Zero)
-        {
-            var ratio = state.Position.TotalMilliseconds / state.Duration.TotalMilliseconds;
-            _progressRatio = double.IsFinite(ratio) ? Math.Clamp(ratio, 0, 1) : 0;
-            ProgressTrack.Visibility = Visibility.Visible;
-            UpdateProgressWidth();
-        }
-        else
-        {
-            _progressRatio = 0;
-            ProgressFill.Width = 0;
-            ProgressTrack.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -179,12 +159,6 @@ public partial class TaskbarWidgetWindow : Window
         BeginAnimation(OpacityProperty, null);
         Opacity = 1;
         RootBorder.IsHitTestVisible = true;
-    }
-
-    private void UpdateProgressWidth()
-    {
-        var trackWidth = ProgressTrack.ActualWidth;
-        ProgressFill.Width = trackWidth > 0 ? trackWidth * _progressRatio : 0;
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)

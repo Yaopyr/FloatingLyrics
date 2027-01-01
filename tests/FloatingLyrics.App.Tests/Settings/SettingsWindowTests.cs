@@ -15,7 +15,9 @@ using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Settings.Theme;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
-using FloatingLyrics.Core.Netease;
+using FloatingLyrics.Core.Lyrics.Arbitration;
+using FloatingLyrics.Core.Lyrics.Providers.Netease;
+using FloatingLyrics.Core.Lyrics.Providers.Qq;
 using FloatingLyrics.Core.Playback;
 
 namespace FloatingLyrics.App.Tests.Settings;
@@ -247,7 +249,7 @@ public class SettingsWindowTests
         using var window = fixture.CreateWindow();
 
         Assert.Contains("未检测到正在播放的歌曲", window.SongCapsuleText.Text);
-        Assert.Contains("等待网易云音乐播放", window.SongCapsuleText.Text);
+        Assert.Contains("等待音乐播放", window.SongCapsuleText.Text);
     });
 
     /// <summary>
@@ -538,15 +540,18 @@ public class SettingsWindowTests
             // so it never polls SMTC or hits the network; constructing it only
             // gives the window a live CurrentSample/Status/StatusChanged source.
             var lyrics = new LyricCacheStore(_workspace.LyricsDirectory);
-            Netease = new NeteaseClient(lyricCache: lyrics);
+            Providers = new List<ILyricsProvider>
+            {
+                new NeteaseLyricsProvider(lyrics, _workspace.SongMatchesPath),
+                new QqLyricsProvider(),
+            };
+            var resolver = new LyricsResolver(Providers);
             Engine = new LyricEngine(
                 _hub.CreateView(followAnyPlayer: false),
-                Netease,
+                resolver,
                 new LyricScheduler(),
                 Overlay,
-                Config,
-                lyrics,
-                new SongMatchCacheStore(_workspace.SongMatchesPath));
+                Config);
         }
 
         public ConfigService Config { get; }
@@ -557,7 +562,7 @@ public class SettingsWindowTests
 
         public HotkeyManager Hotkeys { get; }
 
-        public NeteaseClient Netease { get; }
+        public IReadOnlyList<ILyricsProvider> Providers { get; }
 
         public LyricEngine Engine { get; }
 
@@ -572,7 +577,11 @@ public class SettingsWindowTests
         {
             Engine.Dispose();
             _hub.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            Netease.Dispose();
+            foreach (var provider in Providers)
+            {
+                (provider as IDisposable)?.Dispose();
+            }
+
             Hotkeys.Dispose();
             Overlay.Dispose();
             Monitors.Dispose();

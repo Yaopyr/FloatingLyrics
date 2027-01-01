@@ -634,7 +634,6 @@
         var time = reducedMotion ? settledTime(record) : positionMs;
         view.updateLine(record, engine.sampleLine(record, time, cfg), config, time);
       }
-      view.setProgress(positionMs, totalDuration());
     }
 
     /* -------------------------------------------------------------- */
@@ -920,7 +919,6 @@
     var doc = container.ownerDocument || global.document;
     var win = doc.defaultView || global;
     var taskbar = Boolean(options.taskbar);
-    var track = options.track || {};
     var widthCache = {};
     var fontFamily = '';
     var context = null;
@@ -1188,14 +1186,6 @@
       var cover = el('div', 'fl-widget-cover');
       cover.setAttribute('aria-hidden', 'true');
 
-      var meta = el('div', 'fl-widget-meta');
-      var title = el('span', 'fl-widget-title');
-      title.textContent = typeof track.title === 'string' ? track.title : '';
-      var artist = el('span', 'fl-widget-artist');
-      artist.textContent = typeof track.artist === 'string' ? track.artist : '';
-      meta.appendChild(title);
-      meta.appendChild(artist);
-
       var previous = widgetButton('上一曲', 'prev', 'M6 5h2v14H6zM20 5v14L9 12z', function () {
         controller.prev();
       });
@@ -1206,29 +1196,15 @@
         controller.next();
       });
 
-      var progress = el('div', 'fl-widget-progress');
-      progress.setAttribute('role', 'progressbar');
-      progress.setAttribute('aria-label', '播放进度');
-      progress.setAttribute('aria-valuemin', '0');
-      progress.setAttribute('aria-valuemax', '100');
-      progress.setAttribute('aria-valuenow', '0');
-      var fill = el('div', 'fl-widget-progress-fill');
-      progress.appendChild(fill);
-
       box.appendChild(cover);
-      box.appendChild(meta);
       box.appendChild(previous);
       box.appendChild(playButton);
       box.appendChild(nextButton);
-      box.appendChild(progress);
       bar.appendChild(box);
       desktop.appendChild(bar);
 
       widget = {
         button: playButton,
-        fill: fill,
-        progress: progress,
-        percent: -1,
         playing: null
       };
     }
@@ -1243,20 +1219,6 @@
       if (glyph) {
         glyph.setAttribute('d', playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
       }
-    }
-
-    function setProgress(positionMs, totalMs) {
-      if (!widget) {
-        return;
-      }
-      var ratio = totalMs > 0 ? clamp(positionMs / totalMs, 0, 1) : 0;
-      var percent = Math.round(ratio * 100);
-      if (percent === widget.percent) {
-        return;
-      }
-      widget.percent = percent;
-      widget.fill.style.width = percent + '%';
-      widget.progress.setAttribute('aria-valuenow', String(percent));
     }
 
     function destroy() {
@@ -1323,7 +1285,6 @@
       updateLine: updateLine,
       applyConfig: applyConfig,
       setPlaying: setPlaying,
-      setProgress: setProgress,
       destroy: destroy
     };
   }

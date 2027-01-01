@@ -1,5 +1,6 @@
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
 
 namespace FloatingLyrics.App.Overlay.Rendering;
 
@@ -11,7 +12,13 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// </summary>
 public sealed class LineAnimationTimeline
 {
-    private const double BaseDurationMs = 420;
+    // The entry bounce reveals the glyph; its duration derives from the unit's
+    // own singing window, clamped and divided by the animation speed multiplier.
+    // A missing/zero unit duration falls back to the default below.
+    private const double MinPopDurationMs = 160;
+    private const double MaxPopDurationMs = 420;
+    private const double PopDurationFactor = 0.8;
+    private const double DefaultUnitDurationMs = 300;
     private const double MinFlyDistance = 40;
     private const double MaxFlyDistance = 120;
     private const double TranslationDurationMs = 300;
@@ -65,7 +72,7 @@ public sealed class LineAnimationTimeline
     private readonly GlyphFrame[] _frames;
     private readonly LineSample _sample;
     private readonly Dictionary<int, int> _glyphIndexByUnit = [];
-    private readonly double _popDurationMs;
+    private readonly LyricLine? _line;
     private readonly IMusicEnergySource? _musicEnergy;
     private readonly MusicReactiveOptions _musicReactive;
 
@@ -116,7 +123,8 @@ public sealed class LineAnimationTimeline
         bool motionAllowed,
         int seed,
         IMusicEnergySource? musicEnergy = null,
-        MusicReactiveOptions musicReactive = default)
+        MusicReactiveOptions musicReactive = default,
+        LyricLine? line = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(settings);
@@ -124,6 +132,7 @@ public sealed class LineAnimationTimeline
         _plan = plan;
         _settings = settings;
         _motionAllowed = motionAllowed;
+        _line = line;
         _musicEnergy = musicEnergy;
         _musicReactive = musicReactive;
         _random = new Random(seed);
@@ -136,11 +145,8 @@ public sealed class LineAnimationTimeline
             _glyphIndexByUnit[plan.Glyphs[i].UnitIndex] = i;
         }
 
-        var speed = Math.Clamp(settings.Speed, 0.3, 2.0);
-        _popDurationMs = BaseDurationMs / speed;
-
         // The glyph count never changes, so the frame array and the sample it
-        // fills are allocated once and rewritten on every sample.
+        // rewrites are allocated once and reused on every sample.
         _frames = new GlyphFrame[_glyphCount];
         _sample = new LineSample(_frames);
 
@@ -202,10 +208,11 @@ public sealed class LineAnimationTimeline
     public bool HasActiveFrame { get; private set; }
 
     /// <summary>
-    /// Starts the pop animation of one glyph the first time it is called. A
-    /// repeated call for a glyph that already has a state is a no-op (animated
-    /// or static), so a seek that replays the line does not restart or
-    /// re-animate the visible glyphs.
+    /// Starts the entry bounce of one glyph the first time it is called. The
+    /// pop is what reveals the glyph: before it is called the glyph stays
+    /// hidden. A repeated call for a glyph that already has a state is a no-op
+    /// (animated or static), so a seek that replays the line does not restart
+    /// the bounce.
     /// </summary>
     public void Pop(int unitIndex, bool animate, TimeSpan now)
     {
@@ -222,7 +229,7 @@ public sealed class LineAnimationTimeline
 
         if (!animate)
         {
-            state.Pop = new PopAnimation(PopKind.Fade, false, now, 0, 0, 0, 0);
+            state.Pop = new PopAnimation(PopKind.Neutral, false, now, 0, 0, 0, 0);
             FrameVersion++;
             HasActiveFrame = true;
             return;
@@ -251,7 +258,7 @@ public sealed class LineAnimationTimeline
             }
         }
 
-        var options = new List<PopKind>(4);
+        var options = new List<PopKind>(3);
         if (_settings.Elastic)
         {
             options.Add(PopKind.Elastic);
@@ -267,7 +274,15 @@ public sealed class LineAnimationTimeline
             options.Add(PopKind.FlyIn);
         }
 
-        options.Add(PopKind.Fade);
+        if (options.Count == 0)
+        {
+            // All geometry bounces are off: the glyph just rests in its
+            // neutral pose when it appears.
+            state.Pop = new PopAnimation(PopKind.Neutral, false, now, 0, 0, 0, 0);
+            FrameVersion++;
+            HasActiveFrame = true;
+            return;
+        }
 
         var kind = options[_random.Next(options.Count)];
         var rotationFrom = 0.0;
@@ -293,12 +308,29 @@ public sealed class LineAnimationTimeline
             kind,
             true,
             now,
-            _popDurationMs,
+            PopDurationMs(unitIndex),
             rotationFrom,
             flyX,
             flyY);
         FrameVersion++;
         HasActiveFrame = true;
+    }
+
+    private double PopDurationMs(int unitIndex)
+    {
+        var unitDuration = DefaultUnitDurationMs;
+        if (_line is { Units.Count: > 0 } && unitIndex < _line.Units.Count)
+        {
+            var unit = _line.Units[unitIndex];
+            var duration = (unit.End - unit.AppearAt).TotalMilliseconds;
+            if (duration > 0)
+            {
+                unitDuration = duration;
+            }
+        }
+
+        var speed = Math.Clamp(_settings.Speed, 0.3, 2.0);
+        return Math.Clamp(unitDuration * PopDurationFactor, MinPopDurationMs, MaxPopDurationMs) / speed;
     }
 
     /// <summary>Starts the 300 ms translation fade-in.</summary>
@@ -462,7 +494,10 @@ public sealed class LineAnimationTimeline
         {
             var resting = _plan.Glyphs[i].RestingRotation;
             var frame = EvaluatePop(_glyphs[i].Pop, now, resting);
-            frame = frame with { Scale = frame.Scale * _glyphs[i].EnergyScale };
+            frame = frame with
+            {
+                Scale = frame.Scale * _glyphs[i].EnergyScale,
+            };
 
             if (_motionMode == MotionMode.PerCharacter)
             {
@@ -474,6 +509,14 @@ public sealed class LineAnimationTimeline
             }
 
             frame = ApplyGlyphExit(frame, i, now);
+
+            // A glyph stays hidden until its unit pops; there is no partial
+            // progress that reveals a partially sung glyph.
+            if (_glyphs[i].Pop is null)
+            {
+                frame = frame with { Visible = false, Opacity = 0 };
+            }
+
             _frames[i] = frame with { Visible = frame.Visible && frame.Opacity > 0 };
         }
 
@@ -779,18 +822,13 @@ public sealed class LineAnimationTimeline
 
     private static GlyphFrame EvaluatePop(PopAnimation? pop, TimeSpan now, double restingRotation)
     {
-        if (pop is null)
-        {
-            return new GlyphFrame(1, restingRotation, 0, 0, 0, false);
-        }
-
-        if (!pop.Animate)
+        if (pop is null || !pop.Animate || pop.Kind == PopKind.Neutral)
         {
             return new GlyphFrame(1, restingRotation, 0, 0, 1, true);
         }
 
         var p = Progress((now - pop.Start).TotalMilliseconds, pop.DurationMs);
-        var fade = WpfEasing.QuadraticOut(p);
+        var ease = WpfEasing.CubicOut(p);
         return pop.Kind switch
         {
             PopKind.Elastic => new GlyphFrame(
@@ -798,23 +836,23 @@ public sealed class LineAnimationTimeline
                 restingRotation,
                 0,
                 0,
-                fade,
+                1,
                 true),
             PopKind.Rotate => new GlyphFrame(
                 1,
-                pop.RotationFrom + (restingRotation - pop.RotationFrom) * WpfEasing.CubicOut(p),
+                pop.RotationFrom + (restingRotation - pop.RotationFrom) * ease,
                 0,
                 0,
-                fade,
+                1,
                 true),
             PopKind.FlyIn => new GlyphFrame(
                 1,
                 restingRotation,
-                pop.FlyX * (1 - fade),
-                pop.FlyY * (1 - fade),
-                fade,
+                pop.FlyX * (1 - ease),
+                pop.FlyY * (1 - ease),
+                1,
                 true),
-            _ => new GlyphFrame(1, restingRotation, 0, 0, fade, true),
+            _ => new GlyphFrame(1, restingRotation, 0, 0, 1, true),
         };
     }
 
@@ -1134,7 +1172,7 @@ public sealed class LineAnimationTimeline
 
     private enum PopKind
     {
-        Fade,
+        Neutral,
         Elastic,
         Rotate,
         FlyIn,

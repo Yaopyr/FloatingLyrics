@@ -15,15 +15,27 @@ public sealed class LyricDocumentBuilder
     private static readonly TimeSpan MinLineDuration = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LastLineDuration = TimeSpan.FromSeconds(4);
 
-    public LyricDocument Build(string? lrc, string? translationLrc, string? yrc)
+    public LyricDocument Build(
+        string? lrc,
+        string? translationLrc,
+        string? wordLyrics,
+        WordFormat wordFormat = WordFormat.Yrc)
     {
         var translations = LrcParser.Parse(translationLrc);
-        var usableYrcLines = YrcParser.TryParse(yrc)?
-            .Where(line => !string.IsNullOrWhiteSpace(line.Text))
-            .ToList();
 
-        return usableYrcLines is { Count: > 0 }
-            ? BuildFromYrc(usableYrcLines, translations)
+        var usableWordLines = wordFormat switch
+        {
+            WordFormat.Yrc => YrcParser.TryParse(wordLyrics)?
+                .Where(line => !string.IsNullOrWhiteSpace(line.Text))
+                .ToList(),
+            WordFormat.Krc => KrcParser.TryParse(wordLyrics)?
+                .Where(line => !string.IsNullOrWhiteSpace(line.Text))
+                .ToList(),
+            _ => null,
+        };
+
+        return usableWordLines is { Count: > 0 }
+            ? BuildFromYrc(usableWordLines, translations)
             : BuildFromLrc(LrcParser.Parse(lrc), translations);
     }
 
@@ -114,19 +126,31 @@ public sealed class LyricDocumentBuilder
         for (var index = 0; index < units.Count; index++)
         {
             var unit = units[index];
+            var nextAppearAt = index + 1 < units.Count ? units[index + 1].AppearAt : (TimeSpan?)null;
+            var unitEnd = ResolveYrcUnitEnd(unit, nextAppearAt, lineEnd);
+
             var drafts = LyricUnitSplitter.Split(unit.Text).ToList();
             if (drafts.Count <= 1)
             {
-                result.Add(new LyricUnit(unit.Text, unit.AppearAt, unit.SpaceBefore));
+                result.Add(new LyricUnit(unit.Text, unit.AppearAt, unit.SpaceBefore, unitEnd));
                 continue;
             }
 
             drafts[0] = drafts[0] with { SpaceBefore = unit.SpaceBefore };
-            var end = index + 1 < units.Count ? units[index + 1].AppearAt : lineEnd;
-            result.AddRange(UnitTiming.Distribute(unit.AppearAt, end, drafts));
+            result.AddRange(UnitTiming.Distribute(unit.AppearAt, unitEnd, drafts));
         }
 
         return result;
+    }
+
+    private static TimeSpan ResolveYrcUnitEnd(YrcUnit unit, TimeSpan? nextAppearAt, TimeSpan lineEnd)
+    {
+        if (unit.Duration is { TotalMilliseconds: > 0 } duration)
+        {
+            return unit.AppearAt + duration;
+        }
+
+        return nextAppearAt ?? lineEnd;
     }
 
     private static IReadOnlyList<LyricUnit> CapUnits(IReadOnlyList<LyricUnit> units, string text)

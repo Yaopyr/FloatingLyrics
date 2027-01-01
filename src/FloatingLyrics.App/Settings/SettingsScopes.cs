@@ -59,6 +59,11 @@ internal static class SettingsScopes
         {
             Reset(scope, config);
         }
+
+        // The provider list has no settings UI yet, but ResetAll still restores
+        // its shipped default list rather than leaving a customized selection.
+        var defaults = AppConfig.CreateDefault();
+        config.Lyrics.Providers = [.. defaults.Lyrics.Providers];
     }
 
     private static void ResetAppearance(AppConfig config, AppConfig defaults)

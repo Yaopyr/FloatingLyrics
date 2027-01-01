@@ -2,17 +2,24 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Matching;
 
-namespace FloatingLyrics.Core.Netease;
+namespace FloatingLyrics.Core.Lyrics.Providers.Netease;
 
+/// <summary>
+/// Anonymous NetEase web API client: song search and lyric fetch. This type is
+/// internal to the NetEase provider; the common layer and the engine only see
+/// <see cref="NeteaseLyricsProvider"/>.
+/// </summary>
 public sealed class NeteaseClient : IDisposable
 {
     private const string BaseUrl = "https://music.163.com";
     private const string CloudSearchPath = "/weapi/cloudsearch/get/web";
     private const string PublicSearchPath = "/api/search/get/web";
-    private const string LyricPath = "/api/song/lyric";
-    private const string YrcEndpoint = "/api/song/lyric/v1";
+    private const string LegacyLyricPath = "/api/song/lyric";
+    private const string V1LyricPath = "/api/song/lyric/v1";
+    private const string ProviderId = "netease";
     private const int MaxAttempts = 3;
     private const string BrowserUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -124,7 +131,7 @@ public sealed class NeteaseClient : IDisposable
 
     public async Task<LyricPayload?> GetLyricsAsync(long songId, CancellationToken cancellationToken)
     {
-        var cached = _lyricCache?.TryGet(songId);
+        var cached = _lyricCache?.TryGet(ProviderId, FormatId(songId));
         if (cached is not null)
         {
             return cached;
@@ -132,33 +139,45 @@ public sealed class NeteaseClient : IDisposable
 
         try
         {
-            var lyricPath = $"{LyricPath}?os=pc&id={FormatId(songId)}&lv=-1&kv=-1&tv=-1";
-            using var lyricDocument = await GetApiJsonAsync(lyricPath, cancellationToken).ConfigureAwait(false);
-            if (lyricDocument is null)
+            // One v1 request carries lrc, tlyric/ytlrc, yrc and romalrc.
+            string? lrc = null;
+            string? translation = null;
+            string? yrc = null;
+            string? romalrc = null;
+
+            using var v1Document = await GetApiJsonAsync(
+                $"{V1LyricPath}?id={FormatId(songId)}&yv=-1&tv=-1&lv=-1",
+                cancellationToken).ConfigureAwait(false);
+            if (v1Document is not null)
             {
-                Trace.TraceWarning($"Netease lyric request for song {songId} failed after retries.");
-                return null;
+                lrc = ReadLyricText(v1Document.RootElement, "lrc");
+                var ytlrc = ReadLyricText(v1Document.RootElement, "ytlrc");
+                // Word-level translation text arrives as a line-level document;
+                // prefer it over the plain tlyric when it carries content.
+                translation = !string.IsNullOrWhiteSpace(ytlrc)
+                    ? ytlrc
+                    : ReadLyricText(v1Document.RootElement, "tlyric");
+                yrc = ReadLyricText(v1Document.RootElement, "yrc");
+                romalrc = ReadLyricText(v1Document.RootElement, "romalrc");
             }
 
-            var lrc = ReadLyricText(lyricDocument.RootElement, "lrc");
-            var translation = ReadLyricText(lyricDocument.RootElement, "tlyric");
-            var yrc = ReadLyricText(lyricDocument.RootElement, "yrc");
-
-            // Candidate word-by-word endpoint; the diagnostics probe verifies the live path.
-            // Keep it in one constant so a live correction is a one-line change.
-            // A YRC failure must not lose the LRC.
-            var yrcPath = $"{YrcEndpoint}?id={FormatId(songId)}&yv=-1";
-            using var yrcDocument = await GetApiJsonAsync(yrcPath, cancellationToken).ConfigureAwait(false);
-            if (yrcDocument is not null)
+            // Fall back to the legacy endpoint when v1 failed entirely, returned
+            // no usable lyrics, or is line-level only. A word-lyric failure
+            // must never drop the line-level LRC.
+            if (v1Document is null || IsBlank(yrc))
             {
-                var candidate = ReadLyricText(yrcDocument.RootElement, "yrc");
-                if (!string.IsNullOrWhiteSpace(candidate))
+                using var legacyDocument = await GetApiJsonAsync(
+                    $"{LegacyLyricPath}?os=pc&id={FormatId(songId)}&lv=-1&kv=-1&tv=-1",
+                    cancellationToken).ConfigureAwait(false);
+                if (legacyDocument is not null)
                 {
-                    yrc = candidate;
+                    lrc ??= ReadLyricText(legacyDocument.RootElement, "lrc");
+                    translation ??= ReadLyricText(legacyDocument.RootElement, "tlyric");
+                    yrc ??= ReadLyricText(legacyDocument.RootElement, "yrc");
                 }
             }
 
-            if (string.IsNullOrWhiteSpace(lrc) && string.IsNullOrWhiteSpace(yrc))
+            if (IsBlank(lrc) && IsBlank(yrc))
             {
                 return null;
             }
@@ -166,8 +185,10 @@ public sealed class NeteaseClient : IDisposable
             var result = new LyricPayload(
                 NormalizeOptional(lrc),
                 NormalizeOptional(translation),
-                NormalizeOptional(yrc));
-            _lyricCache?.Put(songId, result);
+                NormalizeOptional(yrc),
+                WordFormat.Yrc,
+                NormalizeOptional(romalrc));
+            _lyricCache?.Put(ProviderId, FormatId(songId), result);
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -286,7 +307,7 @@ public sealed class NeteaseClient : IDisposable
 
     // Only transient failures are worth another attempt. Permanent client errors
     // (400/401/403/404/405/410/422, etc.) return immediately so a speculative
-    // endpoint such as the YRC candidate cannot cost three round trips per song.
+    // endpoint such as a missing lyric cannot cost three round trips per song.
     private static bool IsTransientFailure(HttpStatusCode statusCode) =>
         statusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
         || (int)statusCode is >= 500 and <= 599;
@@ -402,6 +423,8 @@ public sealed class NeteaseClient : IDisposable
 
         return lyric.GetString();
     }
+
+    private static bool IsBlank(string? value) => string.IsNullOrWhiteSpace(value);
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value;

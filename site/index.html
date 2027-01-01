@@ -495,26 +495,6 @@ a:hover {
   background: linear-gradient(135deg, var(--cyan), var(--violet) 55%, var(--pink));
 }
 
-.fl-widget-meta {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-  line-height: 1.15;
-}
-
-.fl-widget-title {
-  color: var(--text);
-  font-size: var(--fs-12);
-  white-space: nowrap;
-}
-
-.fl-widget-artist {
-  color: var(--text-2);
-  font-size: var(--fs-12);
-  white-space: nowrap;
-}
-
 .fl-widget-btn {
   display: inline-flex;
   align-items: center;
@@ -536,21 +516,6 @@ a:hover {
 .fl-widget-btn svg {
   width: 16px;
   height: 16px;
-}
-
-.fl-widget-progress {
-  width: 120px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-999);
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.fl-widget-progress-fill {
-  width: 0;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--brand);
 }
 /* Hero: the first screen — the copy block on the left, the live lyric stage
    on the right; a single column from 1024px down. */
@@ -1816,7 +1781,7 @@ a:hover {
       <article class="feature-card"><h3><span>可选退场动画</span></h3><p><span>淡出、逐字散开、整行上浮、缩小、逐字反向、化作尘埃、故障色差、故障切片、故障雪花。</span></p></article>
       <article class="feature-card"><h3><span>故障特效</span></h3><p><span>显示期偶尔抽动与常驻故障质感，按组件多选，默认关闭。</span></p></article>
       <article class="feature-card"><h3><span>音乐律动</span></h3><p><span>歌词随系统正在播放的声音起伏：出字瞬间的能量决定字的大小，整句随重拍脉冲。默认关闭。</span></p></article>
-      <article class="feature-card"><h3><span>任务栏小组件</span></h3><p><span>封面、上一曲、播放 / 暂停、下一曲与只读进度；不抢焦点、不进 Alt+Tab。</span></p></article>
+      <article class="feature-card"><h3><span>任务栏小组件</span></h3><p><span>封面、上一曲、播放 / 暂停、下一曲；不抢焦点、不进 Alt+Tab。</span></p></article>
       <article class="feature-card"><h3><span>舞台式设置</span></h3><p><span>窗口内常驻舞台画布实时渲染歌词，外观 / 动效 / 系统三段检查器，改什么就看到什么。</span></p></article>
       <article class="feature-card"><h3><span>多显示器与 DPI</span></h3><p><span>按显示器工作区和 DPI 放置歌词，拓扑变化后自动重建。</span></p></article>
       <article class="feature-card"><h3><span>全屏置顶</span></h3><p><span>无边框或窗口化全屏的视频、游戏之上歌词保持可见，全屏期间每秒重新压回置顶层。</span></p></article>
@@ -1844,8 +1809,8 @@ a:hover {
       </div>
       <div class="flow-panels">
         <div class="flow-panel" role="tabpanel" id="how-panel-1" aria-labelledby="how-tab-1" tabindex="0"><p><span>每 500ms 通过 Windows SMTC 轮询一次，获取曲名、歌手与状态；播放进度由独立内存采样循环只读读取网易云进程内存（233ms / 1.5s / 2s 三档）。</span></p></div>
-        <div class="flow-panel" role="tabpanel" id="how-panel-2" aria-labelledby="how-tab-2" tabindex="0" hidden><p><span>用曲名与歌手在公开接口搜索并匹配，匹配结果缓存到本机。</span></p></div>
-        <div class="flow-panel" role="tabpanel" id="how-panel-3" aria-labelledby="how-tab-3" tabindex="0" hidden><p><span>优先取逐字歌词（YRC），失败则回退到逐句歌词（LRC）；歌词缓存 30 天。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-2" aria-labelledby="how-tab-2" tabindex="0" hidden><p><span>用曲名与歌手在多个歌词来源中搜索，按标题、歌手、时长评分匹配，匹配结果缓存到本机。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-3" aria-labelledby="how-tab-3" tabindex="0" hidden><p><span>按本地文件 → 网易云 → 酷狗 → LRCLIB 的顺序获取逐字或逐句歌词；逐字歌词通过一致性校验后才替换行级歌词；逐字条目缓存 30 天、行级 24 小时，本地文件不缓存。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-4" aria-labelledby="how-tab-4" tabindex="0" hidden><p><span>中文按字、英文按词切分；有逐字时间用逐字时间，没有则按句时长均匀铺开。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-5" aria-labelledby="how-tab-5" tabindex="0" hidden><p><span>仲裁播放时钟：网易云会话优先采用内存时钟快照，无进度时冻结在最后已知位置；非网易云会话保留墙钟自由运行；漂移超过 1.5 秒时重新对齐。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-6" aria-labelledby="how-tab-6" tabindex="0" hidden><p><span>测量、换行（最多两行）、随机字号、随机 3D 姿态与落点，避让已显示的歌词。</span></p></div>
@@ -1947,7 +1912,7 @@ a:hover {
     <div class="privacy-grid">
       <article class="privacy-card"><h3><span>不登录</span></h3><p><span>不要求登录，不保存账号 Cookie；除播放进度外不读取其他账号信息。</span></p></article>
       <article class="privacy-card"><h3><span>只读读取进程内存</span></h3><p><span>播放进度与总时长以只读方式读取网易云客户端（64 位）进程内存：只取 AudioPlayer / Scheduler 数据，不写内存、不起远程线程、不注入 DLL。</span></p></article>
-      <article class="privacy-card"><h3><span>只访问公开接口</span></h3><p><span>仅访问网易云公开接口（music.163.com）用于搜索歌曲和获取歌词。</span></p></article>
+      <article class="privacy-card"><h3><span>只访问公开接口</span></h3><p><span>歌词优先读取本机 local-lyrics 目录中的同名文件；其余通过匿名公开接口 music.163.com、kugou.com、lrclib.net 搜索与获取歌词。</span></p></article>
       <article class="privacy-card"><h3><span>更新检查不上传</span></h3><p><span>检查更新时只访问 GitHub Releases API，不上传任何本机信息。</span></p></article>
       <article class="privacy-card"><h3><span>数据留在本机</span></h3><p><span>不上传遥测、不收集使用数据；配置与日志只保存在本机 %APPDATA%\FloatingLyrics\。</span></p></article>
     </div>
@@ -2010,7 +1975,7 @@ a:hover {
 </main>
 <footer id="footer" class="footer">
   <div class="container footer-inner">
-    <p class="footer-note"><span>非官方项目，与网易云音乐没有关联。歌词来自公开接口，仅供个人学习与桌面美化使用。</span></p>
+    <p class="footer-note"><span>非官方项目，与网易云音乐没有关联。歌词来自本机歌词文件与匿名公开接口，仅供个人学习与桌面美化使用。</span></p>
     <p class="footer-note"><span>演示歌词为原创示例；演示画面是浏览器内的近似模拟，不是应用截图。</span></p>
     <p class="footer-license"><span>MIT License · Copyright (c) 2026 Yaopyr</span></p>
     <ul class="footer-links">
@@ -3840,7 +3805,6 @@ a:hover {
         var time = reducedMotion ? settledTime(record) : positionMs;
         view.updateLine(record, engine.sampleLine(record, time, cfg), config, time);
       }
-      view.setProgress(positionMs, totalDuration());
     }
 
     /* -------------------------------------------------------------- */
@@ -4126,7 +4090,6 @@ a:hover {
     var doc = container.ownerDocument || global.document;
     var win = doc.defaultView || global;
     var taskbar = Boolean(options.taskbar);
-    var track = options.track || {};
     var widthCache = {};
     var fontFamily = '';
     var context = null;
@@ -4394,14 +4357,6 @@ a:hover {
       var cover = el('div', 'fl-widget-cover');
       cover.setAttribute('aria-hidden', 'true');
 
-      var meta = el('div', 'fl-widget-meta');
-      var title = el('span', 'fl-widget-title');
-      title.textContent = typeof track.title === 'string' ? track.title : '';
-      var artist = el('span', 'fl-widget-artist');
-      artist.textContent = typeof track.artist === 'string' ? track.artist : '';
-      meta.appendChild(title);
-      meta.appendChild(artist);
-
       var previous = widgetButton('上一曲', 'prev', 'M6 5h2v14H6zM20 5v14L9 12z', function () {
         controller.prev();
       });
@@ -4412,29 +4367,15 @@ a:hover {
         controller.next();
       });
 
-      var progress = el('div', 'fl-widget-progress');
-      progress.setAttribute('role', 'progressbar');
-      progress.setAttribute('aria-label', '播放进度');
-      progress.setAttribute('aria-valuemin', '0');
-      progress.setAttribute('aria-valuemax', '100');
-      progress.setAttribute('aria-valuenow', '0');
-      var fill = el('div', 'fl-widget-progress-fill');
-      progress.appendChild(fill);
-
       box.appendChild(cover);
-      box.appendChild(meta);
       box.appendChild(previous);
       box.appendChild(playButton);
       box.appendChild(nextButton);
-      box.appendChild(progress);
       bar.appendChild(box);
       desktop.appendChild(bar);
 
       widget = {
         button: playButton,
-        fill: fill,
-        progress: progress,
-        percent: -1,
         playing: null
       };
     }
@@ -4449,20 +4390,6 @@ a:hover {
       if (glyph) {
         glyph.setAttribute('d', playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
       }
-    }
-
-    function setProgress(positionMs, totalMs) {
-      if (!widget) {
-        return;
-      }
-      var ratio = totalMs > 0 ? clamp(positionMs / totalMs, 0, 1) : 0;
-      var percent = Math.round(ratio * 100);
-      if (percent === widget.percent) {
-        return;
-      }
-      widget.percent = percent;
-      widget.fill.style.width = percent + '%';
-      widget.progress.setAttribute('aria-valuenow', String(percent));
     }
 
     function destroy() {
@@ -4529,7 +4456,6 @@ a:hover {
       updateLine: updateLine,
       applyConfig: applyConfig,
       setPlaying: setPlaying,
-      setProgress: setProgress,
       destroy: destroy
     };
   }

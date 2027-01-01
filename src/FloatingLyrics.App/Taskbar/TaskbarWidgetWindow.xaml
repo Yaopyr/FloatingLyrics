@@ -119,17 +119,6 @@
                     </Button>
                 </StackPanel>
             </Grid>
-
-            <Border x:Name="ProgressTrack"
-                    Height="2"
-                    VerticalAlignment="Bottom"
-                    Background="#2EFFFFFF"
-                    Visibility="Collapsed">
-                <Border x:Name="ProgressFill"
-                        Width="0"
-                        HorizontalAlignment="Left"
-                        Background="#FF7FB4FF" />
-            </Border>
         </Grid>
     </Border>
 </Window>

@@ -37,7 +37,12 @@ public class StageRendererTests
         renderer.Rebuild(AppConfig.CreateDefault());
         var buffer = new byte[Stride * Height];
 
-        var rendered = renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride);
+        // The stage anchors StartedAt to the first frame; at that instant the
+        // not-yet-due glyphs are still hidden. Bootstrap once at Zero, then
+        // sample a short tick later so the popped unit leaves its ink in the
+        // measured frame.
+        renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride);
+        var rendered = renderer.RenderFrame(TimeSpan.FromMilliseconds(60), 0, buffer, Stride);
 
         Assert.True(rendered);
         Assert.Contains(EnumerateAlphas(buffer), alpha => alpha > 0);
@@ -77,8 +82,12 @@ public class StageRendererTests
         renderer.Rebuild(config);
         var buffer = new byte[Stride * Height];
 
+        // Bootstrap the lines (StartedAt anchors to the first frame), then the
+        // measured first frame ticks forward so the popped units have sung ink.
+        renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride);
+
         var watch = Stopwatch.StartNew();
-        var rendered = renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride);
+        var rendered = renderer.RenderFrame(TimeSpan.FromMilliseconds(60), 0, buffer, Stride);
         watch.Stop();
         var firstFrameMs = watch.Elapsed.TotalMilliseconds;
 
@@ -89,11 +98,11 @@ public class StageRendererTests
         // the guard degrades the next frame. The third frame is a warm full
         // five-line composite and is the representative steady-state cost.
         var degraded = new byte[Stride * Height];
-        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(16), 0.016, degraded, Stride));
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(80), 0.016, degraded, Stride));
 
         var warm = new byte[Stride * Height];
         watch.Restart();
-        var renderedWarm = renderer.RenderFrame(TimeSpan.FromMilliseconds(32), 0.016, warm, Stride);
+        var renderedWarm = renderer.RenderFrame(TimeSpan.FromMilliseconds(96), 0.016, warm, Stride);
         watch.Stop();
 
         Assert.True(renderedWarm);
@@ -132,7 +141,10 @@ public class StageRendererTests
         Assert.Equal(sample, renderer.FirstLineSampleIndex);
 
         var after = new byte[Stride * Height];
-        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(420), 0, after, Stride));
+        // The preserve rebuild resets the per-slot start anchor, so bootstrap a
+        // fresh frame first, then tick forward for the measured composite.
+        renderer.RenderFrame(TimeSpan.FromMilliseconds(420), 0, after, Stride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(480), 0, after, Stride));
         Assert.Contains(EnumerateAlphas(after), alpha => alpha > 0);
     }
 
@@ -198,8 +210,11 @@ public class StageRendererTests
     public void RepeatedFrame_WithSameTimeAndNoAnimation_WritesNothing()
     {
         // Float and shake keep the timeline active forever, so disable both to
-        // reach the idle hold phase the frame budget relies on.
+        // reach the idle hold phase the frame budget relies on. One visible line
+        // keeps the degraded (budget-guard) frame from leaving a skipped second
+        // slot with an unsaved frame version that would trigger an extra repaint.
         var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
         config.Animation.FloatAmplitude = 0;
         config.Animation.ShakeAmplitude = 0;
 
@@ -209,11 +224,12 @@ public class StageRendererTests
 
         Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, Stride));
 
-        // Jump past the per-unit pops so the line settles in its hold phase.
-        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(1), 0, buffer, Stride));
+        // Jump past the synthetic line End (5 s) so every unit has finished
+        // popping and the line rests in its hold phase (before HoldUntil ≈ 6.24 s).
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, Stride));
         var snapshot = (byte[])buffer.Clone();
 
-        Assert.False(renderer.RenderFrame(TimeSpan.FromSeconds(1), 0, buffer, Stride));
+        Assert.False(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, Stride));
         Assert.Equal(snapshot, buffer);
     }
 
@@ -226,14 +242,16 @@ public class StageRendererTests
         small.Appearance.FontSize = 24;
         renderer.Rebuild(small);
         var smallBuffer = new byte[Stride * Height];
-        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, smallBuffer, Stride));
+        renderer.RenderFrame(TimeSpan.Zero, 0, smallBuffer, Stride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(60), 0, smallBuffer, Stride));
         var smallCount = CountVisible(smallBuffer);
 
         var large = AppConfig.CreateDefault();
         large.Appearance.FontSize = 72;
         renderer.Rebuild(large);
         var largeBuffer = new byte[Stride * Height];
-        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, largeBuffer, Stride));
+        renderer.RenderFrame(TimeSpan.Zero, 0, largeBuffer, Stride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(60), 0, largeBuffer, Stride));
         var largeCount = CountVisible(largeBuffer);
 
         Assert.True(smallCount > 0, "The small-font frame must contain visible pixels.");

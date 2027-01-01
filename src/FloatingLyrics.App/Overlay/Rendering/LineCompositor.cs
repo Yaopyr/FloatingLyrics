@@ -594,7 +594,13 @@ public sealed class LineCompositor
                     var red = pixels[i00 + 2] * w00 + pixels[i10 + 2] * w10
                         + pixels[i01 + 2] * w01 + pixels[i11 + 2] * w11;
 
-                    Blend(target + row + x * 4, blue, green, red, alpha, opacity);
+                    Blend(
+                        target + row + x * 4,
+                        blue,
+                        green,
+                        red,
+                        alpha,
+                        opacity);
                 }
             }
         }

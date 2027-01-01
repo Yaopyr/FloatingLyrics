@@ -17,8 +17,8 @@
       </div>
       <div class="flow-panels">
         <div class="flow-panel" role="tabpanel" id="how-panel-1" aria-labelledby="how-tab-1" tabindex="0"><p><span>每 500ms 通过 Windows SMTC 轮询一次，获取曲名、歌手与状态；播放进度由独立内存采样循环只读读取网易云进程内存（233ms / 1.5s / 2s 三档）。</span></p></div>
-        <div class="flow-panel" role="tabpanel" id="how-panel-2" aria-labelledby="how-tab-2" tabindex="0" hidden><p><span>用曲名与歌手在公开接口搜索并匹配，匹配结果缓存到本机。</span></p></div>
-        <div class="flow-panel" role="tabpanel" id="how-panel-3" aria-labelledby="how-tab-3" tabindex="0" hidden><p><span>优先取逐字歌词（YRC），失败则回退到逐句歌词（LRC）；歌词缓存 30 天。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-2" aria-labelledby="how-tab-2" tabindex="0" hidden><p><span>用曲名与歌手在多个歌词来源中搜索，按标题、歌手、时长评分匹配，匹配结果缓存到本机。</span></p></div>
+        <div class="flow-panel" role="tabpanel" id="how-panel-3" aria-labelledby="how-tab-3" tabindex="0" hidden><p><span>按本地文件 → 网易云 → 酷狗 → LRCLIB 的顺序获取逐字或逐句歌词；逐字歌词通过一致性校验后才替换行级歌词；逐字条目缓存 30 天、行级 24 小时，本地文件不缓存。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-4" aria-labelledby="how-tab-4" tabindex="0" hidden><p><span>中文按字、英文按词切分；有逐字时间用逐字时间，没有则按句时长均匀铺开。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-5" aria-labelledby="how-tab-5" tabindex="0" hidden><p><span>仲裁播放时钟：网易云会话优先采用内存时钟快照，无进度时冻结在最后已知位置；非网易云会话保留墙钟自由运行；漂移超过 1.5 秒时重新对齐。</span></p></div>
         <div class="flow-panel" role="tabpanel" id="how-panel-6" aria-labelledby="how-tab-6" tabindex="0" hidden><p><span>测量、换行（最多两行）、随机字号、随机 3D 姿态与落点，避让已显示的歌词。</span></p></div>

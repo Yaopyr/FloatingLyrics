@@ -3,6 +3,7 @@ using System.Windows.Media.Media3D;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Lyrics;
 
 namespace FloatingLyrics.App.Tests.Overlay;
 
@@ -20,27 +21,27 @@ public class LineAnimationTimelineTests
     private static readonly GlitchPersistentEffect[] AllPersistent = Enum.GetValues<GlitchPersistentEffect>();
 
     [StaFact]
-    public void Pop_AtStart_IsTransparent()
+    public void Pop_EntryOverlay_KeepsGlyphVisibleAtFullOpacity()
     {
         var timeline = CreateTimeline(CreatePlan(1));
 
         timeline.Pop(0, true, Zero);
-        var sample = timeline.Sample(Zero, 0);
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
 
-        Assert.Equal(0, sample.Glyphs[0].Opacity, 9);
-        Assert.False(sample.Glyphs[0].Visible);
+        Assert.Equal(1, glyph.Opacity, 9);
+        Assert.True(glyph.Visible);
     }
 
     [StaFact]
-    public void Pop_Midway_UsesTheQuadraticFadeInCurve()
+    public void Pop_Midway_BounceTransform_OpacityStaysFull()
     {
         var timeline = CreateTimeline(CreatePlan(1));
 
         timeline.Pop(0, true, Zero);
-        var sample = timeline.Sample(TimeSpan.FromMilliseconds(210), 0);
+        var glyph = timeline.Sample(TimeSpan.FromMilliseconds(120), 0).Glyphs[0];
 
-        Assert.Equal(0.75, sample.Glyphs[0].Opacity, 9);
-        Assert.True(sample.Glyphs[0].Visible);
+        Assert.Equal(1, glyph.Opacity, 9);
+        Assert.True(glyph.Visible);
     }
 
     [StaFact]
@@ -1044,6 +1045,64 @@ public class LineAnimationTimelineTests
         Assert.True(timeline.HasActiveFrame);
     }
 
+    [StaFact]
+    public void UnpoppedGlyph_RemainsHiddenUntilItsUnitPops()
+    {
+        var timeline = CreateTimeline(CreatePlan(1));
+
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
+
+        Assert.False(glyph.Visible);
+        Assert.Equal(0, glyph.Opacity, 9);
+    }
+
+    [StaFact]
+    public void PoppedGlyph_AppearsWholeAtFullOpacity()
+    {
+        var timeline = CreateTimeline(CreatePlan(1));
+
+        timeline.Pop(0, false, Zero);
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
+
+        Assert.True(glyph.Visible);
+        Assert.Equal(1, glyph.Opacity, 9);
+    }
+
+    [StaFact]
+    public void Pop_AllGeometryDisabled_InstallsNeutralPose()
+    {
+        var animation = CreateAnimation() with { Elastic = false, Rotate = false, FlyIn = false };
+        var timeline = CreateTimeline(CreatePlan(1), animation);
+
+        timeline.Pop(0, true, Zero);
+        var glyph = timeline.Sample(Zero, 0).Glyphs[0];
+
+        Assert.Equal(1, glyph.Scale, 9);
+        Assert.Equal(0, glyph.OffsetX, 9);
+        Assert.Equal(0, glyph.OffsetY, 9);
+        Assert.True(glyph.Visible);
+    }
+
+    [StaFact]
+    public void Pop_Duration_IsUnitWindowScaledBySpeedMultiplier()
+    {
+        var line = new LyricLine(
+            TimeSpan.Zero,
+            TimeSpan.FromSeconds(1),
+            "字",
+            null,
+            [new LyricUnit("字", TimeSpan.Zero, false, TimeSpan.FromMilliseconds(500))]);
+        // 500 ms * 0.8 = 400 ms; speed 2 halves it to 200 ms.
+        var timeline = CreateTimeline(CreatePlan(1), CreateAnimation(speed: 2), line: line);
+
+        timeline.Pop(0, true, Zero);
+        timeline.Sample(TimeSpan.FromMilliseconds(100), 0);
+        Assert.True(timeline.HasActiveFrame);
+
+        timeline.Sample(TimeSpan.FromMilliseconds(300), 0);
+        Assert.False(timeline.HasActiveFrame);
+    }
+
     private sealed class FakeEnergySource : IMusicEnergySource
     {
         public MusicEnergySnapshot Snapshot { get; set; }
@@ -1070,8 +1129,9 @@ public class LineAnimationTimelineTests
         LineLayoutPlan plan,
         AnimationSettings? animation = null,
         bool motionAllowed = false,
-        int seed = 1234) =>
-        new(plan, animation ?? CreateAnimation(), motionAllowed, seed);
+        int seed = 1234,
+        LyricLine? line = null) =>
+        new(plan, animation ?? CreateAnimation(), motionAllowed, seed, line: line);
 
     private static LineLayoutPlan CreatePlan(
         int glyphCount,

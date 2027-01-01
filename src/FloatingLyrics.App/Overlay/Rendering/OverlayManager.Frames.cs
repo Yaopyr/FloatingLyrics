@@ -90,12 +90,14 @@ public sealed partial class OverlayManager
                 }
             }
 
-            if (_previewLine is not null
-                && (_previewLine.Timeline.HasActiveFrame
-                    || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
-                && !TryRenderLine(_previewLine, now, deltaSeconds))
+            if (_previewLine is not null)
             {
-                _previewLine = null;
+                if ((_previewLine.Timeline.HasActiveFrame
+                        || _previewLine.Surface.NeedsPresent(_previewLine.Timeline.FrameVersion))
+                    && !TryRenderLine(_previewLine, now, deltaSeconds))
+                {
+                    _previewLine = null;
+                }
             }
 
             if (_fading.Count > 0)

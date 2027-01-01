@@ -4,8 +4,9 @@ using FloatingLyrics.App.Audio;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Infrastructure.NeteaseMemory;
 using FloatingLyrics.App.Playback;
+using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Lyrics.Providers.Netease;
 using FloatingLyrics.Core.Matching;
-using FloatingLyrics.Core.Netease;
 
 namespace FloatingLyrics.Probe;
 
@@ -171,27 +172,25 @@ internal static class Program
         }
 
         var query = string.Join(' ', new[] { title, artist }.Where(value => !string.IsNullOrWhiteSpace(value)));
-        using var client = new NeteaseClient();
+        using var provider = new NeteaseLyricsProvider();
 
         Console.WriteLine($"搜索: {query}");
-        var songs = await client.SearchAsync(query, cancellationToken);
-        if (songs.Count == 0)
+        var candidates = await provider.SearchAsync(
+            new NowPlayingSong(title ?? string.Empty, artist ?? string.Empty, duration),
+            cancellationToken);
+        if (candidates.Count == 0)
         {
             Console.WriteLine("没有搜索结果。");
             return 1;
         }
 
-        foreach (var song in songs)
+        foreach (var song in candidates)
         {
-            Console.WriteLine($"{song.Id}\t{song.Title}\t{song.Artist}\t{FormatTime(song.Duration)}");
+            Console.WriteLine($"{song.TrackKey}\t{song.Title}\t{song.Artist}\t{FormatTime(song.Duration)}");
         }
 
-        var match = SongMatcher.Match(
-            new NowPlayingSong(title ?? string.Empty, artist ?? string.Empty, duration),
-            songs);
-        Console.WriteLine(match is null
-            ? "匹配: 无"
-            : $"匹配: {match.Id} {match.Title} - {match.Artist}");
+        var match = candidates[0];
+        Console.WriteLine($"匹配: {match.TrackKey} {match.Title} - {match.Artist}");
         return 0;
     }
 
@@ -205,11 +204,16 @@ internal static class Program
         }
 
         AppPaths.EnsureCreated();
-        using var client = new NeteaseClient(
+        using var provider = new NeteaseLyricsProvider(
             lyricCache: new LyricCacheStore(AppPaths.LyricsDirectory));
 
         Console.WriteLine($"拉取歌词: {songId}");
-        var payload = await client.GetLyricsAsync(songId, cancellationToken);
+        var candidate = new LyricsTrackCandidate(
+            songId.ToString(CultureInfo.InvariantCulture),
+            string.Empty,
+            string.Empty,
+            TimeSpan.Zero);
+        var payload = await provider.FetchAsync(candidate, cancellationToken);
         if (payload is null)
         {
             Console.WriteLine("没有歌词。");
@@ -218,7 +222,7 @@ internal static class Program
 
         PrintLyric("LRC", payload.Lrc);
         PrintLyric("翻译", payload.TranslationLrc);
-        PrintLyric("逐字 YRC", payload.Yrc);
+        PrintLyric("逐字 YRC", payload.WordLyrics);
         return 0;
     }
 

@@ -13,6 +13,13 @@ public static class AppPaths
 
     public static string LyricsDirectory => Path.Combine(Root, "lyrics");
 
+    /// <summary>
+    /// Directory where users drop local <c>.lrc</c>/<c>.yrc</c>/<c>.krc</c>
+    /// files. The directory may not exist yet; the local provider treats a
+    /// missing directory as having no lyrics rather than failing.
+    /// </summary>
+    public static string LocalLyricsDirectory => Path.Combine(Root, "local-lyrics");
+
     public static string SongMatchCacheFile => Path.Combine(Root, "song-matches.json");
 
     public static string UpdateStateFile => Path.Combine(Root, "update-state.json");
