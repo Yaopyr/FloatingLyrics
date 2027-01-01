@@ -66,11 +66,12 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         new("逐字随机", FontSizeVariationMode.PerCharacter),
     ];
 
-    // Only the materials the glyph baker implements; 磨砂 arrives in a later ticket.
+    // Only the materials the glyph baker implements.
     private static readonly SettingOption[] MaterialOptions =
     [
         new("标准", GlyphMaterial.Standard),
         new("亚克力", GlyphMaterial.Acrylic),
+        new("磨砂", GlyphMaterial.Frosted),
     ];
 
     // Enumerating installed fonts is comparatively expensive and never changes

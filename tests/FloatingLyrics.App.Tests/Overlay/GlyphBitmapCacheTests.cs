@@ -433,6 +433,9 @@ public class GlyphBitmapCacheTests
     private static GlyphStyle Acrylic(GlyphStyle style, double strength) =>
         style with { Material = GlyphMaterial.Acrylic, MaterialStrength = strength };
 
+    private static GlyphStyle Frosted(GlyphStyle style, double strength) =>
+        style with { Material = GlyphMaterial.Frosted, MaterialStrength = strength };
+
     private static string Hash(GlyphBitmap bitmap) => Convert.ToHexString(SHA256.HashData(bitmap.Pixels));
 
     /// <summary>
@@ -487,19 +490,30 @@ public class GlyphBitmapCacheTests
         var standard = CreateStyle();
         var acrylicHalf = Acrylic(standard, 0.5);
         var acrylicStrong = Acrylic(standard, 0.8);
+        var frostedHalf = Frosted(standard, 0.5);
+        var frostedStrong = Frosted(standard, 0.8);
 
         var a = cache.Get("A", standard);
         var b = cache.Get("A", acrylicHalf);
         var c = cache.Get("A", acrylicStrong);
+        var d = cache.Get("A", frostedHalf);
+        var e = cache.Get("A", frostedStrong);
 
         Assert.NotSame(a, b);
         Assert.NotSame(b, c);
+        Assert.NotSame(a, d);
+        Assert.NotSame(b, d);
+        Assert.NotSame(d, e);
         Assert.NotEqual(a.Pixels, b.Pixels);
         Assert.NotEqual(b.Pixels, c.Pixels);
+        Assert.NotEqual(a.Pixels, d.Pixels);
+        Assert.NotEqual(b.Pixels, d.Pixels);
+        Assert.NotEqual(d.Pixels, e.Pixels);
 
         // A second lookup with the same key still hits the cache.
         Assert.Same(b, cache.Get("A", acrylicHalf));
-        Assert.Equal((long)a.Pixels.Length * 3, cache.EstimatedBytes);
+        Assert.Same(d, cache.Get("A", frostedHalf));
+        Assert.Equal((long)a.Pixels.Length * 5, cache.EstimatedBytes);
     }
 
     [StaFact]
@@ -772,6 +786,360 @@ public class GlyphBitmapCacheTests
         Assert.True(
             boundary.Average() < deepMean,
             $"Expected the outer rim to be darker than the interior: rim {boundary.Average():F2}, deep {deepMean:F2}.");
+    }
+
+    [StaFact]
+    public void Frosted_DiffersFromStandardAndAcrylicAtTheSameStrength()
+    {
+        var standard = CreateStyle();
+        var acrylic = Acrylic(standard, 0.5);
+        var frosted = Frosted(standard, 0.5);
+
+        var standardBitmap = new GlyphBitmapCache().Get("A", standard);
+        var acrylicBitmap = new GlyphBitmapCache().Get("A", acrylic);
+        var frostedBitmap = new GlyphBitmapCache().Get("A", frosted);
+
+        Assert.Equal(standardBitmap.PixelWidth, frostedBitmap.PixelWidth);
+        Assert.Equal(standardBitmap.PixelHeight, frostedBitmap.PixelHeight);
+        Assert.Equal(standardBitmap.Pixels.Length, frostedBitmap.Pixels.Length);
+        Assert.NotEqual(standardBitmap.Pixels, frostedBitmap.Pixels);
+        Assert.NotEqual(acrylicBitmap.Pixels, frostedBitmap.Pixels);
+    }
+
+    [StaFact]
+    public void Frosted_IsDeterministicForTheSameTextAndStyle()
+    {
+        var style = Frosted(CreateStyle(), 0.7);
+
+        var first = new GlyphBitmapCache().Get("A", style);
+        var second = new GlyphBitmapCache().Get("A", style);
+
+        Assert.Equal(first.Pixels, second.Pixels);
+        Assert.Equal(first.Pixels, new GlyphBitmapCache().Get("A", style).Pixels);
+    }
+
+    [StaTheory]
+    [InlineData("A", "Segoe UI", 96.0, 0.6, 1.0, 0xFF, 0xFF, 0xFF, 2.0, "60846A5BBDAABEF64AA441652E74FFA5234B7C3AD708477487070FCCB867EA81")]
+    [InlineData("A", "Segoe UI", 64.0, 0.0, 1.0, 0x2E, 0x86, 0xC1, 2.0, "2E56E08FF641E165CCC500BF2F06DF5432DC65F8C8F1E7928C3B9CAB71286E5B")]
+    [InlineData("A", "Segoe UI", 64.0, 1.0, 1.5, 0x2E, 0x86, 0xC1, 2.0, "C21465239CC4D943A9642C4DC12D3137F50EEA53CE569637E30E74FEA87F3C30")]
+    [InlineData("字", "Microsoft YaHei", 48.0, 1.0, 1.0, 0x2E, 0x86, 0xC1, 2.0, "964E517B1549706A7A0DB56981363A08FFB0E8E8E600728E10B374EB2DD26C92")]
+    public void Frosted_AtZeroStrength_MatchesThePreMaterialBaseline(
+        string text,
+        string fontFamily,
+        double fontSize,
+        double glowStrength,
+        double dpiScale,
+        byte r,
+        byte g,
+        byte b,
+        double outlineThickness,
+        string expectedHash)
+    {
+        var color = Color.FromRgb(r, g, b);
+        var style = new GlyphStyle(fontFamily, fontSize, FontWeights.Normal, color, Colors.Black, outlineThickness, glowStrength, dpiScale);
+
+        Assert.Equal(expectedHash, Hash(new GlyphBitmapCache().Get(text, Frosted(style, 0))));
+    }
+
+    [StaFact]
+    public void Frosted_MeanFillAlpha_DecreasesAsStrengthRises()
+    {
+        // No outline or glow so the fill is the only layer in the bitmap.
+        var fillStyle = CreateStyle(0, Color.FromRgb(0x2E, 0x86, 0xC1), fontSize: 64, outlineThickness: 0);
+        var standard = new GlyphBitmapCache().Get("A", fillStyle);
+        var interior = new List<int>();
+        for (var i = 0; i < standard.Pixels.Length / 4; i++)
+        {
+            if (standard.Pixels[i * 4 + 3] > 250)
+            {
+                interior.Add(i);
+            }
+        }
+
+        Assert.NotEmpty(interior);
+
+        double[] strengths = [0.25, 0.5, 0.75, 1.0];
+        var means = new List<double>();
+        foreach (var strength in strengths)
+        {
+            var bitmap = new GlyphBitmapCache().Get("A", Frosted(fillStyle, strength));
+            var sum = 0.0;
+            foreach (var pixel in interior)
+            {
+                sum += bitmap.Pixels[pixel * 4 + 3];
+            }
+
+            means.Add(sum / interior.Count);
+        }
+
+        for (var i = 1; i < means.Count; i++)
+        {
+            Assert.True(
+                means[i] < means[i - 1],
+                $"Expected mean fill alpha to drop as strength rises: {string.Join(", ", means)}");
+        }
+
+        // 100% is allowed to be highly transparent without any readability floor.
+        Assert.True(means[^1] < 128, $"Expected a highly transparent fill at 100%, mean alpha was {means[^1]:F1}.");
+    }
+
+    [StaTheory]
+    [InlineData(0.3)]
+    [InlineData(0.7)]
+    [InlineData(1.0)]
+    public void Frosted_KeepsEveryPixelPremultiplied(double strength)
+    {
+        var style = Frosted(CreateStyle(0.8, Color.FromRgb(0x2E, 0x86, 0xC1), fontSize: 64, outlineThickness: 2), strength);
+        var bitmap = new GlyphBitmapCache().Get("A", style);
+
+        for (var i = 0; i < bitmap.Pixels.Length; i += 4)
+        {
+            var b = bitmap.Pixels[i];
+            var g = bitmap.Pixels[i + 1];
+            var r = bitmap.Pixels[i + 2];
+            var a = bitmap.Pixels[i + 3];
+            Assert.True(
+                r <= a && g <= a && b <= a,
+                $"Pixel {i / 4} is not premultiplied: R={r} G={g} B={b} A={a}");
+        }
+    }
+
+    [StaFact]
+    public void Frosted_LeavesPixelsOutsideTheFillUnchanged()
+    {
+        // Thick outline so the outer stroke ring has pixels well away from the
+        // fill edge, plus a visible glow halo.
+        var standard = CreateStyle(0.8, Color.FromRgb(0x2E, 0x86, 0xC1), fontSize: 64, outlineThickness: 4);
+        var frosted = Frosted(standard, 0.7);
+
+        var standardBitmap = new GlyphBitmapCache().Get("A", standard);
+        var frostedBitmap = new GlyphBitmapCache().Get("A", frosted);
+        Assert.Equal(standardBitmap.PixelWidth, frostedBitmap.PixelWidth);
+        Assert.Equal(standardBitmap.PixelHeight, frostedBitmap.PixelHeight);
+
+        var width = standardBitmap.PixelWidth;
+        var height = standardBitmap.PixelHeight;
+        var fill = new bool[width * height];
+        for (var i = 0; i < fill.Length; i++)
+        {
+            var idx = i * 4;
+            var alpha = standardBitmap.Pixels[idx + 3];
+            var r = standardBitmap.Pixels[idx + 2];
+            var g = standardBitmap.Pixels[idx + 1];
+            var b = standardBitmap.Pixels[idx];
+            // Opaque pixels that are not the black outline stroke belong to the fill.
+            fill[i] = alpha == 255 && (r > 40 || g > 40 || b > 40);
+        }
+
+        Assert.Contains(fill, value => value);
+
+        // Everything more than two pixels away from any fill pixel (anti-aliased
+        // fill edge included) is outer stroke or halo and must stay identical.
+        const int guard = 2;
+        var changedOutside = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                if (NearFill(fill, width, height, x, y, guard))
+                {
+                    continue;
+                }
+
+                var idx = (y * width + x) * 4;
+                for (var c = 0; c < 4; c++)
+                {
+                    if (standardBitmap.Pixels[idx + c] != frostedBitmap.Pixels[idx + c])
+                    {
+                        changedOutside++;
+                        break;
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(0, changedOutside);
+    }
+
+    [StaFact]
+    public void Frosted_DoesNotLetTheOutlineBleedThroughTheTranslucentFill()
+    {
+        // Pure red fill over a pure blue outline: any blue inside the fill can
+        // only come from the inner half of the outline showing through.
+        var style = new GlyphStyle(
+            "Segoe UI",
+            64,
+            FontWeights.Normal,
+            Color.FromRgb(0xFF, 0, 0),
+            Color.FromRgb(0, 0, 0xFF),
+            4,
+            0,
+            1);
+        var standardBitmap = new GlyphBitmapCache().Get("A", style);
+        var frostedBitmap = new GlyphBitmapCache().Get("A", Frosted(style, 0.6));
+
+        var deepFill = 0;
+        var alphaSum = 0.0;
+        for (var i = 0; i < standardBitmap.Pixels.Length / 4; i++)
+        {
+            var idx = i * 4;
+            if (standardBitmap.Pixels[idx + 3] != 255 ||
+                standardBitmap.Pixels[idx + 2] != 255 ||
+                standardBitmap.Pixels[idx + 1] != 0 ||
+                standardBitmap.Pixels[idx] != 0)
+            {
+                continue;
+            }
+
+            deepFill++;
+            var a = frostedBitmap.Pixels[idx + 3];
+            var g = frostedBitmap.Pixels[idx + 1];
+            var b = frostedBitmap.Pixels[idx];
+            var r = frostedBitmap.Pixels[idx + 2];
+            alphaSum += a;
+
+            // The red fill may only be lifted toward white (equal R/G/B share);
+            // blue leading red would mean the blue outline is bleeding through.
+            Assert.True(b <= r, $"Outline bled through at pixel {i}: R={r} G={g} B={b} A={a}");
+            Assert.True(g <= r, $"Unexpected green at pixel {i}: R={r} G={g} B={b} A={a}");
+        }
+
+        Assert.True(deepFill > 0, "No opaque red fill pixels found in the standard bake.");
+        Assert.True(alphaSum / deepFill < 220, $"Expected a translucent fill, mean alpha was {alphaSum / deepFill:F1}.");
+    }
+
+    [StaFact]
+    public void Frosted_AddsFineGrainToTheDeepInterior()
+    {
+        var fillStyle = CreateStyle(0, Color.FromRgb(0x2E, 0x86, 0xC1), fontSize: 64, outlineThickness: 0);
+        var standard = new GlyphBitmapCache().Get("A", fillStyle);
+        var frosted = new GlyphBitmapCache().Get("A", Frosted(fillStyle, 0.8));
+
+        var alphas = new HashSet<byte>();
+        for (var i = 0; i < standard.Pixels.Length / 4; i++)
+        {
+            if (standard.Pixels[i * 4 + 3] == 255)
+            {
+                alphas.Add(frosted.Pixels[i * 4 + 3]);
+            }
+        }
+
+        Assert.True(alphas.Count > 3, $"Expected fine frost grain in the fill, saw {alphas.Count} distinct alpha values.");
+    }
+
+    [StaFact]
+    public void Frosted_ClearsTheCentreWhileKeepingACrisperContourThanAcrylic()
+    {
+        // Fill-only bake so the glyph interior is the only layer in the bitmap.
+        var standard = CreateStyle(0, Color.FromRgb(0x2E, 0x86, 0xC1), fontSize: 120, outlineThickness: 0);
+        var ink = new GlyphBitmapCache().Get("H", standard);
+        var acrylic = new GlyphBitmapCache().Get("H", Acrylic(standard, 1.0));
+        var frosted = new GlyphBitmapCache().Get("H", Frosted(standard, 1.0));
+
+        var width = ink.PixelWidth;
+        var height = ink.PixelHeight;
+        var fill = new bool[width * height];
+        for (var i = 0; i < fill.Length; i++)
+        {
+            fill[i] = ink.Pixels[i * 4 + 3] == 255;
+        }
+
+        Assert.Contains(fill, value => value);
+        var depth = InteriorDepth(fill, width, height);
+        var maxDepth = depth.Max();
+        Assert.True(maxDepth >= 3, $"Expected glyph strokes thick enough to have a centre, max depth was {maxDepth}.");
+
+        var centreFrosted = new List<double>();
+        var centreAcrylic = new List<double>();
+        var contourFrosted = new List<double>();
+        var contourAcrylic = new List<double>();
+        for (var i = 0; i < depth.Length; i++)
+        {
+            if (depth[i] == maxDepth)
+            {
+                centreFrosted.Add(frosted.Pixels[i * 4 + 3]);
+                centreAcrylic.Add(acrylic.Pixels[i * 4 + 3]);
+            }
+            else if (depth[i] == 1)
+            {
+                contourFrosted.Add(frosted.Pixels[i * 4 + 3]);
+                contourAcrylic.Add(acrylic.Pixels[i * 4 + 3]);
+            }
+        }
+
+        Assert.NotEmpty(centreFrosted);
+        Assert.NotEmpty(contourFrosted);
+
+        // Higher translucency at the centre: the frosted core clears out more
+        // than the acrylic core at the same strength.
+        Assert.True(
+            centreFrosted.Average() < centreAcrylic.Average() - 4,
+            $"Expected the frosted centre to be more translucent: frosted {centreFrosted.Average():F1}, acrylic {centreAcrylic.Average():F1}.");
+
+        // Crisp contour: the frosted fill stays denser at the outline instead
+        // of clearing uniformly like acrylic, so the glyph silhouette holds.
+        Assert.True(
+            contourFrosted.Average() > contourAcrylic.Average() + 40,
+            $"Expected the frosted contour to stay crisp: frosted {contourFrosted.Average():F1}, acrylic {contourAcrylic.Average():F1}.");
+        Assert.True(contourFrosted.Average() > centreFrosted.Average() * 3);
+    }
+
+    /// <summary>
+    /// Distance in pixels from each opaque fill pixel to the nearest non-fill
+    /// pixel: 1 on the contour, larger toward the stroke centre. Zero outside
+    /// the fill.
+    /// </summary>
+    private static int[] InteriorDepth(bool[] fill, int width, int height)
+    {
+        var depth = new int[fill.Length];
+        var queue = new Queue<int>();
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var index = y * width + x;
+                if (!fill[index])
+                {
+                    continue;
+                }
+
+                var onContour =
+                    x == 0 || y == 0 || x == width - 1 || y == height - 1 ||
+                    !fill[index - 1] || !fill[index + 1] || !fill[index - width] || !fill[index + width];
+                if (onContour)
+                {
+                    depth[index] = 1;
+                    queue.Enqueue(index);
+                }
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            var index = queue.Dequeue();
+            var x = index % width;
+            var y = index / width;
+            foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
+            {
+                var nx = x + dx;
+                var ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= width || ny >= height)
+                {
+                    continue;
+                }
+
+                var next = ny * width + nx;
+                if (!fill[next] || depth[next] != 0)
+                {
+                    continue;
+                }
+
+                depth[next] = depth[index] + 1;
+                queue.Enqueue(next);
+            }
+        }
+
+        return depth;
     }
 
     private static bool NearFill(

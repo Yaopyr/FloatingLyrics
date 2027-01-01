@@ -216,26 +216,28 @@ public class LinePreparationTests
                 motionAllowed: false, coverPalette: coverPalette);
     }
 
-    [StaFact]
-    public void Plan_AcrylicBakesMainAndTranslationGlyphsWithTheMaterial()
+    [StaTheory]
+    [InlineData(GlyphMaterial.Acrylic)]
+    [InlineData(GlyphMaterial.Frosted)]
+    public void Plan_BakesMainAndTranslationGlyphsWithTheMaterial(GlyphMaterial material)
     {
         var line = CreateLine("你好", "翻译");
         var standardConfig = CreateConfig();
         standardConfig.Lyrics.ShowTranslation = true;
-        var acrylicConfig = CreateConfig();
-        acrylicConfig.Lyrics.ShowTranslation = true;
-        acrylicConfig.Appearance.Material = GlyphMaterial.Acrylic;
-        acrylicConfig.Appearance.MaterialStrength = 0.8;
+        var materialConfig = CreateConfig();
+        materialConfig.Lyrics.ShowTranslation = true;
+        materialConfig.Appearance.Material = material;
+        materialConfig.Appearance.MaterialStrength = 0.8;
 
         var standard = LinePreparation.Plan(
             line, 0, standardConfig, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
-        var acrylic = LinePreparation.Plan(
-            line, 0, acrylicConfig, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
+        var baked = LinePreparation.Plan(
+            line, 0, materialConfig, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
 
         Assert.NotNull(standard.Plan.Translation);
-        Assert.NotNull(acrylic.Plan.Translation);
-        Assert.NotEqual(standard.Plan.Translation!.Pixels, acrylic.Plan.Translation!.Pixels);
-        Assert.NotEqual(standard.Plan.Glyphs[0].Bitmap.Pixels, acrylic.Plan.Glyphs[0].Bitmap.Pixels);
+        Assert.NotNull(baked.Plan.Translation);
+        Assert.NotEqual(standard.Plan.Translation!.Pixels, baked.Plan.Translation!.Pixels);
+        Assert.NotEqual(standard.Plan.Glyphs[0].Bitmap.Pixels, baked.Plan.Glyphs[0].Bitmap.Pixels);
     }
 
     [StaFact]

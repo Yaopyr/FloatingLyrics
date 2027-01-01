@@ -976,6 +976,7 @@ public class AppConfigTests
     [Theory]
     [InlineData(GlyphMaterial.Standard, 0.2)]
     [InlineData(GlyphMaterial.Acrylic, 0.9)]
+    [InlineData(GlyphMaterial.Frosted, 0.6)]
     public void Clone_CopiesGlyphMaterialAndStrength(GlyphMaterial material, double strength)
     {
         var c = AppConfig.CreateDefault();
@@ -1009,11 +1010,24 @@ public class AppConfigTests
     }
 
     [Fact]
-    public void GlyphMaterial_PersistsThroughConfigSerialization()
+    public void Normalize_KeepsFrostedGlyphMaterial()
+    {
+        var c = AppConfig.CreateDefault();
+        c.Appearance.Material = GlyphMaterial.Frosted;
+
+        c.Normalize();
+
+        Assert.Equal(GlyphMaterial.Frosted, c.Appearance.Material);
+    }
+
+    [Theory]
+    [InlineData(GlyphMaterial.Acrylic, "acrylic", 0.75)]
+    [InlineData(GlyphMaterial.Frosted, "frosted", 0.65)]
+    public void GlyphMaterial_PersistsThroughConfigSerialization(GlyphMaterial material, string persistedName, double strength)
     {
         var config = AppConfig.CreateDefault();
-        config.Appearance.Material = GlyphMaterial.Acrylic;
-        config.Appearance.MaterialStrength = 0.75;
+        config.Appearance.Material = material;
+        config.Appearance.MaterialStrength = strength;
 
         // Round-trip through the production store so the assertion pins the
         // real config file format.
@@ -1021,9 +1035,12 @@ public class AppConfigTests
         store.Save(config);
         try
         {
+            var json = File.ReadAllText(store.Path);
+            Assert.Contains($"\"material\": \"{persistedName}\"", json);
+
             var reloaded = store.Load();
-            Assert.Equal(GlyphMaterial.Acrylic, reloaded.Appearance.Material);
-            Assert.Equal(0.75, reloaded.Appearance.MaterialStrength);
+            Assert.Equal(material, reloaded.Appearance.Material);
+            Assert.Equal(strength, reloaded.Appearance.MaterialStrength);
         }
         finally
         {

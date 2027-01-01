@@ -149,11 +149,13 @@ public class SettingsScopesTests
         Assert.Equal(0.5, config.Appearance.GlowStrength);
     }
 
-    [Fact]
-    public void ResetAppearance_RestoresStandardMaterialAtHalfStrength()
+    [Theory]
+    [InlineData(GlyphMaterial.Acrylic)]
+    [InlineData(GlyphMaterial.Frosted)]
+    public void ResetAppearance_RestoresStandardMaterialAtHalfStrength(GlyphMaterial material)
     {
         var config = CreateFullyCustomized();
-        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.Material = material;
         config.Appearance.MaterialStrength = 0.9;
 
         SettingsScopes.Reset(SettingsScope.Appearance, config);

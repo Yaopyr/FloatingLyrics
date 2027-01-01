@@ -142,6 +142,8 @@ public class LineStyleFactoryTests
     [Theory]
     [InlineData(GlyphMaterial.Acrylic, 0.25)]
     [InlineData(GlyphMaterial.Acrylic, 1.0)]
+    [InlineData(GlyphMaterial.Frosted, 0.4)]
+    [InlineData(GlyphMaterial.Frosted, 1.0)]
     [InlineData(GlyphMaterial.Standard, 0.8)]
     public void GlyphMaterialAndStrength_PassThroughUnchanged(GlyphMaterial material, double strength)
     {

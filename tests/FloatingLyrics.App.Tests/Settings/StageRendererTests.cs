@@ -603,8 +603,10 @@ public class StageRendererTests
         }
     }
 
-    [StaFact]
-    public void AcrylicMaterial_RendersThroughTheSharedPathAndRebuildsOnConfigChange()
+    [StaTheory]
+    [InlineData(GlyphMaterial.Acrylic)]
+    [InlineData(GlyphMaterial.Frosted)]
+    public void BakedMaterial_RendersThroughTheSharedPathAndRebuildsOnConfigChange(GlyphMaterial material)
     {
         // A flat, motionless line that has finished popping rests in its hold
         // phase at 5.5 s, so the frame depends only on the baked glyph style.
@@ -621,26 +623,26 @@ public class StageRendererTests
         Assert.Contains(EnumerateAlphas(standard), alpha => alpha > 0);
         var popped = renderer.FirstLinePoppedUnits;
 
-        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.Material = material;
         config.Appearance.MaterialStrength = 0.8;
         renderer.Rebuild(config, preservePlayback: true);
 
         // The style rebuild keeps the played position instead of restarting.
         Assert.Equal(popped, renderer.FirstLinePoppedUnits);
 
-        var acrylic = new byte[Stride * Height];
-        renderer.RenderFrame(TimeSpan.Zero, 0, acrylic, Stride);
-        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, acrylic, Stride));
+        var baked = new byte[Stride * Height];
+        renderer.RenderFrame(TimeSpan.Zero, 0, baked, Stride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, baked, Stride));
 
-        Assert.Contains(EnumerateAlphas(acrylic), alpha => alpha > 0);
-        Assert.NotEqual(standard, acrylic);
+        Assert.Contains(EnumerateAlphas(baked), alpha => alpha > 0);
+        Assert.NotEqual(standard, baked);
 
-        for (var index = 0; index < acrylic.Length; index += 4)
+        for (var index = 0; index < baked.Length; index += 4)
         {
-            var alpha = acrylic[index + 3];
+            var alpha = baked[index + 3];
             Assert.True(
-                acrylic[index] <= alpha && acrylic[index + 1] <= alpha && acrylic[index + 2] <= alpha,
-                $"Stage pixel {index / 4} is not premultiplied with the acrylic material.");
+                baked[index] <= alpha && baked[index + 1] <= alpha && baked[index + 2] <= alpha,
+                $"Stage pixel {index / 4} is not premultiplied with the {material} material.");
         }
     }
 
