@@ -1,13 +1,13 @@
-using FloatingLyrics.App.Taskbar;
 using FloatingLyrics.Core.Cover;
 
 namespace FloatingLyrics.App.Cover;
 
 /// <summary>
 /// 封面调色板 pipeline for the app: decodes cover bytes with the shared 96 px
-/// short-side policy (<see cref="CoverDecode.DecodePixels"/>), runs the Core
-/// extractor over the pixels and caches the result per 曲目指纹 so repeated
-/// playback samples of the same track neither re-decode nor re-extract.
+/// short-side policy (<see cref="CoverPixelDecoder.DecodePixels"/>), runs the
+/// Core extractor over the pixels and caches the result per 曲目指纹 so
+/// repeated playback samples of the same track neither re-decode nor
+/// re-extract.
 /// <para>
 /// The cache is bounded (least-recently-used eviction). A missing thumbnail
 /// (<c>null</c> or empty bytes) yields <c>null</c> without touching the cache;
@@ -18,7 +18,13 @@ namespace FloatingLyrics.App.Cover;
 /// </summary>
 internal sealed class CoverPaletteService
 {
-    /// <summary>Maximum number of track fingerprints whose palette is cached.</summary>
+    /// <summary>
+    /// Maximum number of track fingerprints whose palette is cached: the
+    /// current track plus the handful of recent ones a listener skips back and
+    /// forth between. Each entry is only a track key and five colours, so the
+    /// working set is tiny, and bounding it keeps a long session from growing
+    /// the dictionary forever.
+    /// </summary>
     internal const int CacheCapacity = 8;
 
     private readonly Func<byte[], CoverPalette?> _extract;
@@ -42,7 +48,7 @@ internal sealed class CoverPaletteService
             return null;
         }
 
-        var pixels = CoverDecode.DecodePixels(coverBytes);
+        var pixels = CoverPixelDecoder.DecodePixels(coverBytes);
         if (pixels is null)
         {
             return null;

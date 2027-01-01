@@ -35,7 +35,7 @@ public sealed record LineStyle(
     public GlyphMaterial Material { get; init; } = GlyphMaterial.Standard;
 
     /// <summary>Material strength 0–1; 0 equals Standard and is ignored there.</summary>
-    public double MaterialStrength { get; init; } = 0.5;
+    public double MaterialStrength { get; init; } = AppearanceConfig.DefaultMaterialStrength;
 }
 
 public sealed record TranslationStyle(double Scale, double Opacity);
@@ -151,7 +151,7 @@ public sealed class LineStyleFactory
             DpiScale = dpiScale > 0 ? dpiScale : 1.0,
             GlyphSizeVariation = glyphSizeVariation,
             Material = appearance.Material,
-            MaterialStrength = Math.Clamp(appearance.MaterialStrength, 0, 1),
+            MaterialStrength = AppearanceConfig.ClampMaterialStrength(appearance.MaterialStrength),
         };
     }
 

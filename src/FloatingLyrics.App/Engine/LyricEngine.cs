@@ -60,11 +60,16 @@ public sealed class LyricEngine : IDisposable
     // the settings stage and swatches through this source (null while nothing
     // is playing, the track has no cover or extraction failed).
     private readonly CoverPaletteSource _coverPaletteSource = new();
-    private readonly CoverPaletteService _coverPaletteService = new();
+    private readonly CoverPaletteService _coverPaletteService;
 
     private CancellationTokenSource? _loadCancellation;
     private CancellationTokenSource? _paletteCancellation;
     private int _paletteGeneration;
+
+    // Palette-ready task of the current track. The first load, a manual
+    // rematch and a silent retry all wait on it, so no load path can show a
+    // first line before the track's palette has been applied (or cleared).
+    private Task? _paletteReady;
     private PlaybackSample? _currentSample;
     private string? _songKey;
     private LyricDocument? _document;
@@ -85,12 +90,28 @@ public sealed class LyricEngine : IDisposable
         LyricScheduler scheduler,
         OverlayManager overlay,
         ConfigService config)
+        : this(watcher, resolver, scheduler, overlay, config, new CoverPaletteService())
+    {
+    }
+
+    /// <summary>
+    /// Test seam: injects the cover palette pipeline so a test can hold the
+    /// extraction open and observe how the lyrics load waits for it.
+    /// </summary>
+    internal LyricEngine(
+        IPlaybackWatcher watcher,
+        LyricsResolver resolver,
+        LyricScheduler scheduler,
+        OverlayManager overlay,
+        ConfigService config,
+        CoverPaletteService coverPaletteService)
     {
         _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _config = config ?? throw new ArgumentNullException(nameof(config));
+        _coverPaletteService = coverPaletteService ?? throw new ArgumentNullException(nameof(coverPaletteService));
 
         _dispatcher = System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
@@ -170,7 +191,7 @@ public sealed class LyricEngine : IDisposable
             _document = null;
             _lastScheduled = null;
             ResetRetry();
-            BeginLoad(sample.Title, sample.Artist, sample.Duration, key);
+            BeginLoad(sample.Title, sample.Artist, sample.Duration, key, paletteReady: _paletteReady);
         });
     }
 
@@ -273,6 +294,7 @@ public sealed class LyricEngine : IDisposable
         {
             // Normalize a stale failure status once playback has disappeared.
             CancelPaletteWork();
+            _paletteReady = null;
             ApplyCoverPalette(null);
             SetStatus(WaitingStatus);
             return;
@@ -280,6 +302,7 @@ public sealed class LyricEngine : IDisposable
 
         CancelLoad();
         CancelPaletteWork();
+        _paletteReady = null;
         ApplyCoverPalette(null);
         ResetRetry();
         _currentSample = null;
@@ -311,9 +334,11 @@ public sealed class LyricEngine : IDisposable
         // The palette is resolved alongside the lyrics so the very first line
         // of the new track already uses the new cover colours; a missing or
         // failed cover completes immediately with a null palette (manual
-        // fallback) instead of delaying the lyrics.
-        var paletteReady = StartCoverPalette(sample);
-        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey!, paletteReady: paletteReady);
+        // fallback) instead of delaying the lyrics. The task is kept so a
+        // retry or rematch of this track gates its first line on the same
+        // palette instead of showing manual or stale colours.
+        _paletteReady = StartCoverPalette(sample);
+        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey!, paletteReady: _paletteReady);
     }
 
     private void BeginLoad(
@@ -659,7 +684,10 @@ public sealed class LyricEngine : IDisposable
     /// <summary>
     /// Retries a failed load for the song that is still current. A retry only
     /// runs while that song is playing, no load is in flight and nothing is on
-    /// screen yet; it stays silent so the tray status does not flicker.
+    /// screen yet; it stays silent so the tray status does not flicker. It
+    /// waits on the current track's palette exactly like the first load, so a
+    /// retried load that beats the cover extraction cannot flash its first line
+    /// in manual colours.
     /// </summary>
     private void MaybeRetry(PlaybackSample sample)
     {
@@ -677,7 +705,7 @@ public sealed class LyricEngine : IDisposable
         _retryScheduled = false;
         AppLog.Info(
             $"Retrying lyrics for '{sample.Title}' - '{sample.Artist}' (attempt {_retryAttempt}/{RetryDelays.Length}).");
-        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey, silent: true);
+        BeginLoad(sample.Title, sample.Artist, sample.Duration, _songKey, silent: true, paletteReady: _paletteReady);
     }
 
     private void SetStatus(string status)
@@ -721,20 +749,28 @@ public sealed class LyricEngine : IDisposable
 
     /// <summary>
     /// Starts resolving the cover palette for the track that just became
-    /// current. The previous track's palette is cleared on the UI thread first
-    /// so stale colours never survive a track switch, then the cover bytes are
-    /// decoded and extracted on a worker thread. The returned task completes
-    /// once the palette has been applied (or cleared) on the UI thread; it
-    /// completes immediately when the sample carries no cover bytes.
+    /// current. Cover bytes are decoded and extracted on a worker thread. The
+    /// returned task completes once the palette has been applied (or cleared)
+    /// on the UI thread; it completes immediately when the sample carries no
+    /// cover bytes.
+    /// <para>
+    /// A track with a cover deliberately keeps the previous palette exposed
+    /// until the new one resolves, so the settings swatches and stage do not
+    /// flash the 演示封面调色板 on every song change; the overlay never uses it
+    /// for the new track because its lines were cleared and its first line is
+    /// gated on the returned task. A track without cover bytes clears the
+    /// palette at once (it would resolve to none anyway), and a failed
+    /// extraction clears it when it completes.
+    /// </para>
     /// </summary>
     private Task StartCoverPalette(PlaybackSample sample)
     {
         CancelPaletteWork();
-        ApplyCoverPalette(null);
 
         var coverBytes = sample.CoverBytes;
         if (coverBytes is null || coverBytes.Length == 0)
         {
+            ApplyCoverPalette(null);
             return Task.CompletedTask;
         }
 

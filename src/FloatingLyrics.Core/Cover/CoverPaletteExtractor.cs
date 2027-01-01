@@ -25,7 +25,12 @@ namespace FloatingLyrics.Core.Cover;
 /// </summary>
 public static class CoverPaletteExtractor
 {
-    /// <summary>Pixels with an alpha below this value are treated as transparent.</summary>
+    /// <summary>
+    /// Pixels with an alpha below this value are treated as transparent. Half
+    /// opacity is the cut-off where the cover colour starts to dominate the
+    /// composite: anti-aliased fringe and faint shadows below it are mostly
+    /// backing, so counting them would only dilute the palette.
+    /// </summary>
     public const byte MinOpaqueAlpha = 128;
 
     // Readability band for chromatic colours, in OKLCH: light enough not to

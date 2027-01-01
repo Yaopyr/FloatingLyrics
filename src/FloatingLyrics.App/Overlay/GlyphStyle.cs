@@ -16,7 +16,7 @@ public sealed record GlyphStyle(
     double GlowStrength,
     double DpiScale,
     GlyphMaterial Material = GlyphMaterial.Standard,
-    double MaterialStrength = 0.5)
+    double MaterialStrength = AppearanceConfig.DefaultMaterialStrength)
 {
     public Typeface CreateTypeface() =>
         new(new FontFamily(FontFamily), FontStyles.Normal, Weight, FontStretches.Normal);

@@ -81,7 +81,16 @@ public sealed class AppearanceConfig
     public const string DefaultFontWeight = "Medium";
     public const string DefaultOutlineColor = "#0000FF";
     public const string DefaultSingleColor = "#FFFFFF";
+
+    /// <summary>Material strength used by new configs, 恢复默认 and NaN repair.</summary>
     public const double DefaultMaterialStrength = 0.5;
+
+    /// <summary>
+    /// The one 0–1 range for material strength: <see cref="AppConfig.Normalize"/>
+    /// applies it to the stored config and the render side reuses it defensively
+    /// for style records built outside a normalized config.
+    /// </summary>
+    public static double ClampMaterialStrength(double strength) => Math.Clamp(strength, 0, 1);
 
     public string FontFamily { get; set; } = DefaultFontFamily;
 
@@ -385,12 +394,11 @@ public sealed class AppConfig
             appearance.MaterialStrength = AppearanceConfig.DefaultMaterialStrength;
         }
 
-        appearance.MaterialStrength = Math.Clamp(appearance.MaterialStrength, 0, 1);
+        appearance.MaterialStrength = AppearanceConfig.ClampMaterialStrength(appearance.MaterialStrength);
 
-        // CoverTint is a plain on/off switch: a config file without the field
-        // already deserializes to false (off); pinning it here keeps the field
-        // explicitly covered by Normalize while preserving the loaded value.
-        appearance.CoverTint = appearance.CoverTint is true;
+        // CoverTint is a plain on/off switch with no range to clamp: a config
+        // file without the field already deserializes to false (off), so there
+        // is nothing to repair here and the loaded value is kept as is.
         appearance.FontSizeVariation = Math.Clamp(appearance.FontSizeVariation, 0, 0.3);
         if (!Enum.IsDefined(appearance.FontSizeVariationMode))
         {

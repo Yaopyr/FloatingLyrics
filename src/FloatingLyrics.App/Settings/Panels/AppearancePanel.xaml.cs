@@ -87,7 +87,6 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     private SettingsSession? _session;
     private ICoverPaletteSource? _paletteSource;
     private CoverPalette? _swatchPalette;
-    private int _swatchCount = -1;
     private bool _syncing;
     private bool _disposed;
 
@@ -316,8 +315,10 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     /// Fills the read-only swatch row: the primary colour only in single
     /// colour mode, all five palette colours in random colour mode. The
     /// palette is the source's current palette, or the 演示封面调色板 when the
-    /// source is absent or empty. Unchanged palettes keep their existing
-    /// swatches, so unrelated edits (a slider drag) do not rebuild them.
+    /// source is absent or empty. The swatch children themselves are the one
+    /// record of what is rendered: unchanged palettes and colour modes keep
+    /// their existing swatches, so unrelated edits (a slider drag) do not
+    /// rebuild them.
     /// </summary>
     private void UpdateCoverPaletteSwatches(AppearanceConfig appearance)
     {
@@ -328,14 +329,11 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         var palette = _paletteSource?.Current ?? DemoCoverPalette.Default;
         var count = appearance.ColorMode == ColorMode.RandomColor ? CoverPalette.ColorCount : 1;
-        if (_swatchCount == count
-            && CoverPaletteSwatches.Children.Count == count
-            && Nullable.Equals(_swatchPalette, palette))
+        if (CoverPaletteSwatches.Children.Count == count && Nullable.Equals(_swatchPalette, palette))
         {
             return;
         }
 
-        _swatchCount = count;
         _swatchPalette = palette;
         CoverPaletteSwatches.Children.Clear();
         for (var index = 0; index < count; index++)
@@ -417,7 +415,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         }
         else if (ReferenceEquals(slider, MaterialStrengthSlider))
         {
-            var value = Math.Clamp(slider.Value / 100.0, 0, 1);
+            var value = AppearanceConfig.ClampMaterialStrength(slider.Value / 100.0);
             _session.Update(config => config.Appearance.MaterialStrength = value);
         }
     }

@@ -436,6 +436,44 @@ public class GlyphBitmapCacheTests
     private static GlyphStyle Frosted(GlyphStyle style, double strength) =>
         style with { Material = GlyphMaterial.Frosted, MaterialStrength = strength };
 
+    private static GlyphStyle WithMaterial(GlyphStyle style, GlyphMaterial material, double strength) =>
+        style with { Material = material, MaterialStrength = strength };
+
+    private static int MaxChannelDelta(GlyphBitmap a, GlyphBitmap b)
+    {
+        Assert.Equal(a.Pixels.Length, b.Pixels.Length);
+        var max = 0;
+        for (var index = 0; index < a.Pixels.Length; index++)
+        {
+            max = Math.Max(max, Math.Abs(a.Pixels[index] - b.Pixels[index]));
+        }
+
+        return max;
+    }
+
+    /// <summary>
+    /// Opaque fill pixels lifted by the glow's inner white-hot band: the fill is
+    /// #2E86C1, so red well above 0x2E can only come from the band (the outline
+    /// is black and halo pixels are never opaque).
+    /// </summary>
+    private static List<int> InnerBandPixels(GlyphBitmap standard)
+    {
+        var result = new List<int>();
+        for (var index = 0; index < standard.Pixels.Length / 4; index++)
+        {
+            var offset = index * 4;
+            if (standard.Pixels[offset + 3] >= 250 && standard.Pixels[offset + 2] >= 0x2E + 16)
+            {
+                result.Add(index);
+            }
+        }
+
+        return result;
+    }
+
+    private static double MeanRed(GlyphBitmap bitmap, List<int> pixels) =>
+        pixels.Average(index => (double)bitmap.Pixels[index * 4 + 2]);
+
     private static string Hash(GlyphBitmap bitmap) => Convert.ToHexString(SHA256.HashData(bitmap.Pixels));
 
     /// <summary>
@@ -786,6 +824,60 @@ public class GlyphBitmapCacheTests
         Assert.True(
             boundary.Average() < deepMean,
             $"Expected the outer rim to be darker than the interior: rim {boundary.Average():F2}, deep {deepMean:F2}.");
+    }
+
+    [StaTheory]
+    [InlineData(GlyphMaterial.Acrylic)]
+    [InlineData(GlyphMaterial.Frosted)]
+    public void Material_AtLowStrength_StaysCloseToTheStandardBake(GlyphMaterial material)
+    {
+        // Glow on, so the standard bake carries the inner white-hot band in the
+        // fill and the halo outside it. Leaving zero strength must not swap the
+        // fill out all at once: at 1% the material is barely a tint.
+        var standard = CreateStyle(0.9, Color.FromRgb(0x2E, 0x86, 0xC1), fontSize: 64, outlineThickness: 2);
+        var standardBitmap = new GlyphBitmapCache().Get("A", standard);
+        var tintedBitmap = new GlyphBitmapCache().Get("A", WithMaterial(standard, material, 0.01));
+
+        var maxDelta = MaxChannelDelta(standardBitmap, tintedBitmap);
+        Assert.True(maxDelta <= 4, $"strength 1% already jumped {maxDelta} levels away from the standard bake.");
+    }
+
+    [StaTheory]
+    [InlineData(GlyphMaterial.Acrylic)]
+    [InlineData(GlyphMaterial.Frosted)]
+    public void Material_StrengthDimsTheWhiteHotBandGradually(GlyphMaterial material)
+    {
+        // The inner white-hot band belongs to the standard fill. As the material
+        // takes over it must fade smoothly with strength: nearly intact at 1%
+        // and weaker at every step, instead of vanishing the moment strength
+        // becomes positive.
+        var standard = CreateStyle(0.9, Color.FromRgb(0x2E, 0x86, 0xC1), fontSize: 64, outlineThickness: 2);
+        var standardBitmap = new GlyphBitmapCache().Get("A", standard);
+        var band = InnerBandPixels(standardBitmap);
+        Assert.True(band.Count > 0, "Expected opaque fill pixels lifted by the white-hot band.");
+
+        var standardMean = MeanRed(standardBitmap, band);
+        double[] strengths = [0.01, 0.25, 0.5, 0.75, 1.0];
+        var means = new List<double>();
+        foreach (var strength in strengths)
+        {
+            var bitmap = new GlyphBitmapCache().Get("A", WithMaterial(standard, material, strength));
+            means.Add(MeanRed(bitmap, band));
+        }
+
+        Assert.True(
+            means[0] >= standardMean - 3,
+            $"1% already dimmed the white-hot band: mean red {means[0]:F1} vs standard {standardMean:F1}.");
+        for (var index = 1; index < means.Count; index++)
+        {
+            Assert.True(
+                means[index] <= means[index - 1] + 0.5,
+                $"Band brightness must not rise with strength: {string.Join(", ", means.Select(value => value.ToString("F1")))}.");
+        }
+
+        Assert.True(
+            means[^1] < means[0] - 10,
+            $"Expected the band to fade at full strength: {string.Join(", ", means.Select(value => value.ToString("F1")))}.");
     }
 
     [StaFact]
