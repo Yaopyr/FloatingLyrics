@@ -164,10 +164,23 @@ public class GlyphMaterialPolicyTests
         // Acrylic has the clear-coat sheen, edge refraction/dispersion and is
         // more translucent than frosted.
         Assert.True(acrylic.SpecularHighlight > frosted.SpecularHighlight * 4);
-        Assert.True(acrylic.EdgeRefraction > frosted.EdgeRefraction);
-        Assert.True(acrylic.Dispersion > frosted.Dispersion);
+        Assert.True(acrylic.EdgeRefraction > frosted.EdgeRefraction * 3);
+        Assert.True(acrylic.Dispersion > frosted.Dispersion * 3);
         Assert.True(acrylic.Translucency > frosted.Translucency);
         Assert.True(acrylic.NoiseOpacity > frosted.NoiseOpacity);
+
+        // Frosted flattens the blurred backdrop into a matte low-contrast
+        // surface; acrylic keeps it vivid (almost no matte).
+        Assert.True(frosted.Matte > acrylic.Matte * 4);
+        Assert.True(frosted.Matte >= 0.9);
+        Assert.True(acrylic.Matte <= 0.15);
+
+        // The heavier frosted blur supplement is a real multiple of acrylic's.
+        Assert.True(frosted.BlurAmount >= acrylic.BlurAmount * 4);
+
+        // Frosted is the milky material: high tint and high haze.
+        Assert.True(frosted.TintOpacity >= 0.7);
+        Assert.True(frosted.LuminosityOpacity >= 0.85);
     }
 
     [Theory]
@@ -215,6 +228,7 @@ public class GlyphMaterialPolicyTests
         Assert.InRange(recipe.Dispersion, 0, 1);
         Assert.InRange(recipe.NoiseOpacity, 0, 0.1);
         Assert.InRange(recipe.Translucency, 0, 1);
+        Assert.InRange(recipe.Matte, 0, 1);
     }
 
     [Fact]
@@ -249,6 +263,26 @@ public class GlyphMaterialPolicyTests
         }
     }
 
+    [Theory]
+    [InlineData(GlyphMaterial.Acrylic)]
+    [InlineData(GlyphMaterial.Frosted)]
+    public void DefaultFiftyPercent_IsHalfTheFullRecipeForEveryDimension(GlyphMaterial material)
+    {
+        var full = GlyphMaterialPolicy.BuildRecipe(material, 1);
+        var half = GlyphMaterialPolicy.BuildRecipe(material, AppearanceConfig.DefaultMaterialStrength);
+
+        Assert.Equal(0.5, AppearanceConfig.DefaultMaterialStrength);
+        Assert.Equal(full.BlurAmount * 0.5, half.BlurAmount, 10);
+        Assert.Equal(full.TintOpacity * 0.5, half.TintOpacity, 10);
+        Assert.Equal(full.LuminosityOpacity * 0.5, half.LuminosityOpacity, 10);
+        Assert.Equal(full.SpecularHighlight * 0.5, half.SpecularHighlight, 10);
+        Assert.Equal(full.EdgeRefraction * 0.5, half.EdgeRefraction, 10);
+        Assert.Equal(full.Dispersion * 0.5, half.Dispersion, 10);
+        Assert.Equal(full.NoiseOpacity * 0.5, half.NoiseOpacity, 10);
+        Assert.Equal(full.Translucency * 0.5, half.Translucency, 10);
+        Assert.Equal(full.Matte * 0.5, half.Matte, 10);
+    }
+
     private static void AssertStrictlyGreater(GlyphMaterialRecipe current, GlyphMaterialRecipe previous, double strength)
     {
         Assert.True(current.BlurAmount > previous.BlurAmount, $"BlurAmount did not grow at strength {strength}.");
@@ -259,5 +293,6 @@ public class GlyphMaterialPolicyTests
         Assert.True(current.Dispersion > previous.Dispersion, $"Dispersion did not grow at strength {strength}.");
         Assert.True(current.NoiseOpacity > previous.NoiseOpacity, $"NoiseOpacity did not grow at strength {strength}.");
         Assert.True(current.Translucency > previous.Translucency, $"Translucency did not grow at strength {strength}.");
+        Assert.True(current.Matte > previous.Matte, $"Matte did not grow at strength {strength}.");
     }
 }

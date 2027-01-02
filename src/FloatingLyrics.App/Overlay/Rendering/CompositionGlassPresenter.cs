@@ -18,12 +18,16 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// content is a composition visual tree:
 /// <list type="bullet">
 /// <item>Bottom: the live DWM-blurred desktop behind the window
-/// (<c>HostBackdropBrush</c>) wrapped in a Win2D effect brush (extra blur and
-/// a small luminosity lift from the material recipe) and masked by the
-/// per-frame white fill mask uploaded from <see cref="LineCompositor.RenderGlass"/>.</item>
-/// <item>Top: the per-frame shell overlay (tint, clear-coat highlight, outer
-/// stroke, glow, grain) as a straight alpha-composited surface on the same
-/// target.</item>
+/// (<c>HostBackdropBrush</c>) wrapped in the neutral Win2D fill graph — extra
+/// Gaussian blur plus the luminosity lift and frosted matte transfer (see
+/// <see cref="GlassFillEffectFactory"/>) — and masked by the per-frame white
+/// fill mask uploaded from <see cref="LineCompositor.RenderGlass"/>.</item>
+/// <item>Top: the per-frame shell overlay (outer stroke, glow, tint/haze,
+/// directional clear-coat highlight, inner edge refraction, chromatic
+/// dispersion fringe, colour-only grain) as a straight alpha-composited
+/// surface on the same target; the per-glyph colour therefore lives in the
+/// overlay and the fill graph stays neutral, so the tint is never applied
+/// twice.</item>
 /// </list>
 /// The compositor, Win2D device and graphics device are shared lazily through
 /// <see cref="GlassCompositionHost"/>; the two drawing surfaces, the D2D
@@ -60,6 +64,7 @@ public sealed class CompositionGlassPresenter : IGlassLayerPresenter
     private readonly int _pixelHeight;
     private readonly byte[] _maskBuffer;
     private readonly byte[] _overlayBuffer;
+    private readonly int _hostGeneration;
 
     private Compositor _compositor;
     private IntPtr _hwnd;
@@ -99,6 +104,7 @@ public sealed class CompositionGlassPresenter : IGlassLayerPresenter
 
         var host = GlassCompositionHost.EnsureCreated();
         _compositor = host.Compositor;
+        _hostGeneration = GlassCompositionHost.Generation;
 
         try
         {
@@ -145,6 +151,14 @@ public sealed class CompositionGlassPresenter : IGlassLayerPresenter
         if (_disposed || _hwnd == IntPtr.Zero)
         {
             return;
+        }
+
+        // A lost Win2D device invalidates the surfaces uploaded here. Throwing
+        // lets the overlay report the failure once and rebuild every glass
+        // line as the clean material fallback instead of presenting a dead frame.
+        if (!GlassCompositionHost.IsGenerationCurrent(_hostGeneration))
+        {
+            throw new InvalidOperationException("The shared Win2D device was lost; the glass line must be rebuilt.");
         }
 
         if (!_hasBounds || bounds != _bounds)

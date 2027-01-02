@@ -20,28 +20,34 @@ namespace FloatingLyrics.Core.Materials;
 /// </summary>
 public static class GlyphMaterialPolicy
 {
-    // Acrylic: the clearer glass — lighter blur supplement, lower tint and
-    // haze, a visible clear-coat sheen with edge refraction/dispersion, and
-    // the more translucent fill.
-    private const double AcrylicBlurAmount = 4.0;
-    private const double AcrylicTintOpacity = 0.40;
-    private const double AcrylicLuminosityOpacity = 0.55;
-    private const double AcrylicSpecularHighlight = 0.60;
-    private const double AcrylicEdgeRefraction = 0.50;
-    private const double AcrylicDispersion = 0.25;
-    private const double AcrylicNoiseOpacity = 0.05;
+    // Acrylic: the clearer slab of glass — the host backdrop already carries
+    // the DWM blur, so acrylic only adds a small blur supplement, a light vivid
+    // tint, a moderate neutral luminosity lift, a strong top/left clear-coat
+    // sheen, visible inner edge refraction with a very light chromatic fringe,
+    // the lighter grain and the more translucent fill. Almost no matte.
+    private const double AcrylicBlurAmount = 3.0;
+    private const double AcrylicTintOpacity = 0.44;
+    private const double AcrylicLuminosityOpacity = 0.50;
+    private const double AcrylicSpecularHighlight = 0.80;
+    private const double AcrylicEdgeRefraction = 0.60;
+    private const double AcrylicDispersion = 0.30;
+    private const double AcrylicNoiseOpacity = 0.045;
     private const double AcrylicTranslucency = 0.72;
+    private const double AcrylicMatte = 0.08;
 
-    // Frosted: heavier blur, higher matte tint/haze for a low-contrast surface,
-    // almost no specular sheen and a denser fill.
-    private const double FrostedBlurAmount = 10.0;
-    private const double FrostedTintOpacity = 0.70;
-    private const double FrostedLuminosityOpacity = 0.85;
-    private const double FrostedSpecularHighlight = 0.06;
-    private const double FrostedEdgeRefraction = 0.12;
-    private const double FrostedDispersion = 0.04;
+    // Frosted: a noticeably heavier blur supplement, high-opacity matte tint
+    // and haze for a milky low-contrast surface (Matte drives desaturation and
+    // contrast compression of the fill), almost no specular sheen, minimal edge
+    // refraction/dispersion and the denser fill.
+    private const double FrostedBlurAmount = 18.0;
+    private const double FrostedTintOpacity = 0.74;
+    private const double FrostedLuminosityOpacity = 0.92;
+    private const double FrostedSpecularHighlight = 0.04;
+    private const double FrostedEdgeRefraction = 0.06;
+    private const double FrostedDispersion = 0.02;
     private const double FrostedNoiseOpacity = 0.035;
     private const double FrostedTranslucency = 0.55;
+    private const double FrostedMatte = 1.00;
 
     /// <summary>
     /// Normalises a raw strength: NaN falls back to
@@ -112,6 +118,7 @@ public static class GlyphMaterialPolicy
             EdgeRefraction: (frosted ? FrostedEdgeRefraction : AcrylicEdgeRefraction) * normalizedStrength,
             Dispersion: (frosted ? FrostedDispersion : AcrylicDispersion) * normalizedStrength,
             NoiseOpacity: (frosted ? FrostedNoiseOpacity : AcrylicNoiseOpacity) * normalizedStrength,
-            Translucency: (frosted ? FrostedTranslucency : AcrylicTranslucency) * normalizedStrength);
+            Translucency: (frosted ? FrostedTranslucency : AcrylicTranslucency) * normalizedStrength,
+            Matte: (frosted ? FrostedMatte : AcrylicMatte) * normalizedStrength);
     }
 }

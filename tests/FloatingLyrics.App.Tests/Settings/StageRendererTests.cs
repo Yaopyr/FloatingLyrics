@@ -956,6 +956,92 @@ public class StageRendererTests
     }
 
     [StaFact]
+    public void MaterialPreview_FrostedIsMilkyAndMatteWhileAcrylicStaysVivid()
+    {
+        // The bare synthetic backdrop (opacity 0) at the same layout and
+        // instant: pixels that differ from it in the glass frame are the glass.
+        var backdropConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, fontSize: 72);
+        backdropConfig.Appearance.Opacity = 0;
+        using var backdropRenderer = CreateFullRenderer();
+        var backdrop = RenderHoldFrame(backdropRenderer, backdropConfig);
+        var region = SlotRegion(backdropRenderer, pad: 4);
+
+        (double Luma, double Chroma, int Count) MeasureGlass(GlyphMaterial material, double strength)
+        {
+            using var renderer = CreateFullRenderer();
+            var frame = RenderHoldFrame(renderer, CreateGlassConfig(material, strength, fontSize: 72));
+            double luma = 0, chroma = 0;
+            var count = 0;
+            for (var y = region.Top + 1; y < region.Bottom - 1; y++)
+            {
+                for (var x = region.Left + 1; x < region.Right - 1; x++)
+                {
+                    var index = (y * StageRenderer.VirtualWidth + x) * 4;
+                    var changed = frame[index] != backdrop[index]
+                                  || frame[index + 1] != backdrop[index + 1]
+                                  || frame[index + 2] != backdrop[index + 2];
+                    if (!changed)
+                    {
+                        continue;
+                    }
+
+                    // Only fill pixels whose whole 3x3 neighbourhood is glass:
+                    // the anti-aliased rim blends with the sharp backdrop.
+                    var interior = true;
+                    for (var dy = -1; dy <= 1 && interior; dy++)
+                    {
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            var n = ((y + dy) * StageRenderer.VirtualWidth + x + dx) * 4;
+                            if (frame[n] == backdrop[n] && frame[n + 1] == backdrop[n + 1] && frame[n + 2] == backdrop[n + 2])
+                            {
+                                interior = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!interior)
+                    {
+                        continue;
+                    }
+
+                    var blue = frame[index];
+                    var green = frame[index + 1];
+                    var red = frame[index + 2];
+                    luma += 0.114 * blue + 0.587 * green + 0.299 * red;
+                    chroma += Math.Max(red, Math.Max(green, blue)) - Math.Min(red, Math.Min(green, blue));
+                    count++;
+                }
+            }
+
+            Assert.True(count > 500, $"{material} @ {strength:P0}: expected enough glass interior pixels, got {count}.");
+            return (luma / count, chroma / count, count);
+        }
+
+        var acrylic50 = MeasureGlass(GlyphMaterial.Acrylic, 0.5);
+        var acrylic100 = MeasureGlass(GlyphMaterial.Acrylic, 1.0);
+        var frosted50 = MeasureGlass(GlyphMaterial.Frosted, 0.5);
+        var frosted100 = MeasureGlass(GlyphMaterial.Frosted, 1.0);
+        _output.WriteLine($"Acrylic 50%: luma {acrylic50.Luma:F1} chroma {acrylic50.Chroma:F1}; Acrylic 100%: luma {acrylic100.Luma:F1} chroma {acrylic100.Chroma:F1}");
+        _output.WriteLine($"Frosted 50%: luma {frosted50.Luma:F1} chroma {frosted50.Chroma:F1}; Frosted 100%: luma {frosted100.Luma:F1} chroma {frosted100.Chroma:F1}");
+
+        // Frosted is the milky matte material: brighter (luminosity lift plus
+        // matte contrast compression and the high-opacity haze) and much less
+        // colourful (desaturation plus the opaque matte tint film).
+        Assert.True(frosted50.Luma > acrylic50.Luma + 10, $"Expected frosted 50% to be milkier than acrylic: {frosted50.Luma:F1} vs {acrylic50.Luma:F1}.");
+        Assert.True(frosted100.Luma > acrylic100.Luma + 10, $"Expected frosted 100% to be milkier than acrylic: {frosted100.Luma:F1} vs {acrylic100.Luma:F1}.");
+        Assert.True(frosted50.Chroma < acrylic50.Chroma * 0.75, $"Expected frosted 50% to be less vivid than acrylic: {frosted50.Chroma:F1} vs {acrylic50.Chroma:F1}.");
+        Assert.True(frosted100.Chroma < acrylic100.Chroma * 0.6, $"Expected frosted 100% to be less vivid than acrylic: {frosted100.Chroma:F1} vs {acrylic100.Chroma:F1}.");
+
+        // Both materials grow with strength: the matte milkiness of frosted
+        // rises and the acrylic fill gains lift too.
+        Assert.True(frosted100.Luma > frosted50.Luma, $"Expected frosted to get milkier with strength: {frosted50.Luma:F1} -> {frosted100.Luma:F1}.");
+        Assert.True(frosted100.Chroma < frosted50.Chroma, $"Expected frosted to lose chroma with strength: {frosted50.Chroma:F1} -> {frosted100.Chroma:F1}.");
+        Assert.True(acrylic100.Luma > acrylic50.Luma, $"Expected acrylic lift to grow with strength: {acrylic50.Luma:F1} -> {acrylic100.Luma:F1}.");
+    }
+
+    [StaFact]
     public void MaterialPreview_KeepsPlaybackAndRebuildsOnMaterialAndStrengthChange()
     {
         var config = CreateGlassConfig(GlyphMaterial.Standard, 0.5);

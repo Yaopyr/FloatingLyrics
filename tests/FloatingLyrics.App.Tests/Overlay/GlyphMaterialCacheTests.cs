@@ -648,8 +648,9 @@ public class GlyphMaterialCacheTests
             Assert.True(shell.Pixels[offset] * 1.0 / alpha > shell.Pixels[offset + 2] * 1.0 / alpha + 0.2, "Expected the glyph hue in the tint.");
         }
 
-        // Directional clear-coat light: top and left edges are lifted, bottom
-        // and right edges keep the deep tint (no 360° rim).
+        // Directional clear-coat light: top and left edges are lifted well above
+        // the deep tint; the bottom and right inner rims are never highlighted -
+        // they only carry the subtle darker refraction line of the edge optics.
         var deep = MeanRatio(shell, edges.Deep);
         var top = MeanRatio(shell, edges.Top);
         var left = MeanRatio(shell, edges.Left);
@@ -657,8 +658,12 @@ public class GlyphMaterialCacheTests
         var right = MeanRatio(shell, edges.Right);
         Assert.True(top > deep + 0.04, $"Expected a top-edge clear-coat highlight, top {top:F4} vs deep {deep:F4}.");
         Assert.True(left > deep + 0.02, $"Expected a left-edge clear-coat highlight, left {left:F4} vs deep {deep:F4}.");
-        Assert.InRange(bottom, deep - 0.02, deep + 0.02);
-        Assert.InRange(right, deep - 0.02, deep + 0.02);
+        // The bottom/right inner rims carry only the subtle thickness shade and
+        // the light cool dispersion fringe (which shifts chroma, so the grey
+        // ratio may move slightly), never a directional highlight.
+        Assert.True(bottom <= deep + 0.035 && bottom >= deep - 0.08, $"Expected a subtle shaded bottom inner rim, bottom {bottom:F4} vs deep {deep:F4}.");
+        Assert.True(right <= deep + 0.035 && right >= deep - 0.08, $"Expected a subtle shaded right inner rim, right {right:F4} vs deep {deep:F4}.");
+        Assert.True(top > right + 0.04, $"Expected the top clear-coat highlight to clearly exceed the bottom/right rim, top {top:F4} vs right {right:F4}.");
 
         // Deterministic across caches.
         Assert.Equal(shell.Pixels, new GlyphBitmapCache().Get("H", glass, GlyphBitmapLayer.Shell).Pixels);
@@ -704,6 +709,95 @@ public class GlyphMaterialCacheTests
         Assert.True(acrylicSheen > frostedSheen * 3, $"Acrylic clear-coat {acrylicSheen:F4} should far exceed frosted {frostedSheen:F4}.");
     }
 
+    private readonly record struct ShellEdgeMetrics(
+        double TopLuma,
+        double BottomLuma,
+        double BottomBlueMinusRed,
+        double InnerBlueMinusRed);
+
+    private static ShellEdgeMetrics MeasureShellEdges(GlyphBitmap shell, EdgeSamples edges, List<int> innerWarm) => new(
+        TopLuma: MeanPremultipliedLuma(shell, edges.Top),
+        BottomLuma: MeanPremultipliedLuma(shell, edges.Bottom),
+        BottomBlueMinusRed: MeanBlueMinusRed(shell, edges.Bottom),
+        InnerBlueMinusRed: MeanBlueMinusRed(shell, innerWarm));
+
+    [StaFact]
+    public void GlassShell_AcrylicHasEdgeRefractionAndChromaticDispersion_FrostedStaysMatte()
+    {
+        // Fill-only bake of "H" (no outline, no glow) so the inner edge rim is
+        // the only thing on the fill boundary.
+        var standard = CreateStyle(fontSize: 120);
+        var cache = new GlyphBitmapCache();
+
+        // Long straight top/bottom/left/right edges + deep interior + the rows
+        // two and three pixels above the bottom boundary (the warm inner band).
+        var geometry = Material(standard, GlyphMaterial.Acrylic, 1.0, GlyphMaterialCapabilities.GlassReady);
+        var mask = cache.Get("H", geometry, GlyphBitmapLayer.FillMask);
+        var edges = Classify(mask);
+        Assert.NotEmpty(edges.Top);
+        Assert.NotEmpty(edges.Bottom);
+        Assert.NotEmpty(edges.Deep);
+        var innerWarm = RowsAbove(edges.Bottom, mask, [2, 3]);
+        Assert.True(innerWarm.Count > 30, $"Expected inner rim pixels above the bottom edge, got {innerWarm.Count}.");
+
+        ShellEdgeMetrics Measure(GlyphMaterial material, double strength, bool refraction, bool dispersion)
+        {
+            var style = Material(standard, material, strength, GlyphMaterialCapabilities.GlassReady);
+            style = style with
+            {
+                Recipe = style.Recipe with
+                {
+                    EdgeRefraction = refraction ? style.Recipe.EdgeRefraction : 0,
+                    Dispersion = dispersion ? style.Recipe.Dispersion : 0,
+                },
+            };
+            return MeasureShellEdges(cache.Get("H", style, GlyphBitmapLayer.Shell), edges, innerWarm);
+        }
+
+        // Acrylic 100%: full optics vs refraction-only vs no edge optics at all.
+        var acrylicFull = Measure(GlyphMaterial.Acrylic, 1.0, refraction: true, dispersion: true);
+        var acrylicNoDispersion = Measure(GlyphMaterial.Acrylic, 1.0, refraction: true, dispersion: false);
+        var acrylicNoEdge = Measure(GlyphMaterial.Acrylic, 1.0, refraction: false, dispersion: false);
+
+        // Edge refraction: the top/left facing inner rim gets brighter (white
+        // light rim, extra coverage), the bottom/right facing rim darkens into
+        // the thin refraction line (lower premultiplied luma).
+        var acrylicRimLight = acrylicFull.TopLuma - acrylicNoEdge.TopLuma;
+        var acrylicFarShade = acrylicNoDispersion.BottomLuma - acrylicNoEdge.BottomLuma;
+        Assert.True(acrylicRimLight > 0.03, $"Expected a visible acrylic edge refraction rim on top/left, got {acrylicRimLight:F4}.");
+        Assert.True(acrylicFarShade < -0.01, $"Expected the bottom/right rim to deepen into a refraction line, got {acrylicFarShade:F4}.");
+
+        // Chromatic dispersion: cool outer fringe on the boundary row, warm
+        // inner fringe in the rows just inside it.
+        var acrylicOuterFringe = acrylicFull.BottomBlueMinusRed - acrylicNoDispersion.BottomBlueMinusRed;
+        var acrylicInnerFringe = acrylicFull.InnerBlueMinusRed - acrylicNoDispersion.InnerBlueMinusRed;
+        Assert.True(acrylicOuterFringe > 0.02, $"Expected a cool outer dispersion fringe on the rim, got {acrylicOuterFringe:F4}.");
+        Assert.True(acrylicInnerFringe < -0.008, $"Expected a warm inner dispersion fringe just inside the rim, got {acrylicInnerFringe:F4}.");
+
+        // Default 50% still shows both, and both grow toward 100%.
+        var halfFull = Measure(GlyphMaterial.Acrylic, 0.5, refraction: true, dispersion: true);
+        var halfNoDispersion = Measure(GlyphMaterial.Acrylic, 0.5, refraction: true, dispersion: false);
+        var halfNoEdge = Measure(GlyphMaterial.Acrylic, 0.5, refraction: false, dispersion: false);
+        var halfRimLight = halfFull.TopLuma - halfNoEdge.TopLuma;
+        var halfOuterFringe = halfFull.BottomBlueMinusRed - halfNoDispersion.BottomBlueMinusRed;
+        Assert.True(halfRimLight > 0.01, $"Expected the edge refraction rim to stay visible at 50%, got {halfRimLight:F4}.");
+        Assert.True(halfOuterFringe > 0.008, $"Expected the dispersion fringe to stay visible at 50%, got {halfOuterFringe:F4}.");
+        Assert.True(acrylicRimLight > halfRimLight * 1.1, $"Expected the refraction rim to grow with strength: {halfRimLight:F4} -> {acrylicRimLight:F4}.");
+        Assert.True(acrylicOuterFringe > halfOuterFringe * 1.5, $"Expected the dispersion fringe to grow with strength: {halfOuterFringe:F4} -> {acrylicOuterFringe:F4}.");
+
+        // Frosted 100%: matte and clean - almost no refraction rim and no
+        // meaningful chromatic fringe.
+        var frostedFull = Measure(GlyphMaterial.Frosted, 1.0, refraction: true, dispersion: true);
+        var frostedNoDispersion = Measure(GlyphMaterial.Frosted, 1.0, refraction: true, dispersion: false);
+        var frostedNoEdge = Measure(GlyphMaterial.Frosted, 1.0, refraction: false, dispersion: false);
+        var frostedRimLight = frostedFull.TopLuma - frostedNoEdge.TopLuma;
+        var frostedOuterFringe = frostedFull.BottomBlueMinusRed - frostedNoDispersion.BottomBlueMinusRed;
+        Assert.True(frostedRimLight < 0.02, $"Frosted must not carry a meaningful refraction rim (got {frostedRimLight:F4}).");
+        Assert.True(Math.Abs(frostedOuterFringe) < 0.008, $"Frosted must not carry a chromatic fringe (got {frostedOuterFringe:F4}).");
+        Assert.True(acrylicRimLight > frostedRimLight * 4, $"Acrylic edge refraction ({acrylicRimLight:F4}) must far exceed frosted ({frostedRimLight:F4}).");
+        Assert.True(acrylicOuterFringe > Math.Abs(frostedOuterFringe) * 3, $"Acrylic dispersion ({acrylicOuterFringe:F4}) must far exceed frosted ({frostedOuterFringe:F4}).");
+    }
+
     [StaFact]
     public void GlassShell_GlowFollowsTheGlyphColour()
     {
@@ -742,6 +836,50 @@ public class GlyphMaterialCacheTests
         }
 
         Assert.True(haloPixels > 50, $"Expected glow pixels outside the fill, found {haloPixels}.");
+    }
+
+    /// <summary>Premultiplied luma sum (0–1) of one pixel: how much light the layer contributes.</summary>
+    private static double PremultipliedLuma(GlyphBitmap bitmap, int index)
+    {
+        var offset = index * 4;
+        return (bitmap.Pixels[offset] + bitmap.Pixels[offset + 1] + bitmap.Pixels[offset + 2]) / (3.0 * 255.0);
+    }
+
+    private static double MeanPremultipliedLuma(GlyphBitmap bitmap, List<int> pixels) =>
+        pixels.Average(index => PremultipliedLuma(bitmap, index));
+
+    /// <summary>Straight blue-minus-red of one premultiplied pixel (0 when transparent).</summary>
+    private static double BlueMinusRed(GlyphBitmap bitmap, int index)
+    {
+        var offset = index * 4;
+        var alpha = bitmap.Pixels[offset + 3];
+        return alpha == 0 ? 0 : (bitmap.Pixels[offset] - bitmap.Pixels[offset + 2]) / (double)alpha;
+    }
+
+    private static double MeanBlueMinusRed(GlyphBitmap bitmap, List<int> pixels) =>
+        pixels.Average(index => BlueMinusRed(bitmap, index));
+
+    /// <summary>
+    /// Full-coverage pixels <paramref name="rows"/> rows above the given bottom
+    /// boundary pixels of a glyph's fill (the inner dispersion band).
+    /// </summary>
+    private static List<int> RowsAbove(List<int> bottom, GlyphBitmap mask, int[] rows)
+    {
+        var width = mask.PixelWidth;
+        var result = new List<int>();
+        foreach (var index in bottom)
+        {
+            foreach (var row in rows)
+            {
+                var above = index - row * width;
+                if (above >= 0 && mask.Pixels[above * 4 + 3] == 255)
+                {
+                    result.Add(above);
+                }
+            }
+        }
+
+        return result;
     }
 
     private static GlyphStyle CreateStyle(double glowStrength = 0, double outlineThickness = 0, double fontSize = 64) =>

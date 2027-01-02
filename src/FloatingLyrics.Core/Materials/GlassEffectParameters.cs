@@ -3,11 +3,14 @@ using FloatingLyrics.Core.Config;
 namespace FloatingLyrics.Core.Materials;
 
 /// <summary>
-/// Pure numeric parameters for the future Win2D effect graph, derived from a
-/// <see cref="GlyphMaterialRecipe"/> (ADR-0014). The record deliberately uses
-/// no Win2D or GPU types so the mapping can be unit-tested without a device:
-/// the composition layer only feeds these numbers into the matching
-/// GaussianBlur/tint/luminosity/highlight/refraction/noise effects.
+/// Pure numeric parameters for the Win2D effect graph and the stage preview,
+/// derived from a <see cref="GlyphMaterialRecipe"/> (ADR-0014). The record
+/// deliberately uses no Win2D or GPU types so the mapping can be unit-tested
+/// without a device. In the real glass path the fill graph consumes the
+/// Gaussian blur, the neutral luminosity lift and the matte transfer
+/// (desaturation/contrast), while the per-glyph tint, haze, clear-coat
+/// highlight, edge refraction, dispersion and grain are baked into the shell
+/// overlay that sits above the fill (no tint is applied twice).
 /// </summary>
 /// <param name="BlurAmount">Gaussian blur supplement on top of the host backdrop, in DIPs.</param>
 /// <param name="TintOpacity">Opacity of the tint colour layer (0–1).</param>
@@ -20,6 +23,11 @@ namespace FloatingLyrics.Core.Materials;
 /// Overall opacity of the glass fill layer: 1 keeps the fill in place, smaller
 /// values let more of the blurred backdrop through (1 − recipe translucency).
 /// </param>
+/// <param name="Matte">
+/// Strength of the matte transfer applied to the blurred backdrop (0–1):
+/// desaturation plus contrast compression that flatten a frosted fill into a
+/// milky low-contrast surface. Zero for clear acrylic.
+/// </param>
 public sealed record GlassEffectParameters(
     double BlurAmount,
     double TintOpacity,
@@ -28,7 +36,8 @@ public sealed record GlassEffectParameters(
     double RefractionStrength,
     double DispersionStrength,
     double NoiseOpacity,
-    double SurfaceOpacity)
+    double SurfaceOpacity,
+    double Matte = 0)
 {
     /// <summary>Maps an immutable recipe onto the effect graph parameters.</summary>
     public static GlassEffectParameters FromRecipe(GlyphMaterialRecipe recipe)
@@ -42,7 +51,8 @@ public sealed record GlassEffectParameters(
             RefractionStrength: recipe.EdgeRefraction,
             DispersionStrength: recipe.Dispersion,
             NoiseOpacity: recipe.NoiseOpacity,
-            SurfaceOpacity: Math.Clamp(1 - recipe.Translucency, 0, 1));
+            SurfaceOpacity: Math.Clamp(1 - recipe.Translucency, 0, 1),
+            Matte: Math.Clamp(recipe.Matte, 0, 1));
     }
 
     /// <summary>

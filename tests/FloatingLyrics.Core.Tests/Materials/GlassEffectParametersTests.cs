@@ -15,7 +15,7 @@ public class GlassEffectParametersTests
     [Fact]
     public void FromRecipe_MapsEveryRecipeDimension()
     {
-        var recipe = new GlyphMaterialRecipe(3.5, 0.42, 0.61, 0.58, 0.33, 0.17, 0.04, 0.7);
+        var recipe = new GlyphMaterialRecipe(3.5, 0.42, 0.61, 0.58, 0.33, 0.17, 0.04, 0.7, 0.35);
 
         var effects = GlassEffectParameters.FromRecipe(recipe);
 
@@ -27,6 +27,7 @@ public class GlassEffectParametersTests
         Assert.Equal(0.17, effects.DispersionStrength);
         Assert.Equal(0.04, effects.NoiseOpacity);
         Assert.Equal(0.3, effects.SurfaceOpacity, 10);
+        Assert.Equal(0.35, effects.Matte);
     }
 
     [Fact]
@@ -42,6 +43,7 @@ public class GlassEffectParametersTests
         Assert.Equal(0, effects.DispersionStrength);
         Assert.Equal(0, effects.NoiseOpacity);
         Assert.Equal(1, effects.SurfaceOpacity);
+        Assert.Equal(0, effects.Matte);
     }
 
     [Theory]
@@ -63,6 +65,7 @@ public class GlassEffectParametersTests
             Assert.True(current.RefractionStrength > previous.RefractionStrength, $"RefractionStrength did not grow: {label}");
             Assert.True(current.DispersionStrength > previous.DispersionStrength, $"DispersionStrength did not grow: {label}");
             Assert.True(current.NoiseOpacity > previous.NoiseOpacity, $"NoiseOpacity did not grow: {label}");
+            Assert.True(current.Matte > previous.Matte, $"Matte did not grow: {label}");
 
             // The glass layer itself gets clearer as the material gets stronger.
             Assert.True(current.SurfaceOpacity < previous.SurfaceOpacity, $"SurfaceOpacity did not clear: {label}");
@@ -86,9 +89,13 @@ public class GlassEffectParametersTests
 
         // Acrylic: clear-coat highlight, refraction and dispersion, clearer surface.
         Assert.True(acrylic.HighlightOpacity > frosted.HighlightOpacity * 4);
-        Assert.True(acrylic.RefractionStrength > frosted.RefractionStrength);
-        Assert.True(acrylic.DispersionStrength > frosted.DispersionStrength);
+        Assert.True(acrylic.RefractionStrength > frosted.RefractionStrength * 3);
+        Assert.True(acrylic.DispersionStrength > frosted.DispersionStrength * 3);
         Assert.True(acrylic.SurfaceOpacity < frosted.SurfaceOpacity);
+
+        // Frosted maps to the matte transfer, acrylic stays vivid.
+        Assert.True(frosted.Matte > acrylic.Matte * 4);
+        Assert.InRange(frosted.Matte, 0.9, 1.0);
     }
 
     [Fact]
@@ -118,6 +125,7 @@ public class GlassEffectParametersTests
             first.DispersionStrength,
             first.NoiseOpacity,
             first.SurfaceOpacity,
+            first.Matte,
         };
         Assert.All(values, value => Assert.True(double.IsFinite(value)));
         Assert.All(values, value => Assert.InRange(value, 0, 100));

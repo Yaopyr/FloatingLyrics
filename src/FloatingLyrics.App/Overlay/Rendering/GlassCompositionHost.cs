@@ -48,6 +48,12 @@ internal sealed class GlassCompositionHost : IDisposable
     private static GlassCompositionUnavailableException? _failure;
     private static bool _attempted;
 
+    // Incremented when the shared Win2D device raises DeviceLost. Presenters
+    // capture the generation they were built on; once it moves on they refuse
+    // to present so the overlay reports the failure and rebuilds every line as
+    // the clean material fallback instead of drawing a dead surface.
+    private static int _generation;
+
     private readonly DispatcherQueueController _dispatcherController;
 
     private GlassCompositionHost(
@@ -67,6 +73,33 @@ internal sealed class GlassCompositionHost : IDisposable
     public Compositor Compositor { get; }
 
     public CompositionGraphicsDevice GraphicsDevice { get; }
+
+    /// <summary>
+    /// Current device generation; a presenter built on an older generation
+    /// must stop presenting because the Win2D device behind it was lost.
+    /// </summary>
+    public static int Generation
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return _generation;
+            }
+        }
+    }
+
+    /// <summary>
+    /// True while <paramref name="generation"/> is still the live generation
+    /// and a shared host exists.
+    /// </summary>
+    public static bool IsGenerationCurrent(int generation)
+    {
+        lock (Gate)
+        {
+            return _shared is not null && _generation == generation;
+        }
+    }
 
     /// <summary>
     /// Returns the shared host, creating it on first use. A failed attempt is
@@ -130,6 +163,12 @@ internal sealed class GlassCompositionHost : IDisposable
             throw new GlassCompositionUnavailableException(false, false, false, ex);
         }
 
+        // A lost device (driver reset, adapter change, session switch) makes
+        // every surface built on it invalid: forget the shared host so a later
+        // activation rebuilds from scratch and the generation bump makes the
+        // presenters built on the lost device report failure and fall back.
+        device.DeviceLost += OnDeviceLost;
+
         var d2dDevice = IntPtr.Zero;
         try
         {
@@ -166,6 +205,22 @@ internal sealed class GlassCompositionHost : IDisposable
         finally
         {
             GlassCompositionInterop.Release(d2dDevice);
+        }
+    }
+
+    private static void OnDeviceLost(CanvasDevice sender, object args)
+    {
+        lock (Gate)
+        {
+            if (!ReferenceEquals(_shared?.Device, sender))
+            {
+                return;
+            }
+
+            _shared = null;
+            _attempted = false;
+            _failure = null;
+            _generation++;
         }
     }
 

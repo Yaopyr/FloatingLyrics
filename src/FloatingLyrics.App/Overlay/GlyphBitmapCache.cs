@@ -33,9 +33,10 @@ namespace FloatingLyrics.App.Overlay;
 /// rendered from two dedicated software layers instead of the composite bake
 /// (ADR-0014): <see cref="GlyphBitmapLayer.FillMask"/> is the fill coverage
 /// only (white premultiplied mask) and <see cref="GlyphBitmapLayer.Shell"/> is
-/// the overlay with the outer stroke, glow, glass tint, directional clear-coat
-/// highlight and light grain; both share the composite geometry so overlays
-/// align pixel for pixel. A Composite request for a Glass style still returns
+/// the overlay with the outer stroke, glow, glass tint/haze, directional
+/// clear-coat highlight, inner edge refraction, light chromatic dispersion and
+/// colour-only grain; both share the composite geometry so overlays align
+/// pixel for pixel. A Composite request for a Glass style still returns
 /// the clean fallback bake as a defensive composite, but the glass render path
 /// never draws it.
 /// </summary>
@@ -126,6 +127,57 @@ public sealed class GlyphBitmapCache
 
     // Salt so the shell grain never coincides with the fallback grain.
     private const uint ShellSeedSalt = 0x85EBCA6Bu;
+
+    // ---- Glass edge optics (ADR-0014, ticket #46) ----
+    // The shell carries every per-glyph optical layer above the real glass
+    // fill: tint + haze (luminosity), the directional clear-coat highlight, a
+    // subtle inner edge refraction rim and a very light chromatic dispersion
+    // fringe at the fill boundary, plus colour-only grain. All of them are
+    // baked from the fill coverage, so they follow every transform of the line
+    // exactly like the tint and the desktop and the stage share the same pixels.
+
+    // Sigma of the coverage erosion that yields the inner edge band, as a
+    // fraction of the font size (over the 3-sigma kernel extent). A 64 px font
+    // gives about 2 px sigma, so the rim hugs the fill boundary for 2-4 px.
+    private const double ShellEdgeSigmaFraction = 0.09;
+
+    // Gain mapping (coverage - eroded) onto the rim band 0..1: a straight edge
+    // reaches 1 at the boundary pixel and fades to 0 about two sigma inside.
+    private const double ShellEdgeBandGain = 2.2;
+
+    // Signed facing thresholds (same gradient as the highlight, symmetric):
+    // a positive change marks a top/left facing inner edge, a negative one a
+    // bottom/right facing edge.
+    private const double ShellFacingStart = 0.08;
+    private const double ShellFacingFull = 0.55;
+
+    // White mix of the refracting rim on the top/left facing inner edge and
+    // the extra alpha it contributes, both scaled by recipe.EdgeRefraction.
+    private const double ShellRefractionWhiteMix = 0.70;
+    private const double ShellRefractionAlphaScale = 0.55;
+
+    // How much the far (bottom/right) inner rim deepens the tint: a thin
+    // darker refraction line that reads as slab thickness. Scaled by
+    // recipe.EdgeRefraction; the rim never gets brighter on the far side.
+    private const double ShellRefractionShadeScale = 0.30;
+
+    // Chromatic dispersion fringe on the inner rim: alpha scale (multiplied by
+    // recipe.Dispersion) and the cool (outer) / warm (inner) straight colours
+    // of the spectral split. Very light: a couple of percent at default 50%.
+    private const double ShellDispersionAlphaScale = 0.55;
+    private const double ShellDispersionCoolR = 0.36;
+    private const double ShellDispersionCoolG = 0.80;
+    private const double ShellDispersionCoolB = 1.00;
+    private const double ShellDispersionWarmR = 1.00;
+    private const double ShellDispersionWarmG = 0.76;
+    private const double ShellDispersionWarmB = 0.40;
+
+    // Rim band thresholds of the spectral split: the cool fringe hugs the
+    // boundary, the warm fringe sits just inside it.
+    private const double ShellDispersionOuterStart = 0.55;
+    private const double ShellDispersionOuterFull = 0.95;
+    private const double ShellDispersionInnerStart = 0.20;
+    private const double ShellDispersionInnerFull = 0.65;
 
     /// <summary>Folds the glyph text and style into a deterministic grain seed.</summary>
     private static uint MaterialSeed(string text, GlyphStyle style)
@@ -428,8 +480,13 @@ public sealed class GlyphBitmapCache
     /// tint opacity, lifted toward white by the recipe luminosity, with a
     /// top/left directional clear-coat highlight from the coverage gradient
     /// (recipe specular highlight) and very light colour-only grain (recipe
-    /// noise). The interior is tint + highlight only: never an opaque
-    /// fill.</item>
+    /// noise). The interior is tint + highlight only: never an opaque fill.</item>
+    /// <item>Edge optics on the inner rim of the fill: a subtle refraction
+    /// band (recipe edge refraction) that brightens the top/left facing rim
+    /// toward white and deepens the bottom/right facing rim into a thin darker
+    /// line, plus a very light chromatic dispersion fringe (recipe dispersion)
+    /// that splits the rim into a cool outer and a warm inner band. Frosted has
+    /// almost none of either, acrylic has a clear but subtle rim.</item>
     /// </list>
     /// Premultiplied throughout because every layer is combined in
     /// premultiplied form and each channel is clamped to alpha before
@@ -478,6 +535,11 @@ public sealed class GlyphBitmapCache
         var sigma = Math.Max(0.6, style.FontSize * FallbackHighlightSigmaFraction / SigmaExtent * dpi);
         var smoothed = GaussianBlur(fillCoverage, pixelWidth, pixelHeight, sigma);
 
+        // Inner edge band: coverage minus its eroded version is positive only
+        // inside the fill within about two sigma of the boundary.
+        var edgeSigma = Math.Max(0.6, style.FontSize * ShellEdgeSigmaFraction / SigmaExtent * dpi);
+        var eroded = GaussianBlur(fillCoverage, pixelWidth, pixelHeight, edgeSigma);
+
         var recipe = ShellRecipe(style);
         var color = style.Color;
         var colorR = color.R / 255.0;
@@ -492,7 +554,15 @@ public sealed class GlyphBitmapCache
         var tintAlpha = Math.Clamp(recipe.TintOpacity * ShellTintOpacityScale, 0, 1);
         var sheenAlpha = Math.Clamp(recipe.SpecularHighlight * ShellSheenAlphaScale, 0, 1);
         var grainAmplitude = recipe.NoiseOpacity * ShellGrainScale;
+        var refraction = Math.Clamp(recipe.EdgeRefraction, 0, 1);
+        var dispersion = Math.Clamp(recipe.Dispersion, 0, 1);
         var seed = MaterialSeed(text, style) ^ ShellSeedSalt;
+
+        // Straight colours of the refracting rim (tint pulled toward white) and
+        // of the two dispersion bands.
+        var edgeWhiteR = colorR + (1 - colorR) * ShellRefractionWhiteMix;
+        var edgeWhiteG = colorG + (1 - colorG) * ShellRefractionWhiteMix;
+        var edgeWhiteB = colorB + (1 - colorB) * ShellRefractionWhiteMix;
 
         var pixels = new byte[pixelWidth * pixelHeight * 4];
         for (var i = 0; i < fillCoverage.Length; i++)
@@ -525,12 +595,13 @@ public sealed class GlyphBitmapCache
             baseG = Math.Min(Math.Clamp(baseG, 0, 1), baseA);
             baseR = Math.Min(Math.Clamp(baseR, 0, 1), baseA);
 
-            // Glass overlay: semi-transparent tint + directional clear-coat.
-            double overlayA = 0;
-            double overlayB = 0;
-            double overlayG = 0;
-            double overlayR = 0;
-            if (coverage > 0 && (tintAlpha > 0 || sheenAlpha > 0))
+            // Glass overlay: semi-transparent tint + directional clear-coat +
+            // edge optics, built premultiplied in (filmA, filmR/G/B).
+            double filmA = 0;
+            double filmB = 0;
+            double filmG = 0;
+            double filmR = 0;
+            if (coverage > 0)
             {
                 var x = i % pixelWidth;
                 var y = i / pixelWidth;
@@ -538,27 +609,99 @@ public sealed class GlyphBitmapCache
                 var below = smoothed[Math.Min(pixelHeight - 1, y + 1) * pixelWidth + x];
                 var leftward = smoothed[y * pixelWidth + Math.Max(0, x - 1)];
                 var rightward = smoothed[y * pixelWidth + Math.Min(pixelWidth - 1, x + 1)];
-                var light = Math.Max(0, below - above)
-                            + FallbackLeftLightShare * Math.Max(0, rightward - leftward);
+                var downward = below - above;
+                var rightwardDelta = rightward - leftward;
+                var light = Math.Max(0, downward)
+                            + FallbackLeftLightShare * Math.Max(0, rightwardDelta);
+                var far = Math.Max(0, -downward)
+                          + FallbackLeftLightShare * Math.Max(0, -rightwardDelta);
                 var highlight = SmoothStep(FallbackHighlightStart, FallbackHighlightFull, light);
 
-                overlayA = Math.Clamp(coverage * (tintAlpha + highlight * sheenAlpha), 0, 1);
+                // Film: tint at the recipe opacity plus the directional sheen.
+                filmA = Math.Clamp(coverage * (tintAlpha + highlight * sheenAlpha), 0, 1);
                 var whiteMix = Math.Clamp(hazeMix + (1 - hazeMix) * highlight * sheenMix, 0, 1);
                 var grain = (HashToUnit(seed, x, y) * 2 - 1) * grainAmplitude;
                 var straightR = Math.Clamp(colorR + (1 - colorR) * whiteMix + grain, 0, 1);
                 var straightG = Math.Clamp(colorG + (1 - colorG) * whiteMix + grain, 0, 1);
                 var straightB = Math.Clamp(colorB + (1 - colorB) * whiteMix + grain, 0, 1);
-                overlayB = overlayA * straightB;
-                overlayG = overlayA * straightG;
-                overlayR = overlayA * straightR;
+                filmB = filmA * straightB;
+                filmG = filmA * straightG;
+                filmR = filmA * straightR;
+
+                // Edge optics only on the inner rim band of the fill. Order:
+                // far-side thickness shading first, then the chromatic
+                // dispersion split, then the top/left refraction light on top
+                // so the light-facing rim stays bright.
+                var edge = Math.Clamp((coverage - eroded[i]) * ShellEdgeBandGain, 0, 1);
+                if (edge > 0 && (refraction > 0 || dispersion > 0))
+                {
+                    if (refraction > 0)
+                    {
+                        // The bottom/right facing inner edge deepens into a thin
+                        // darker line (slab thickness), never brighter.
+                        var farFacing = SmoothStep(ShellFacingStart, ShellFacingFull, far);
+                        var shade = Math.Clamp(edge * farFacing * refraction * ShellRefractionShadeScale, 0, 1);
+                        if (shade > 0)
+                        {
+                            var keep = 1 - shade;
+                            filmB *= keep;
+                            filmG *= keep;
+                            filmR *= keep;
+                        }
+                    }
+
+                    if (dispersion > 0)
+                    {
+                        // Chromatic dispersion: cool fringe hugging the boundary,
+                        // warm fringe just inside it, both very light.
+                        var outer = SmoothStep(ShellDispersionOuterStart, ShellDispersionOuterFull, edge);
+                        var inner = SmoothStep(ShellDispersionInnerStart, ShellDispersionInnerFull, edge) * (1 - outer);
+                        var dispAlpha = dispersion * ShellDispersionAlphaScale * edge;
+                        if (outer > 0)
+                        {
+                            var a = Math.Clamp(dispAlpha * outer, 0, 1);
+                            var tail = 1 - a;
+                            filmB = a * ShellDispersionCoolB + filmB * tail;
+                            filmG = a * ShellDispersionCoolG + filmG * tail;
+                            filmR = a * ShellDispersionCoolR + filmR * tail;
+                            filmA = a + filmA * tail;
+                        }
+
+                        if (inner > 0)
+                        {
+                            var a = Math.Clamp(dispAlpha * inner, 0, 1);
+                            var tail = 1 - a;
+                            filmB = a * ShellDispersionWarmB + filmB * tail;
+                            filmG = a * ShellDispersionWarmG + filmG * tail;
+                            filmR = a * ShellDispersionWarmR + filmR * tail;
+                            filmA = a + filmA * tail;
+                        }
+                    }
+
+                    if (refraction > 0)
+                    {
+                        // The top/left facing inner edge catches the light and
+                        // brightens toward white (refracting rim).
+                        var near = SmoothStep(ShellFacingStart, ShellFacingFull, light);
+                        var rimAlpha = Math.Clamp(edge * near * refraction * ShellRefractionAlphaScale, 0, 1);
+                        if (rimAlpha > 0)
+                        {
+                            var tail = 1 - rimAlpha;
+                            filmB = rimAlpha * edgeWhiteB + filmB * tail;
+                            filmG = rimAlpha * edgeWhiteG + filmG * tail;
+                            filmR = rimAlpha * edgeWhiteR + filmR * tail;
+                            filmA = rimAlpha + filmA * tail;
+                        }
+                    }
+                }
             }
 
             // Tint overlay over the base layer, both premultiplied.
-            var remain = 1 - overlayA;
-            var outA = overlayA + baseA * remain;
-            pixels[index] = ToByte(Math.Clamp(overlayB + baseB * remain, 0, outA));
-            pixels[index + 1] = ToByte(Math.Clamp(overlayG + baseG * remain, 0, outA));
-            pixels[index + 2] = ToByte(Math.Clamp(overlayR + baseR * remain, 0, outA));
+            var remain = 1 - filmA;
+            var outA = filmA + baseA * remain;
+            pixels[index] = ToByte(Math.Clamp(filmB + baseB * remain, 0, outA));
+            pixels[index + 1] = ToByte(Math.Clamp(filmG + baseG * remain, 0, outA));
+            pixels[index + 2] = ToByte(Math.Clamp(filmR + baseR * remain, 0, outA));
             pixels[index + 3] = ToByte(outA);
         }
 

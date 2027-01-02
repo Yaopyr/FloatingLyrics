@@ -46,25 +46,29 @@ internal sealed class StageRenderer : IDisposable
 
     private const int HoldMs = 6000;
 
-    // ---- Synthetic stage backdrop + glass preview (ADR-0014, ticket #44) ----
-    // The stage previews the target glass look with the same Core recipe the
-    // desktop glass presenter will use, over a built-in synthetic backdrop
-    // instead of the real desktop. The software compositing here is an
-    // approximation of the Win2D graph, chosen to stay cheap enough for a
-    // 30 fps settings preview:
+    // ---- Synthetic stage backdrop + glass preview (ADR-0014, tickets #44/#46) ----
+    // The stage previews the target glass look with the same Core recipe and
+    // the same optical split the desktop glass presenter uses, over a built-in
+    // synthetic backdrop instead of the real desktop:
     //  * the sharp backdrop is evaluated at half resolution and
     //    nearest-upscaled 2x (the checker keeps hard edges);
     //  * the blurred backdrop is evaluated at quarter resolution and blurred
-    //    with a separable Gaussian whose sigma derives from the recipe blur
-    //    amount (GlassBlurPixelsPerDip maps recipe DIPs to preview pixels);
-    //  * the glass fill mixes that blurred backdrop with the glyph's tint
-    //    colour (recipe tint opacity), lifts it toward white (recipe
-    //    luminosity), adds a top/left clear-coat highlight from the fill
-    //    mask gradient (recipe specular highlight) and static per-pixel grain
-    //    (recipe noise);
-    //  * edge refraction and chromatic dispersion are not simulated in the
-    //    fill; their look is carried by the clear-coat highlight and the
-    //    shell overlay (outer stroke, glow, tint).
+    //    with a separable Gaussian whose sigma derives from the glass fill
+    //    effect plan's blur amount (GlassBlurPixelsPerDip maps recipe DIPs to
+    //    preview pixels; the base softness stands in for the DWM host backdrop
+    //    blur the desktop fill sits on);
+    //  * the glass fill is the same neutral transfer as the desktop Win2D
+    //    ColorMatrix: the blurred backdrop desaturated and contrast-compressed
+    //    by the matte factor and lifted toward white by the luminosity share
+    //    (GlassFillEffectPlan), masked by the fill coverage. No tint, highlight,
+    //    refraction, dispersion or grain is added here;
+    //  * every per-glyph optical layer - tint/haze, directional clear-coat
+    //    highlight, inner edge refraction, chromatic dispersion fringe and
+    //    colour-only grain - comes from the very same baked shell overlay the
+    //    desktop path composites through LineCompositor.RenderGlass, so those
+    //    layers match the desktop pixel for pixel. Only the backdrop itself is
+    //    synthetic, and the heavy Gaussian is the software stand-in for the
+    //    host backdrop plus Win2D blur.
     private const int SharpBackdropScale = 2;
     private const int SoftBackdropScale = 4;
     private const int SoftWidth = VirtualWidth / SoftBackdropScale;
@@ -77,14 +81,6 @@ internal sealed class StageRenderer : IDisposable
     private const double GlassBaseBlurPixels = 2.0;
     private const double GlassBlurPixelsPerDip = 3.0;
     private const double GlassMaxBlurPixels = 28.0;
-
-    // Glass fill mix scales (see GlassEffectParameters / GlyphMaterialRecipe).
-    private const double GlassLuminosityLift = 0.55;
-    private const double GlassHighlightLift = 0.45;
-    private const double GlassGrainScale = 0.35;
-    private const double GlassLeftLightShare = 0.55;
-    private const double GlassHighlightStart = 0.08;
-    private const double GlassHighlightFull = 0.55;
 
     private static readonly PixelRect VirtualWorkArea = new(0, 0, VirtualWidth, VirtualHeight);
     private static readonly TimeSpan UnitInterval = TimeSpan.FromMilliseconds(LinePreparation.PreviewUnitIntervalMs);
@@ -573,7 +569,6 @@ internal sealed class StageRenderer : IDisposable
         slot.Plan = plan.Plan;
         slot.Glass = plan.Plan.HasGlassLayers;
         slot.Recipe = plan.Style.Recipe;
-        slot.BaseTint = plan.Style.BaseColor;
         slot.Compositor = new LineCompositor(size.PixelWidth, size.PixelHeight);
         slot.Width = size.PixelWidth;
         slot.Height = size.PixelHeight;
@@ -1126,9 +1121,12 @@ internal sealed class StageRenderer : IDisposable
             }
         }
 
+        // Same fill effect plan the desktop graph and the stage fill use, so
+        // the preview blur follows the recipe's blur supplement exactly.
+        var plan = GlassFillEffectPlan.FromRecipe(recipe);
         var sigmaStage = Math.Min(
             GlassMaxBlurPixels,
-            GlassBaseBlurPixels + Math.Max(0, recipe.BlurAmount) * GlassBlurPixelsPerDip);
+            GlassBaseBlurPixels + Math.Max(0, plan.BlurAmount) * GlassBlurPixelsPerDip);
         BlurSoftBackdrop(sigmaStage / SoftBackdropScale);
     }
 
@@ -1251,12 +1249,13 @@ internal sealed class StageRenderer : IDisposable
     }
 
     /// <summary>
-    /// Composites one glass slot over the synthetic backdrop: the glass fill
-    /// (blurred backdrop + tint + luminosity + directional highlight + grain)
-    /// is masked by the fill mask, the shell overlay goes on top, and the
-    /// result is laid over the opaque stage pixel. Pixels with neither mask
-    /// nor overlay alpha leave the backdrop untouched. Returns the clipped
-    /// stage rectangle the slot covers.
+    /// Composites one glass slot over the synthetic backdrop: the neutral glass
+    /// fill (the blurred backdrop run through the same luminosity lift and
+    /// matte transfer as the desktop fill graph) masked by the fill coverage,
+    /// the shell overlay (tint, haze, clear-coat, edge refraction, dispersion,
+    /// grain, outer stroke and glow) on top, and the result laid over the
+    /// opaque stage pixel. Pixels with neither mask nor overlay alpha leave the
+    /// backdrop untouched. Returns the clipped stage rectangle the slot covers.
     /// </summary>
     private PixelRect? CompositeGlass(
         byte[] stage,
@@ -1277,14 +1276,14 @@ internal sealed class StageRenderer : IDisposable
             return null;
         }
 
-        // The recipe → effect parameters mapping is the same Core one the real
-        // glass presenter feeds into Win2D.
-        var parameters = GlassEffectParameters.FromRecipe(slot.Recipe);
-        var tintMix = Math.Clamp(parameters.TintOpacity, 0, 1);
-        var luminosityMix = Math.Clamp(parameters.LuminosityOpacity * GlassLuminosityLift, 0, 1);
-        var highlightMix = Math.Clamp(parameters.HighlightOpacity * GlassHighlightLift, 0, 1);
-        var grainAmplitude = Math.Clamp(parameters.NoiseOpacity, 0, 1) * GlassGrainScale;
-        var baseTint = slot.BaseTint;
+        // The recipe → effect plan mapping is the same one the real glass
+        // presenter feeds into its Win2D GaussianBlur + ColorMatrix graph.
+        var plan = GlassFillEffectPlan.FromRecipe(slot.Recipe);
+        var lift = Math.Clamp(plan.LuminosityLift, 0f, 1f);
+        var contrast = Math.Clamp(plan.Contrast, 0f, 1f);
+        var saturation = Math.Clamp(plan.Saturation, 0f, 1f);
+        var liftKeep = 1 - lift;
+        var contrastOffset = 0.5 * (1 - contrast);
         var soft = _softBackdrop!;
 
         for (var y = y0; y < y1; y++)
@@ -1303,7 +1302,8 @@ internal sealed class StageRenderer : IDisposable
                     continue;
                 }
 
-                // Shell overlay (outer stroke, glow, tint, clear-coat) on top.
+                // Shell overlay (outer stroke, glow, tint, haze, clear-coat,
+                // edge refraction/dispersion, grain) sits above the glass fill.
                 double outB = 0;
                 double outG = 0;
                 double outR = 0;
@@ -1318,55 +1318,20 @@ internal sealed class StageRenderer : IDisposable
 
                 if (maskAlpha > 0)
                 {
-                    // The glass fill's tint colour is the glyph's own colour:
-                    // the shell pixel over the fill carries the unit's cover /
-                    // manual colour (plus its haze and highlight), so the
-                    // random-colour and cover-tint semantics stay per unit.
-                    double tintB;
-                    double tintG;
-                    double tintR;
-                    if (overlayAlpha > 0)
-                    {
-                        tintB = overlay[index] / (double)overlayAlpha;
-                        tintG = overlay[index + 1] / (double)overlayAlpha;
-                        tintR = overlay[index + 2] / (double)overlayAlpha;
-                    }
-                    else
-                    {
-                        tintB = baseTint.B / 255.0;
-                        tintG = baseTint.G / 255.0;
-                        tintR = baseTint.R / 255.0;
-                    }
-
                     SampleSoftBackdrop(soft, x, y, out var bgR, out var bgG, out var bgB);
 
-                    // Tint layer, then the luminosity lift toward white.
-                    var r = bgR + (tintR - bgR) * tintMix;
-                    var g = bgG + (tintG - bgG) * tintMix;
-                    var b = bgB + (tintB - bgB) * tintMix;
-                    r += (1 - r) * luminosityMix;
-                    g += (1 - g) * luminosityMix;
-                    b += (1 - b) * luminosityMix;
-
-                    // Directional clear-coat highlight from the fill mask's
-                    // top/left coverage gradient.
-                    if (highlightMix > 0)
-                    {
-                        var highlight = MaskHighlight(mask, width, height, localX, localY) * highlightMix;
-                        r += (1 - r) * highlight;
-                        g += (1 - g) * highlight;
-                        b += (1 - b) * highlight;
-                    }
-
-                    // Fine static grain keyed on the screen pixel: it never
-                    // changes alpha and never re-rolls with the line.
-                    if (grainAmplitude > 0)
-                    {
-                        var grain = (ScreenHash(x, y) * 2 - 1) * grainAmplitude;
-                        r = Math.Clamp(r + grain, 0, 1);
-                        g = Math.Clamp(g + grain, 0, 1);
-                        b = Math.Clamp(b + grain, 0, 1);
-                    }
+                    // Neutral fill transfer, identical to the desktop fill
+                    // ColorMatrix: desaturate, compress contrast toward mid
+                    // grey (matte), then lift toward white (luminosity).
+                    var luma = GlassFillEffectPlan.LumaR * bgR
+                               + GlassFillEffectPlan.LumaG * bgG
+                               + GlassFillEffectPlan.LumaB * bgB;
+                    var sr = luma + (bgR - luma) * saturation;
+                    var sg = luma + (bgG - luma) * saturation;
+                    var sb = luma + (bgB - luma) * saturation;
+                    var r = liftKeep * (contrast * sr + contrastOffset) + lift;
+                    var g = liftKeep * (contrast * sg + contrastOffset) + lift;
+                    var b = liftKeep * (contrast * sb + contrastOffset) + lift;
 
                     // Glass fill under the overlay: overlay + glass * (1 - overlayAlpha).
                     var glassAlpha = maskAlpha / 255.0;
@@ -1416,36 +1381,6 @@ internal sealed class StageRenderer : IDisposable
         b = (soft[i00] * w00 + soft[i10] * w10 + soft[i01] * w01 + soft[i11] * w11) / 255.0;
         g = (soft[i00 + 1] * w00 + soft[i10 + 1] * w10 + soft[i01 + 1] * w01 + soft[i11 + 1] * w11) / 255.0;
         r = (soft[i00 + 2] * w00 + soft[i10 + 2] * w10 + soft[i01 + 2] * w01 + soft[i11 + 2] * w11) / 255.0;
-    }
-
-    /// <summary>
-    /// Directional light from the fill mask's coverage gradient: coverage
-    /// rising downward is a top-facing edge, rising to the right is a
-    /// left-facing edge; bottom and right edges yield no highlight. Same
-    /// curve as the baked shell and fallback highlights.
-    /// </summary>
-    private static double MaskHighlight(ReadOnlySpan<byte> mask, int width, int height, int x, int y)
-    {
-        var row = y * width;
-        var above = y > 0 ? mask[((y - 1) * width + x) * 4 + 3] : (byte)0;
-        var below = y + 1 < height ? mask[((y + 1) * width + x) * 4 + 3] : (byte)0;
-        var leftward = x > 0 ? mask[(row + x - 1) * 4 + 3] : (byte)0;
-        var rightward = x + 1 < width ? mask[(row + x + 1) * 4 + 3] : (byte)0;
-        var light = (Math.Max(0, below - above) + GlassLeftLightShare * Math.Max(0, rightward - leftward)) / 255.0;
-        var t = Math.Clamp((light - GlassHighlightStart) / (GlassHighlightFull - GlassHighlightStart), 0, 1);
-        return t * t * (3 - 2 * t);
-    }
-
-    /// <summary>Deterministic per-screen-pixel unit value in [0, 1) for the static grain.</summary>
-    private static double ScreenHash(int x, int y)
-    {
-        unchecked
-        {
-            var hash = (uint)x * 374761393u ^ (uint)y * 668265263u ^ 0x9E3779B9u;
-            hash = (hash ^ (hash >> 13)) * 1274126177u;
-            hash ^= hash >> 16;
-            return (hash & 0xFFFFFF) / 16777216.0;
-        }
     }
 
     /// <summary>The stage pixel rectangle a slot covers, clipped to the virtual stage.</summary>
@@ -1602,9 +1537,6 @@ internal sealed class StageRenderer : IDisposable
 
         /// <summary>Resolved material recipe of the glass preview.</summary>
         public GlyphMaterialRecipe Recipe { get; set; } = GlyphMaterialRecipe.None;
-
-        /// <summary>Line base colour, the glass tint fallback when the shell has no alpha.</summary>
-        public Color BaseTint { get; set; }
 
         public LineCompositor Compositor { get; set; } = null!;
 
