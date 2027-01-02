@@ -106,6 +106,8 @@ internal sealed class StageRenderer : IDisposable
     private AppConfig _config = AppConfig.CreateDefault();
     private Random _random = CreateRandom();
     private byte[]? _stage = new byte[VirtualWidth * VirtualHeight * 4];
+    private bool _forceDegradedFrameForTests;
+    private bool _lastFrameUsedPartialComposite;
     private byte[] _scratch = [];
     private byte[] _glassMask = [];
     private byte[]? _sharpBackdrop;
@@ -166,6 +168,12 @@ internal sealed class StageRenderer : IDisposable
     /// test and for the cursor mapping.
     /// </summary>
     internal Rect VisibleRectOfSlot(int index) => VisibleRectOf(_slots[index]);
+
+    /// <summary>True when the last rendered frame composited only one slot.</summary>
+    internal bool LastFrameUsedPartialComposite => _lastFrameUsedPartialComposite;
+
+    /// <summary>Forces the next frame to take the degraded path (tests only).</summary>
+    internal void ForceDegradeNextFrameForTests() => _forceDegradedFrameForTests = true;
 
     /// <summary>
     /// Current mouse-parallax pose of a slot, exposed for the test so it can
@@ -305,9 +313,17 @@ internal sealed class StageRenderer : IDisposable
         // Design doc section 8.4: when the previous frame blew the 8 ms budget,
         // this frame composites only the line that changed the most so the
         // desktop overlay's 16 ms clock keeps its slot on the UI thread.
-        var degradeTarget = StageFrameBudget.ShouldDegrade(_lastFrameMs, _smoothedFrameMs)
+        // The glass preview must always recompose the whole stage: its synthetic
+        // backdrop is animated, so a partial frame would repaint one slot's
+        // rectangle with a newer backdrop over older pixels elsewhere, which
+        // users see as extra backdrop patches stacking up with every new line.
+        var forcedDegrade = _forceDegradedFrameForTests;
+        _forceDegradedFrameForTests = false;
+        var degradeTarget = !HasGlassPreview
+            && (forcedDegrade || StageFrameBudget.ShouldDegrade(_lastFrameMs, _smoothedFrameMs))
             ? SelectMostChangedSlot()
             : null;
+        _lastFrameUsedPartialComposite = degradeTarget is not null;
 
         var stage = _stage ?? throw new ObjectDisposedException(nameof(StageRenderer));
 
@@ -956,6 +972,11 @@ internal sealed class StageRenderer : IDisposable
         var glassPreview = HasGlassPreview;
         if (glassPreview)
         {
+            // Never take the partial-slot path while the animated synthetic
+            // backdrop is visible: refresh the whole stage so no slot rectangle
+            // can stamp another layer of backdrop over older pixels.
+            only = null;
+
             // The synthetic backdrop is a pure function of the render time, so
             // the animation pauses with the stage clock.
             _background = StageBackdrop.Create(now.TotalSeconds);

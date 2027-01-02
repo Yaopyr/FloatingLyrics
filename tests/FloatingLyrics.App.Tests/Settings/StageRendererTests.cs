@@ -986,6 +986,39 @@ public class StageRendererTests
     }
 
     [StaFact]
+    public void GlassPreview_NeverTakesThePartialCompositePath_SoNewLinesCannotStackBackdropPatches()
+    {
+        // The glass preview's synthetic backdrop is animated, so a degraded
+        // single-slot frame would repaint one rectangle with a newer backdrop
+        // over older pixels elsewhere. Every glass-preview frame must be a
+        // full-stage composite instead.
+        var glass = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, fontSize: 72);
+        glass.Layout.MaxVisibleLines = 2;
+        using var renderer = CreateFullRenderer();
+        renderer.Rebuild(glass);
+        var buffer = new byte[FullStride * FullHeight];
+        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, buffer, FullStride));
+
+        renderer.ForceDegradeNextFrameForTests();
+        Assert.True(renderer.RenderFrame(TimeSpan.FromMilliseconds(60), 0.016, buffer, FullStride));
+
+        Assert.False(renderer.LastFrameUsedPartialComposite);
+
+        // Standard mode keeps the budget guard's single-slot optimization.
+        var standard = AppConfig.CreateDefault();
+        standard.Layout.MaxVisibleLines = 2;
+        using var standardRenderer = CreateFullRenderer();
+        standardRenderer.Rebuild(standard);
+        var standardBuffer = new byte[FullStride * FullHeight];
+        Assert.True(standardRenderer.RenderFrame(TimeSpan.Zero, 0, standardBuffer, FullStride));
+
+        standardRenderer.ForceDegradeNextFrameForTests();
+        Assert.True(standardRenderer.RenderFrame(TimeSpan.FromMilliseconds(60), 0.016, standardBuffer, FullStride));
+
+        Assert.True(standardRenderer.LastFrameUsedPartialComposite);
+    }
+
+    [StaFact]
     public void MaterialPreview_LowStrength_StartsCloseToStandardAndRevealsTheBackdropGradually()
     {
         // A strong coloured fill makes the difference between the opaque
