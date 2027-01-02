@@ -6,11 +6,14 @@ namespace FloatingLyrics.App.Tests.Overlay;
 
 /// <summary>
 /// Capability detection and fallback policy for real glass (ADR-0014): the
-/// cheap environment gates map onto <see cref="GlyphMaterialCapabilities"/>
-/// exactly, the expensive runtime probe is lazy (Standard-only users never pay
-/// for it), a probe or per-line failure degrades to the material fallback with
-/// a single log line, and the degraded state resets once the material is off so
-/// glass can recover.
+/// cheap environment gates (Windows 11, remote session, transparency effects,
+/// high contrast, power saver, self-extract writability) map onto
+/// <see cref="GlyphMaterialCapabilities"/> exactly, the expensive runtime probe
+/// is lazy and only runs while every cheap gate is open (Standard-only users
+/// and fallback systems never pay for it), a probe or per-line failure degrades
+/// to the material fallback with a single log line and releases the shared
+/// host, the shared host is released when the material turns off, and a lost
+/// device degrades the service proactively so idle lines rebuild.
 /// </summary>
 public class MaterialCapabilityServiceTests
 {
@@ -19,7 +22,8 @@ public class MaterialCapabilityServiceTests
         TransparencyEffectsEnabled: true,
         HighContrastEnabled: false,
         PowerSaverEnabled: false,
-        SelfExtractReady: true);
+        SelfExtractReady: true,
+        RemoteSession: false);
 
     private static readonly MaterialRuntimeProbe ReadyProbe = new(
         Win2DActivationReady: true,
@@ -55,6 +59,7 @@ public class MaterialCapabilityServiceTests
     [InlineData("highcontrast")]
     [InlineData("powersaver")]
     [InlineData("selfextract")]
+    [InlineData("remote")]
     public void Evaluate_EachClosedEnvironmentGate_DisablesRealGlass(string gate)
     {
         var environment = gate switch
@@ -63,12 +68,20 @@ public class MaterialCapabilityServiceTests
             "transparency" => ReadyEnvironment with { TransparencyEffectsEnabled = false },
             "highcontrast" => ReadyEnvironment with { HighContrastEnabled = true },
             "powersaver" => ReadyEnvironment with { PowerSaverEnabled = true },
+            "remote" => ReadyEnvironment with { RemoteSession = true },
             _ => ReadyEnvironment with { SelfExtractReady = false },
         };
 
         var capabilities = MaterialCapabilityService.Evaluate(environment, ReadyProbe);
 
+        Assert.False(MaterialCapabilityService.EnvironmentAllowsGlass(environment));
         Assert.False(capabilities.CanUseRealGlass);
+        Assert.Equal(environment.RemoteSession, capabilities.RemoteSession);
+        if (environment.RemoteSession)
+        {
+            Assert.False(capabilities.GlassCompositorAvailable);
+        }
+
         var resolution = GlyphMaterialPolicy.Resolve(GlyphMaterial.Frosted, 0.6, capabilities);
         Assert.Equal(GlyphRenderMode.MaterialFallback, resolution.RenderMode);
     }
@@ -98,6 +111,16 @@ public class MaterialCapabilityServiceTests
     }
 
     [Fact]
+    public void Evaluate_RemoteSessionKeepsCompositorGateClosed_EvenWhenTheProbeIsReady()
+    {
+        var capabilities = MaterialCapabilityService.Evaluate(ReadyEnvironment with { RemoteSession = true }, ReadyProbe);
+
+        Assert.True(capabilities.RemoteSession);
+        Assert.False(capabilities.GlassCompositorAvailable);
+        Assert.False(capabilities.CanUseRealGlass);
+    }
+
+    [Fact]
     public void GetCapabilities_StandardOnly_DoesNotRunTheRuntimeProbe()
     {
         var probes = 0;
@@ -111,6 +134,50 @@ public class MaterialCapabilityServiceTests
 
         Assert.Equal(0, probes);
         Assert.False(capabilities.CanUseRealGlass);
+    }
+
+    [Theory]
+    [InlineData("windows10")]
+    [InlineData("transparency")]
+    [InlineData("highcontrast")]
+    [InlineData("powersaver")]
+    [InlineData("selfextract")]
+    [InlineData("remote")]
+    public void GetCapabilities_CheapGateClosed_NeverRunsTheRuntimeProbe(string gate)
+    {
+        var environment = gate switch
+        {
+            "windows10" => ReadyEnvironment with { Windows11 = false },
+            "transparency" => ReadyEnvironment with { TransparencyEffectsEnabled = false },
+            "highcontrast" => ReadyEnvironment with { HighContrastEnabled = true },
+            "powersaver" => ReadyEnvironment with { PowerSaverEnabled = true },
+            "remote" => ReadyEnvironment with { RemoteSession = true },
+            _ => ReadyEnvironment with { SelfExtractReady = false },
+        };
+        var probes = 0;
+        var host = new FakeHost();
+        using var service = new MaterialCapabilityService(
+            () => environment,
+            () =>
+            {
+                probes++;
+                return ReadyProbe;
+            },
+            host: host);
+
+        var first = service.GetCapabilities(materialActive: true);
+        var second = service.GetCapabilities(materialActive: true);
+
+        // No CanvasDevice/Compositor/thread is ever created while a cheap gate
+        // is closed: the material simply resolves to the clean fallback.
+        Assert.Equal(0, probes);
+        Assert.False(first.CanUseRealGlass);
+        Assert.False(second.CanUseRealGlass);
+        Assert.False(service.IsRuntimeDegraded);
+        Assert.Equal(0, host.Releases);
+        Assert.Equal(
+            GlyphRenderMode.MaterialFallback,
+            GlyphMaterialPolicy.Resolve(GlyphMaterial.Acrylic, 0.5, second).RenderMode);
     }
 
     [Fact]
@@ -177,7 +244,8 @@ public class MaterialCapabilityServiceTests
     public void ReportGlassFailure_AfterReady_DegradesLogsOnceAndRaisesChanged()
     {
         var logs = new List<string>();
-        using var service = new MaterialCapabilityService(() => ReadyEnvironment, () => ReadyProbe, (message, _) => logs.Add(message));
+        var host = new FakeHost();
+        using var service = new MaterialCapabilityService(() => ReadyEnvironment, () => ReadyProbe, (message, _) => logs.Add(message), host);
         var changed = 0;
         service.Changed += (_, _) => changed++;
 
@@ -192,6 +260,7 @@ public class MaterialCapabilityServiceTests
         Assert.False(service.Current.CanUseRealGlass);
         Assert.True(service.IsRuntimeDegraded);
         Assert.Single(logs);
+        Assert.Equal(1, host.Releases);
         Assert.Equal(1, changed - changedWhenReady);
         Assert.Equal(GlyphRenderMode.MaterialFallback, GlyphMaterialPolicy.Resolve(GlyphMaterial.Acrylic, 0.5, service.Current).RenderMode);
     }
@@ -247,10 +316,86 @@ public class MaterialCapabilityServiceTests
     }
 
     [Fact]
+    public void Refresh_MaterialTurnedOff_ReleasesTheSharedHost_AndReactivationProbesAgain()
+    {
+        var probes = 0;
+        var host = new FakeHost();
+        using var service = new MaterialCapabilityService(
+            () => ReadyEnvironment,
+            () =>
+            {
+                probes++;
+                return ReadyProbe;
+            },
+            host: host);
+
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+        Assert.Equal(1, probes);
+        Assert.Equal(0, host.Releases);
+
+        // Turning the material off (back to Standard) must not keep the
+        // CanvasDevice/Compositor/dedicated thread alive: the host is released
+        // and the runtime result forgotten, so Standard-only users pay nothing.
+        service.Refresh(materialActive: false);
+        Assert.Equal(1, host.Releases);
+        Assert.False(service.Current.CanUseRealGlass);
+        Assert.False(service.IsRuntimeDegraded);
+
+        // Reactivating probes again and rebuilds the host from scratch.
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+        Assert.Equal(2, probes);
+        Assert.Equal(1, host.Releases);
+    }
+
+    [Fact]
+    public void Refresh_CheapGateCloses_ReleasesTheSharedHostAndForgetsTheProbe()
+    {
+        var environment = ReadyEnvironment;
+        var probes = 0;
+        var host = new FakeHost();
+        using var service = new MaterialCapabilityService(
+            () => environment,
+            () =>
+            {
+                probes++;
+                return ReadyProbe;
+            },
+            host: host);
+
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+        Assert.Equal(1, probes);
+
+        // Transparency effects turned off while the material stays active: the
+        // GPU host and its thread are released, the capability set degrades.
+        environment = ReadyEnvironment with { TransparencyEffectsEnabled = false };
+        service.Refresh(materialActive: true);
+
+        Assert.Equal(1, host.Releases);
+        Assert.False(service.Current.CanUseRealGlass);
+        Assert.False(service.IsRuntimeDegraded);
+
+        // Reopening the gate probes again with a fresh host.
+        environment = ReadyEnvironment;
+        service.Refresh(materialActive: true);
+        Assert.Equal(1, probes);
+        Assert.Equal(1, host.Releases);
+
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+        Assert.Equal(2, probes);
+    }
+
+    [Fact]
     public void Refresh_EnvironmentToggled_RaisesChangedAndUpdatesCurrent()
     {
         var environment = ReadyEnvironment;
-        using var service = new MaterialCapabilityService(() => environment, () => ReadyProbe);
+        var probes = 0;
+        using var service = new MaterialCapabilityService(
+            () => environment,
+            () =>
+            {
+                probes++;
+                return ReadyProbe;
+            });
         var changed = 0;
         service.Changed += (_, _) => changed++;
 
@@ -272,8 +417,75 @@ public class MaterialCapabilityServiceTests
 
         environment = ReadyEnvironment;
         service.Refresh(materialActive: false);
-        Assert.True(service.Current.CanUseRealGlass);
+        // The host was released when the material turned off, so the current
+        // set stays "glass unavailable" until the next activation probes.
+        Assert.False(service.Current.CanUseRealGlass);
+        Assert.Equal(1, probes);
         Assert.Equal(baseline + 3, changed);
+
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+        Assert.Equal(2, probes);
+        Assert.Equal(baseline + 4, changed);
+    }
+
+    [Fact]
+    public void HostInvalidated_DegradesOnceProactively_EvenWithNoPresentingLine()
+    {
+        var logs = new List<string>();
+        var host = new FakeHost();
+        using var service = new MaterialCapabilityService(() => ReadyEnvironment, () => ReadyProbe, (message, _) => logs.Add(message), host);
+        var changed = 0;
+        service.Changed += (_, _) => changed++;
+
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+        var changedWhenReady = changed;
+
+        // The shared device was lost while the line was idle (no Present ran):
+        // the host raises Invalidated and the service degrades immediately so
+        // the overlay rebuilds every glass line as the clean fallback.
+        host.Invalidate();
+        host.Invalidate();
+
+        Assert.False(service.Current.CanUseRealGlass);
+        Assert.True(service.IsRuntimeDegraded);
+        Assert.Single(logs);
+        Assert.Equal(1, host.Releases);
+        Assert.Equal(1, changed - changedWhenReady);
+        Assert.Equal(
+            GlyphRenderMode.MaterialFallback,
+            GlyphMaterialPolicy.Resolve(GlyphMaterial.Acrylic, 0.5, service.Current).RenderMode);
+
+        // Recovery still requires turning the material off (or a restart).
+        service.Refresh(materialActive: false);
+        Assert.False(service.IsRuntimeDegraded);
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+    }
+
+    [Fact]
+    public void Dispose_ReleasesTheHostWhenGlassHadBeenProbed()
+    {
+        var probes = 0;
+        var host = new FakeHost();
+        var service = new MaterialCapabilityService(
+            () => ReadyEnvironment,
+            () =>
+            {
+                probes++;
+                return ReadyProbe;
+            },
+            host: host);
+        Assert.True(service.GetCapabilities(materialActive: true).CanUseRealGlass);
+
+        service.Dispose();
+        service.Dispose();
+
+        Assert.Equal(1, host.Releases);
+        Assert.Equal(GlyphMaterialCapabilities.Unavailable, service.GetCapabilities(materialActive: true));
+        Assert.Equal(1, probes);
+
+        // A disposed service ignores late host notifications.
+        host.Invalidate();
+        Assert.Equal(1, host.Releases);
     }
 
     [Fact]
@@ -300,5 +512,18 @@ public class MaterialCapabilityServiceTests
         var appearance = new AppearanceConfig { Material = material, MaterialStrength = strength };
 
         Assert.Equal(expected, MaterialCapabilityService.IsMaterialActive(appearance));
+    }
+
+    /// <summary>Test double for the shared composition host lifetime.</summary>
+    internal sealed class FakeHost : IGlassHostLifetime
+    {
+        public int Releases { get; private set; }
+
+        public event EventHandler? Invalidated;
+
+        public void Release() => Releases++;
+
+        /// <summary>Simulates the shared device being lost.</summary>
+        public void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);
     }
 }

@@ -13,6 +13,7 @@ using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Materials;
 using FloatingLyrics.Core.Placement;
+using Color = System.Windows.Media.Color;
 
 namespace FloatingLyrics.App.Overlay;
 
@@ -908,18 +909,7 @@ public sealed partial class OverlayManager : IDisposable
             capabilities = GlyphMaterialCapabilities.Unavailable;
         }
 
-        var layout = LinePreparation.Plan(
-            line,
-            lineIndex,
-            config,
-            dpiScale,
-            monitor.WorkArea,
-            _cache,
-            _measurer,
-            _random,
-            SystemParameters.ClientAreaAnimation,
-            _coverPalette,
-            capabilities);
+        var layout = PlanLine(line, lineIndex, config, dpiScale, monitor, capabilities);
 
         // The old window added a transparent border around the content; the
         // surface keeps it so exit motion and the perspective edge stay inside.
@@ -974,8 +964,37 @@ public sealed partial class OverlayManager : IDisposable
             surfaceSize.OffsetY,
             layout.StyleOpacity,
             layout.Animation.Mode,
-            parallax);
+            parallax,
+            layout.Style.Recipe,
+            layout.Style.BaseColor);
     }
+
+    /// <summary>
+    /// Lays a line out with the one shared preparation call: the overlay's
+    /// cache, measurer, random stream, ambient-motion gate and current 封面调色板
+    /// always travel together. Both the initial preparation and the
+    /// glass-presenter failure fallback go through here, so the argument clump
+    /// lives in one place only.
+    /// </summary>
+    private LinePlan PlanLine(
+        LyricLine line,
+        int lineIndex,
+        AppConfig config,
+        double dpiScale,
+        MonitorInfo monitor,
+        GlyphMaterialCapabilities capabilities) =>
+        LinePreparation.Plan(
+            line,
+            lineIndex,
+            config,
+            dpiScale,
+            monitor.WorkArea,
+            _cache,
+            _measurer,
+            _random,
+            SystemParameters.ClientAreaAnimation,
+            _coverPalette,
+            capabilities);
 
     /// <summary>
     /// Creates the line surface and its presenter. Glass lines get the
@@ -1024,18 +1043,7 @@ public sealed partial class OverlayManager : IDisposable
                 // the clean material fallback and create a layered surface.
                 _materialCapabilities?.ReportGlassFailure("creating the glass presenter", ex);
                 AppLog.Warn($"Glass presenter creation failed for line {lineIndex}; using the material fallback for this line.");
-                layout = LinePreparation.Plan(
-                    line,
-                    lineIndex,
-                    config,
-                    dpiScale,
-                    monitor.WorkArea,
-                    _cache,
-                    _measurer,
-                    _random,
-                    SystemParameters.ClientAreaAnimation,
-                    _coverPalette,
-                    GlyphMaterialCapabilities.Unavailable);
+                layout = PlanLine(line, lineIndex, config, dpiScale, monitor, GlyphMaterialCapabilities.Unavailable);
             }
         }
 
@@ -1599,6 +1607,8 @@ public sealed partial class OverlayManager : IDisposable
             MotionMode = prepared.MotionMode;
             Parallax = prepared.Parallax;
             DpiScale = dpiScale;
+            Recipe = prepared.Recipe;
+            FillColor = prepared.FillColor;
         }
 
         public int LineIndex { get; }
@@ -1629,6 +1639,12 @@ public sealed partial class OverlayManager : IDisposable
 
         public double DpiScale { get; }
 
+        /// <summary>Resolved material recipe of the line (zero recipe for Standard).</summary>
+        public GlyphMaterialRecipe Recipe { get; }
+
+        /// <summary>Base glyph colour used as the representative glass dust snapshot fill.</summary>
+        public Color FillColor { get; }
+
         public int ShownUnitCount { get; set; }
     }
 
@@ -1642,5 +1658,7 @@ public sealed partial class OverlayManager : IDisposable
         int OffsetY,
         double StyleOpacity,
         MotionMode MotionMode,
-        ParallaxMotion Parallax);
+        ParallaxMotion Parallax,
+        GlyphMaterialRecipe Recipe,
+        Color FillColor);
 }

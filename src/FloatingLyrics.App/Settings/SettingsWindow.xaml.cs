@@ -102,13 +102,18 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
 
         // Real glass capabilities come from the app's capability service; null
         // (tests, unsupported hosts) keeps the safe "glass unavailable" set so
-        // an active material shows the material fallback hint. The panel also
-        // follows later capability changes, for example after a glass failure
-        // degraded the material.
+        // an active material shows the material fallback hint. With an active
+        // material the runtime probe is requested lazily here too, so a capable
+        // machine does not show the fallback hint merely because no overlay
+        // line has been prepared yet; a probe failure or a closed environment
+        // gate still resolves to the fallback and shows the hint. The panel
+        // also follows later capability changes, for example after a glass
+        // failure degraded the material.
         AppearanceSection.Initialize(
             _session,
             _engine.CoverPaletteSource,
-            _materialCapabilities?.Current ?? GlyphMaterialCapabilities.Unavailable);
+            _materialCapabilities?.GetCapabilities(MaterialCapabilityService.IsMaterialActive(_session.Current.Appearance))
+                ?? GlyphMaterialCapabilities.Unavailable);
         if (_materialCapabilities is not null)
         {
             _materialCapabilities.Changed += OnMaterialCapabilitiesChanged;
@@ -520,6 +525,15 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         {
             return;
         }
+
+        // Switching to an active material (or changing its strength) is also
+        // the trigger for the lazy runtime probe while the settings window is
+        // open: GetCapabilities runs it once when the cheap gates are open and
+        // raises Changed when the capability set moves, which refreshes the
+        // fallback hint through OnMaterialCapabilitiesChanged. A capable
+        // machine therefore never shows the fallback hint just because no
+        // lyric line has been prepared yet.
+        _materialCapabilities?.GetCapabilities(MaterialCapabilityService.IsMaterialActive(config.Appearance));
 
         if (!ReferenceEquals(Stage.Config, config))
         {

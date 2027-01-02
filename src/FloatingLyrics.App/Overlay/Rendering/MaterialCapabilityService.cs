@@ -17,12 +17,14 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// <param name="HighContrastEnabled">High contrast mode is on; system materials are suppressed.</param>
 /// <param name="PowerSaverEnabled">Battery saver is on; Windows disables acrylic while it is.</param>
 /// <param name="SelfExtractReady">The single-file self-extract directory (%TEMP%\.net) is writable.</param>
+/// <param name="RemoteSession">The session is a remote/RDP session; host-backdrop composition is not available.</param>
 public readonly record struct MaterialEnvironment(
     bool Windows11,
     bool TransparencyEffectsEnabled,
     bool HighContrastEnabled,
     bool PowerSaverEnabled,
-    bool SelfExtractReady);
+    bool SelfExtractReady,
+    bool RemoteSession = false);
 
 /// <summary>
 /// Outcome of the expensive runtime probe: activating Win2D, creating the
@@ -37,22 +39,30 @@ public readonly record struct MaterialRuntimeProbe(
 /// <summary>
 /// App-side detector for real host-backdrop glass (ADR-0014), the single
 /// source of truth for <see cref="GlyphMaterialCapabilities"/> in the running
-/// app. Cheap checks (Windows build, transparency effects, high contrast,
-/// power saver, %TEMP% writability) run at construction and on
+/// app. Cheap checks (Windows build, remote session, transparency effects,
+/// high contrast, power saver, %TEMP% writability) run at construction and on
 /// <see cref="Refresh"/>; the expensive runtime probe (Win2D activation plus
-/// shared <c>CanvasDevice</c>/<c>Compositor</c>/<c>CompositionGraphicsDevice</c>
-/// creation) only runs lazily when an active material is first prepared, so
-/// Standard-only users pay nothing. A runtime or per-line failure is reported
-/// once, degrades the capabilities to "glass unavailable" (resolving to the
-/// clean <see cref="GlyphRenderMode.MaterialFallback"/>) and raises
-/// <see cref="Changed"/>; the degraded state resets when the material is
-/// turned off (or the app restarts), so glass can recover.
+/// shared <c>CanvasDevice</c>/<c>Compositor</c>/<c>CompositionGraphicsDevice</c>/
+/// DispatcherQueue thread creation) only runs lazily when an active material
+/// needs it and every cheap gate is open, so Standard-only users and systems
+/// that already fail a cheap gate pay nothing. A runtime or per-line failure
+/// is reported once, releases the shared host, degrades the capabilities to
+/// "glass unavailable" (resolving to the clean
+/// <see cref="GlyphRenderMode.MaterialFallback"/>) and raises
+/// <see cref="Changed"/>; the shared host is also released when the material
+/// is turned off or the cheap gates close, and the degraded state resets when
+/// the material is turned off (or the app restarts), so glass can recover.
+/// When the shared device is lost the host raises
+/// <see cref="GlassCompositionHost.Invalidated"/>; the service turns that into
+/// a degradation even if no glass line is presenting at the time.
 /// </summary>
 public sealed class MaterialCapabilityService : IDisposable
 {
     private readonly Func<MaterialEnvironment> _environmentProvider;
     private readonly Func<MaterialRuntimeProbe> _runtimeProbe;
     private readonly Action<string, Exception?> _logFailure;
+    private readonly IGlassHostLifetime _host;
+    private readonly SynchronizationContext? _uiContext;
 
     private MaterialEnvironment _environment;
     private MaterialRuntimeProbe? _runtime;
@@ -66,20 +76,24 @@ public sealed class MaterialCapabilityService : IDisposable
     {
     }
 
-    /// <summary>Test seam: injects the environment and runtime probe sources.</summary>
+    /// <summary>Test seam: injects the environment, runtime probe and host lifetime sources.</summary>
     internal MaterialCapabilityService(
         Func<MaterialEnvironment> environmentProvider,
         Func<MaterialRuntimeProbe> runtimeProbe,
-        Action<string, Exception?>? logFailure = null)
+        Action<string, Exception?>? logFailure = null,
+        IGlassHostLifetime? host = null)
     {
         _environmentProvider = environmentProvider ?? throw new ArgumentNullException(nameof(environmentProvider));
         _runtimeProbe = runtimeProbe ?? throw new ArgumentNullException(nameof(runtimeProbe));
         _logFailure = logFailure ?? DefaultLog;
+        _host = host ?? GlassCompositionHostLifetime.Instance;
+        _uiContext = SynchronizationContext.Current;
+        _host.Invalidated += OnHostInvalidated;
         _environment = SafeDetectEnvironment();
         _current = Evaluate(_environment, null);
     }
 
-    /// <summary>Raised (on the UI thread) whenever <see cref="Current"/> changes.</summary>
+    /// <summary>Raised on the UI thread whenever <see cref="Current"/> changes.</summary>
     public event EventHandler? Changed;
 
     /// <summary>The last resolved capability set.</summary>
@@ -97,9 +111,22 @@ public sealed class MaterialCapabilityService : IDisposable
     {
         ArgumentNullException.ThrowIfNull(appearance);
         return appearance.Material != GlyphMaterial.Standard
-            && appearance.Material != 0
             && GlyphMaterialPolicy.NormalizeStrength(appearance.MaterialStrength) > 0;
     }
+
+    /// <summary>
+    /// True when every cheap environment gate is open, i.e. when spending the
+    /// expensive runtime probe (CanvasDevice, compositor, dedicated thread) can
+    /// possibly pay off. A closed gate already resolves the material to the
+    /// clean material fallback, so the probe is never run.
+    /// </summary>
+    public static bool EnvironmentAllowsGlass(MaterialEnvironment environment) =>
+        environment.Windows11
+        && !environment.RemoteSession
+        && environment.TransparencyEffectsEnabled
+        && !environment.HighContrastEnabled
+        && !environment.PowerSaverEnabled
+        && environment.SelfExtractReady;
 
     /// <summary>
     /// Evaluates the capability gates from a cheap environment snapshot and an
@@ -114,10 +141,11 @@ public sealed class MaterialCapabilityService : IDisposable
         var compositor = runtime?.GlassCompositorAvailable ?? false;
         return new GlyphMaterialCapabilities
         {
-            GlassCompositorAvailable = environment.Windows11 && compositor,
+            GlassCompositorAvailable = environment.Windows11 && !environment.RemoteSession && compositor,
             TransparencyEffectsEnabled = environment.TransparencyEffectsEnabled,
             PowerSaverEnabled = environment.PowerSaverEnabled,
             HighContrastEnabled = environment.HighContrastEnabled,
+            RemoteSession = environment.RemoteSession,
             Win2DActivationReady = win2d,
             SelfExtractReady = environment.SelfExtractReady,
             CanvasDeviceReady = canvasDevice,
@@ -125,10 +153,12 @@ public sealed class MaterialCapabilityService : IDisposable
     }
 
     /// <summary>
-    /// Returns the capability set for preparing a line. When
-    /// <paramref name="materialActive"/> is true the runtime probe runs once
-    /// (lazily); a failed probe degrades the service instead of throwing. The
-    /// result is safe to pass straight to <see cref="LinePreparation.Plan"/>.
+    /// Returns the capability set for preparing a line or refreshing the
+    /// settings hint. When <paramref name="materialActive"/> is true, every
+    /// cheap environment gate is open and no probe has run yet, the runtime
+    /// probe runs once (lazily); a failed probe degrades the service instead of
+    /// throwing. The result is safe to pass straight to
+    /// <see cref="LinePreparation.Plan"/>.
     /// </summary>
     public GlyphMaterialCapabilities GetCapabilities(bool materialActive)
     {
@@ -137,7 +167,10 @@ public sealed class MaterialCapabilityService : IDisposable
             return GlyphMaterialCapabilities.Unavailable;
         }
 
-        if (materialActive && _runtime is null && !_runtimeDegraded)
+        if (materialActive
+            && _runtime is null
+            && !_runtimeDegraded
+            && EnvironmentAllowsGlass(_environment))
         {
             RunRuntimeProbe();
         }
@@ -148,10 +181,13 @@ public sealed class MaterialCapabilityService : IDisposable
 
     /// <summary>
     /// Re-runs the cheap environment checks (for example after the user
-    /// toggled transparency effects). When the material is no longer active, a
-    /// previous runtime degradation is cleared so the next activation probes
-    /// again; while the material stays active the failure is not retried in a
-    /// loop, so the single log line is not repeated.
+    /// toggled transparency effects or switched to a remote session). When the
+    /// material is no longer active, or a cheap gate closed so glass is
+    /// unusable, the shared host is released and the probe state is forgotten
+    /// (a previous runtime degradation is cleared too) so the next activation
+    /// probes again with a fresh host; while the material stays active on an
+    /// open environment the failure is not retried in a loop, so the single
+    /// log line is not repeated.
     /// </summary>
     public void Refresh(bool materialActive)
     {
@@ -161,48 +197,81 @@ public sealed class MaterialCapabilityService : IDisposable
         }
 
         _environment = SafeDetectEnvironment();
-        if (!materialActive && _runtimeDegraded)
+        if (!materialActive || !EnvironmentAllowsGlass(_environment))
         {
-            _runtimeDegraded = false;
-            _runtime = null;
-            GlassCompositionHost.Reset();
+            // Material off or a cheap gate closed: glass cannot run, so release
+            // the shared host and forget the probe state. The next activation
+            // on an open environment probes again with a fresh host.
+            if (_runtime is not null || _runtimeDegraded)
+            {
+                _runtime = null;
+                _runtimeDegraded = false;
+                _host.Release();
+            }
         }
 
         UpdateCurrent();
     }
 
     /// <summary>
-    /// Records a glass failure (runtime probe, per-line presenter creation or
-    /// per-frame update). The first failure in a degraded episode is logged
-    /// once; the capabilities are degraded so every line resolves to the
-    /// material fallback and <see cref="Changed"/> lets the overlay rebuild.
+    /// Records a glass failure (runtime probe, device loss, per-line presenter
+    /// creation or per-frame update). The first failure in a degraded episode
+    /// is logged once; the shared host is released, the capabilities are
+    /// degraded so every line resolves to the material fallback and
+    /// <see cref="Changed"/> lets the overlay rebuild.
     /// </summary>
     public void ReportGlassFailure(string context, Exception? exception)
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        if (_runtimeDegraded)
+        if (_disposed || _runtimeDegraded)
         {
             return;
         }
 
         _runtimeDegraded = true;
         _runtime = null;
-        GlassCompositionHost.Reset();
+        _host.Release();
         _logFailure($"Real glass unavailable ({context}); falling back to the clean material fallback.", exception);
         UpdateCurrent();
     }
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
+        _host.Invalidated -= OnHostInvalidated;
+        if (_runtime is not null || _runtimeDegraded)
+        {
+            _host.Release();
+        }
+
+        _runtime = null;
+    }
+
+    private void OnHostInvalidated(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // DeviceLost can fire from the rendering thread; the material state and
+        // its Changed listeners belong to the UI thread the service was built on.
+        if (_uiContext is { } context && !ReferenceEquals(SynchronizationContext.Current, context))
+        {
+            context.Post(_ => ReportGlassFailure("the shared Win2D device was lost", null), null);
+            return;
+        }
+
+        ReportGlassFailure("the shared Win2D device was lost", null);
     }
 
     private void RunRuntimeProbe()
     {
+        const string ProbeFailure = "Real glass unavailable (Win2D/Composition runtime probe); falling back to the clean material fallback.";
         MaterialRuntimeProbe result;
         try
         {
@@ -212,14 +281,15 @@ public sealed class MaterialCapabilityService : IDisposable
         {
             result = new MaterialRuntimeProbe(ex.Win2DActivationReady, ex.CanvasDeviceReady, ex.CompositorReady);
             _runtimeDegraded = true;
-            _logFailure("Real glass unavailable (Win2D/Composition runtime probe); falling back to the clean material fallback.", ex);
+            _host.Release();
+            _logFailure(ProbeFailure, ex);
             return;
         }
         catch (Exception ex)
         {
-            result = default;
             _runtimeDegraded = true;
-            _logFailure("Real glass unavailable (Win2D/Composition runtime probe); falling back to the clean material fallback.", ex);
+            _host.Release();
+            _logFailure(ProbeFailure, ex);
             return;
         }
 
@@ -227,7 +297,8 @@ public sealed class MaterialCapabilityService : IDisposable
         if (!(result.Win2DActivationReady && result.CanvasDeviceReady && result.GlassCompositorAvailable))
         {
             _runtimeDegraded = true;
-            _logFailure("Real glass unavailable (Win2D/Composition runtime probe returned not ready); falling back to the clean material fallback.", null);
+            _host.Release();
+            _logFailure(ProbeFailure, null);
         }
     }
 
@@ -270,7 +341,22 @@ public sealed class MaterialCapabilityService : IDisposable
         TransparencyEffectsEnabled: ReadTransparencyEffects(),
         HighContrastEnabled: SystemParameters.HighContrast,
         PowerSaverEnabled: ReadPowerSaver(),
-        SelfExtractReady: ProbeSelfExtractDirectoryWritable());
+        SelfExtractReady: ProbeSelfExtractDirectoryWritable(),
+        RemoteSession: IsRemoteSession());
+
+    private static bool IsRemoteSession()
+    {
+        // SM_REMOTESESSION: non-zero when the process runs in a Remote Desktop
+        // session, where host-backdrop composition is not available.
+        try
+        {
+            return GetSystemMetrics(SmRemoteSession) != 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     private static bool ReadTransparencyEffects()
     {
@@ -327,6 +413,11 @@ public sealed class MaterialCapabilityService : IDisposable
             return false;
         }
     }
+
+    private const int SmRemoteSession = 0x1000;
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct SystemPowerStatus

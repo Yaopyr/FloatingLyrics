@@ -88,9 +88,9 @@ internal static class LinePreparation
     /// the manual colour path runs unchanged.
     /// </param>
     /// <param name="materialCapabilities">
-    /// Optional runtime capabilities for real host-backdrop glass; null means
-    /// "glass unavailable" so any active material resolves to the clean
-    /// material fallback until the app wires real capability detection.
+    /// Optional runtime capabilities for real host-backdrop glass, resolved by
+    /// <see cref="MaterialCapabilityService"/>; null means "glass unavailable"
+    /// so any active material resolves to the clean material fallback.
     /// </param>
     internal static LinePlan Plan(
         LyricLine line,

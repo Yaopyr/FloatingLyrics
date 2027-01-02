@@ -14,7 +14,10 @@ public sealed partial class OverlayManager
     /// Starts one line exit. Every configured effect maps to its pure timeline
     /// animation; dust snapshots the last composited frame and hands it to a
     /// dedicated particle surface. The fading entry reserves the line's anchor
-    /// until both the line (or dust) surface is gone.
+    /// until both the line (or dust) surface is gone. Real glass lines keep
+    /// the dust exit too: their snapshot is the last glass frame (fill mask +
+    /// shell overlay) composited over a representative translucent fill (see
+    /// <see cref="GlassDustSnapshot"/>), never a silent swap to Fade.
     /// </summary>
     private void BeginFade(VisibleLine line, bool animate)
     {
@@ -31,16 +34,6 @@ public sealed partial class OverlayManager
         }
 
         var effect = NextExitEffect();
-
-        // Real glass lines have no opaque software frame to dissolve: their
-        // software layers are the white fill mask and the transparent shell
-        // overlay, while the fill itself is the live host backdrop. Dust exits
-        // therefore fall back to the animated fade for glass lines, keeping the
-        // exit motion and the glass presentation aligned until the line closes.
-        if (effect == ExitEffect.Dust && line.Surface.Glass is not null)
-        {
-            effect = ExitEffect.Fade;
-        }
 
         // Only one dust dissolve can run at a time; each exit builds its own
         // ink-cropped snapshot inside DustExit.Create.
@@ -99,12 +92,14 @@ public sealed partial class OverlayManager
 
         // The line surface draws straight into its DIB, so the dust exit copies
         // only the ink bounding box out of it; the surface can close
-        // immediately and no per-line managed frame stays alive.
+        // immediately and no per-line managed frame stays alive. A glass line
+        // has no opaque software frame: its surface holds the white fill mask
+        // and the shell overlay, so the frame is first composited over the
+        // representative translucent fill (see GlassDustSnapshot).
         var snapshotWidth = line.Surface.PixelWidth;
         var snapshotHeight = line.Surface.PixelHeight;
         var snapshotLength = snapshotWidth * snapshotHeight * 4;
-        var linePixels = line.Surface.FrameBuffer;
-        if (snapshotWidth < 2 || snapshotHeight < 2 || linePixels.Length < snapshotLength)
+        if (snapshotWidth < 2 || snapshotHeight < 2)
         {
             return false;
         }
@@ -112,14 +107,54 @@ public sealed partial class OverlayManager
         var glyphWidths = line.MotionMode == MotionMode.PerCharacter
             ? line.Plan.Glyphs.Select(glyph => glyph.Bitmap.Width).ToList()
             : null;
-        var dust = DustExit.Create(
-            linePixels,
-            snapshotWidth,
-            snapshotHeight,
-            dpr,
-            paddingPixels,
-            _random.Next(),
-            glyphWidths);
+        DustExit dust;
+        if (line.Surface.Glass is { } glass)
+        {
+            var overlay = line.Surface.FrameBuffer;
+            var mask = glass.MaskBuffer;
+            var stride = snapshotWidth * 4;
+            if (overlay.Length < snapshotLength || mask.Length < snapshotLength)
+            {
+                return false;
+            }
+
+            var snapshot = GlassDustSnapshot.Compose(
+                mask,
+                stride,
+                overlay,
+                stride,
+                snapshotWidth,
+                snapshotHeight,
+                line.Recipe,
+                line.FillColor.R,
+                line.FillColor.G,
+                line.FillColor.B);
+            dust = DustExit.Create(
+                snapshot,
+                snapshotWidth,
+                snapshotHeight,
+                dpr,
+                paddingPixels,
+                _random.Next(),
+                glyphWidths);
+        }
+        else
+        {
+            var linePixels = line.Surface.FrameBuffer;
+            if (linePixels.Length < snapshotLength)
+            {
+                return false;
+            }
+
+            dust = DustExit.Create(
+                linePixels,
+                snapshotWidth,
+                snapshotHeight,
+                dpr,
+                paddingPixels,
+                _random.Next(),
+                glyphWidths);
+        }
         if (dust.ParticleCount == 0)
         {
             dust.Dispose();

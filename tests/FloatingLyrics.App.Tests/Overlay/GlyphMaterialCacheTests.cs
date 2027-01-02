@@ -679,7 +679,10 @@ public class GlyphMaterialCacheTests
         var deep = Classify(mask).Deep;
         Assert.NotEmpty(deep);
 
-        double[] strengths = [0.25, 0.5, 0.75, 1.0];
+        // From 50% up the opaque fill carry is at most 6.25% and fades out, so
+        // the shell interior is the growing tint/haze film (the low-strength
+        // carry is covered by GlassShell_LowStrengthCarriesTheOpaqueGlyphFill).
+        double[] strengths = [0.5, 0.75, 1.0];
         var means = strengths
             .Select(strength =>
             {
@@ -707,6 +710,65 @@ public class GlyphMaterialCacheTests
         var frostedSheen = MeanRatio(frostedShell, Classify(mask).Top) - frostedDeep;
         Assert.True(acrylicSheen > 0.04, $"Expected a visible acrylic clear-coat, got {acrylicSheen:F4}.");
         Assert.True(acrylicSheen > frostedSheen * 3, $"Acrylic clear-coat {acrylicSheen:F4} should far exceed frosted {frostedSheen:F4}.");
+    }
+
+    [StaFact]
+    public void GlassShell_LowStrengthCarriesTheOpaqueGlyphFill_AndRevealsTheBackdropGradually()
+    {
+        // 0% strength is the Standard opaque fill; just above zero the glass
+        // glyph must stay close to it and only gradually give way to the
+        // blurred host backdrop as strength rises.
+        var standard = CreateStyle(fontSize: 120);
+        var cache = new GlyphBitmapCache();
+        var mask = cache.Get("H", Material(standard, GlyphMaterial.Acrylic, 0.25, GlyphMaterialCapabilities.GlassReady), GlyphBitmapLayer.FillMask);
+        var deep = Classify(mask).Deep;
+        Assert.NotEmpty(deep);
+
+        Assert.Equal(1.0, GlyphBitmapCache.ShellFillCarry(0), 10);
+        Assert.Equal(Math.Pow(0.5, 4), GlyphBitmapCache.ShellFillCarry(0.5), 10);
+        Assert.Equal(0.0, GlyphBitmapCache.ShellFillCarry(1), 10);
+
+        double[] strengths = [0.02, 0.1, 0.25, 0.5, 0.75, 1.0];
+        var means = strengths
+            .Select(strength =>
+            {
+                var style = Material(standard, GlyphMaterial.Acrylic, strength, GlyphMaterialCapabilities.GlassReady);
+                var shell = cache.Get("H", style, GlyphBitmapLayer.Shell);
+                foreach (var index in deep)
+                {
+                    var offset = index * 4;
+                    var alpha = shell.Pixels[offset + 3];
+                    Assert.True(
+                        shell.Pixels[offset] <= alpha && shell.Pixels[offset + 1] <= alpha && shell.Pixels[offset + 2] <= alpha,
+                        $"Shell pixel {index} is not premultiplied at strength {strength}.");
+                }
+
+                return deep.Average(index => (double)shell.Pixels[index * 4 + 3]);
+            })
+            .ToList();
+
+        // Just above 0% the shell interior is nearly opaque and carries the
+        // glyph fill colour (blue #2E86C1): a smooth continuation of Standard.
+        Assert.True(means[0] > 225, $"Expected a nearly opaque carry just above 0%, got mean alpha {means[0]:F1}.");
+        var nearZeroShell = cache.Get("H", Material(standard, GlyphMaterial.Acrylic, 0.02, GlyphMaterialCapabilities.GlassReady), GlyphBitmapLayer.Shell);
+        foreach (var index in deep)
+        {
+            var offset = index * 4;
+            var alpha = nearZeroShell.Pixels[offset + 3] / 255.0;
+            Assert.InRange(Math.Abs(nearZeroShell.Pixels[offset + 2] / alpha / 255.0 - FillRed / 255.0), 0, 0.03);
+            Assert.InRange(Math.Abs(nearZeroShell.Pixels[offset + 1] / alpha / 255.0 - FillGreen / 255.0), 0, 0.03);
+            Assert.InRange(Math.Abs(nearZeroShell.Pixels[offset] / alpha / 255.0 - FillBlue / 255.0), 0, 0.03);
+        }
+
+        // The opaque carry decays with strength, so the blurred backdrop is
+        // progressively revealed up to the tuned 50% glass look.
+        Assert.True(means[0] > means[1], $"Expected the carry to fade from 2% to 10%: {means[0]:F1} vs {means[1]:F1}");
+        Assert.True(means[1] > means[2], $"Expected the carry to fade from 10% to 25%: {means[1]:F1} vs {means[2]:F1}");
+        Assert.True(means[2] > means[3], $"Expected the carry to fade from 25% to 50%: {means[2]:F1} vs {means[3]:F1}");
+
+        // Above 50% the carry is gone and the tint/haze film grows again.
+        Assert.True(means[4] > means[3], $"Expected the tint film to grow from 50% to 75%: {means[3]:F1} vs {means[4]:F1}");
+        Assert.True(means[5] > means[4], $"Expected the tint film to grow from 75% to 100%: {means[4]:F1} vs {means[5]:F1}");
     }
 
     private readonly record struct ShellEdgeMetrics(

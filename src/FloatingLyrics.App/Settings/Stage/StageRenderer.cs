@@ -53,15 +53,19 @@ internal sealed class StageRenderer : IDisposable
     //  * the sharp backdrop is evaluated at half resolution and
     //    nearest-upscaled 2x (the checker keeps hard edges);
     //  * the blurred backdrop is evaluated at quarter resolution and blurred
-    //    with a separable Gaussian whose sigma derives from the glass fill
-    //    effect plan's blur amount (GlassBlurPixelsPerDip maps recipe DIPs to
-    //    preview pixels; the base softness stands in for the DWM host backdrop
-    //    blur the desktop fill sits on);
+    //    with a three-pass sliding-window box blur whose sigma is the desktop
+    //    blur model: the DWM host-backdrop baseline the desktop fill sits on
+    //    (equivalent σ ≈ 30 virtual px at 100%) combined in quadrature with the
+    //    recipe's Win2D Gaussian supplement (BlurAmount DIPs), i.e.
+    //    σ = sqrt(30² + BlurAmount²). The box blur is O(1) per pixel, so the
+    //    baseline σ30 is as cheap as a small blur and acrylic vs frosted keep
+    //    the desktop's blur ratio (≈ sqrt(900 + 3²) vs sqrt(900 + 18²));
     //  * the glass fill is the same neutral transfer as the desktop Win2D
     //    ColorMatrix: the blurred backdrop desaturated and contrast-compressed
     //    by the matte factor and lifted toward white by the luminosity share
-    //    (GlassFillEffectPlan), masked by the fill coverage. No tint, highlight,
-    //    refraction, dispersion or grain is added here;
+    //    through the one shared GlassFillTransfer.Apply, masked by the fill
+    //    coverage. No tint, highlight, refraction, dispersion or grain is
+    //    added here;
     //  * every per-glyph optical layer - tint/haze, directional clear-coat
     //    highlight, inner edge refraction, chromatic dispersion fringe and
     //    colour-only grain - comes from the very same baked shell overlay the
@@ -76,11 +80,11 @@ internal sealed class StageRenderer : IDisposable
     private const int SharpWidth = VirtualWidth / SharpBackdropScale;
     private const int SharpHeight = VirtualHeight / SharpBackdropScale;
 
-    // Preview blur model: base softness in stage pixels plus a per-recipe-DIP
-    // amount, capped so the low-resolution Gaussian stays cheap.
-    private const double GlassBaseBlurPixels = 2.0;
-    private const double GlassBlurPixelsPerDip = 3.0;
-    private const double GlassMaxBlurPixels = 28.0;
+    // Preview blur model: the DWM host-backdrop blur measured on the target
+    // machine (equivalent σ ≈ 30 px) combined in quadrature with the recipe's
+    // Win2D Gaussian supplement in DIPs (the 1280x720 stage is 100% DPI, so
+    // 1 DIP = 1 virtual pixel). See GlassBlurSigma.
+    internal const double DwmBackdropBlurSigma = 30.0;
 
     private static readonly PixelRect VirtualWorkArea = new(0, 0, VirtualWidth, VirtualHeight);
     private static readonly TimeSpan UnitInterval = TimeSpan.FromMilliseconds(LinePreparation.PreviewUnitIntervalMs);
@@ -106,6 +110,7 @@ internal sealed class StageRenderer : IDisposable
     private byte[]? _sharpBackdrop;
     private byte[]? _softBackdrop;
     private float[]? _softScratch;
+    private float[]? _softScratch2;
     private StageBackdrop.Frame? _background;
     private double _lastFrameMs;
     private double _smoothedFrameMs;
@@ -1121,96 +1126,162 @@ internal sealed class StageRenderer : IDisposable
             }
         }
 
-        // Same fill effect plan the desktop graph and the stage fill use, so
-        // the preview blur follows the recipe's blur supplement exactly.
-        var plan = GlassFillEffectPlan.FromRecipe(recipe);
-        var sigmaStage = Math.Min(
-            GlassMaxBlurPixels,
-            GlassBaseBlurPixels + Math.Max(0, plan.BlurAmount) * GlassBlurPixelsPerDip);
-        BlurSoftBackdrop(sigmaStage / SoftBackdropScale);
+        // The desktop blur model: DWM host backdrop baseline plus the recipe's
+        // Win2D Gaussian supplement, in quadrature.
+        BlurSoftBackdrop(GlassBlurSigma(recipe));
     }
 
     /// <summary>
-    /// Separable Gaussian blur of the quarter-resolution backdrop (replicated
-    /// borders, kernel cut at 3 sigma). Runs on at most 320x180 pixels, so
-    /// even the heaviest frosted blur stays cheap.
+    /// Stage blur σ in virtual pixels for a recipe: the DWM host-backdrop
+    /// baseline (σ ≈ 30 px) combined in quadrature with the recipe's Win2D
+    /// Gaussian supplement. With the recipe's blur alone the acrylic/frosted
+    /// ratio would be exaggerated (3 vs 18 DIP); on the desktop both sit on the
+    /// same σ30 backdrop, so sqrt(900 + 9) vs sqrt(900 + 324) is the credible
+    /// ratio this model reproduces.
     /// </summary>
-    private void BlurSoftBackdrop(double sigmaPixels)
+    internal static double GlassBlurSigma(GlyphMaterialRecipe recipe)
     {
-        if (!(sigmaPixels >= 0.5))
+        var supplement = GlassEffectParameters.FromRecipe(recipe).BlurAmount;
+        return Math.Sqrt(
+            DwmBackdropBlurSigma * DwmBackdropBlurSigma + supplement * supplement);
+    }
+
+    /// <summary>
+    /// Approximates a Gaussian of <paramref name="sigmaStage"/> virtual pixels
+    /// on the quarter-resolution blurred backdrop with three box-blur passes
+    /// (replicated borders). The three box widths are chosen so their combined
+    /// variance matches sigma², and every pass is a sliding-window running sum,
+    /// so the cost is O(1) per pixel regardless of sigma: the σ30 baseline is
+    /// as cheap as the old 2 px base. Runs on at most 320x180 pixels.
+    /// </summary>
+    private void BlurSoftBackdrop(double sigmaStage)
+    {
+        var sigma = sigmaStage / SoftBackdropScale;
+        if (!(sigma >= 0.5))
         {
-            // Below half a pixel the quarter-resolution sample already is the
-            // blurred backdrop.
+            // Below half a soft-grid pixel the quarter-resolution sample
+            // already is the blurred backdrop.
             return;
         }
 
         var source = _softBackdrop!;
-        _softScratch ??= new float[SoftWidth * SoftHeight * 3];
-        var scratch = _softScratch;
-        var radius = (int)Math.Ceiling(3 * sigmaPixels);
-        var weights = new float[2 * radius + 1];
-        double total = 0;
-        for (var k = -radius; k <= radius; k++)
+        var pixels = SoftWidth * SoftHeight;
+        _softScratch ??= new float[pixels * 3];
+        _softScratch2 ??= new float[pixels * 3];
+        var a = _softScratch;
+        var b = _softScratch2;
+
+        // Bytes -> float RGB working buffer (BGRA source order is B, G, R).
+        for (var i = 0; i < pixels; i++)
         {
-            var weight = Math.Exp(-(k * k) / (2 * sigmaPixels * sigmaPixels));
-            weights[k + radius] = (float)weight;
-            total += weight;
+            a[i * 3] = source[i * 4];
+            a[i * 3 + 1] = source[i * 4 + 1];
+            a[i * 3 + 2] = source[i * 4 + 2];
         }
 
-        for (var k = 0; k < weights.Length; k++)
+        Span<int> boxes = stackalloc int[3];
+        BoxWidths(sigma, boxes);
+        foreach (var width in boxes)
         {
-            weights[k] = (float)(weights[k] / total);
+            var radius = width / 2;
+            if (radius <= 0)
+            {
+                continue;
+            }
+
+            BoxBlurHorizontal(a, b, radius);
+            BoxBlurVertical(b, a, radius);
         }
 
-        // Horizontal pass: bytes -> float RGB scratch.
+        // Float RGB -> opaque bytes.
+        for (var i = 0; i < pixels; i++)
+        {
+            source[i * 4] = (byte)Math.Clamp((int)Math.Round(a[i * 3]), 0, 255);
+            source[i * 4 + 1] = (byte)Math.Clamp((int)Math.Round(a[i * 3 + 1]), 0, 255);
+            source[i * 4 + 2] = (byte)Math.Clamp((int)Math.Round(a[i * 3 + 2]), 0, 255);
+            source[i * 4 + 3] = 255;
+        }
+    }
+
+    /// <summary>
+    /// Three odd box widths whose combined variance matches
+    /// <paramref name="sigma"/>² (the classic three-box Gaussian
+    /// approximation: var(box of width w) = (w² − 1) / 12).
+    /// </summary>
+    private static void BoxWidths(double sigma, Span<int> widths)
+    {
+        const int Count = 3;
+        var ideal = Math.Sqrt((12 * sigma * sigma / Count) + 1);
+        var lower = (int)Math.Floor(ideal);
+        if (lower % 2 == 0)
+        {
+            lower--;
+        }
+
+        if (lower < 1)
+        {
+            lower = 1;
+        }
+
+        var upper = lower + 2;
+        var idealCount = (12 * sigma * sigma - Count * lower * lower - 4 * Count * lower - 3 * Count)
+                         / (-4.0 * lower - 4);
+        var lowerCount = (int)Math.Round(idealCount);
+        for (var i = 0; i < Count; i++)
+        {
+            widths[i] = i < lowerCount ? lower : upper;
+        }
+    }
+
+    /// <summary>Horizontal sliding-window box blur (replicated borders), float RGB.</summary>
+    private static void BoxBlurHorizontal(float[] source, float[] destination, int radius)
+    {
+        var window = 2 * radius + 1;
+        var inverse = 1f / window;
         for (var y = 0; y < SoftHeight; y++)
         {
             var row = y * SoftWidth;
-            for (var x = 0; x < SoftWidth; x++)
+            for (var c = 0; c < 3; c++)
             {
-                double sumB = 0;
-                double sumG = 0;
-                double sumR = 0;
+                var sum = 0f;
                 for (var k = -radius; k <= radius; k++)
                 {
-                    var sx = Math.Clamp(x + k, 0, SoftWidth - 1);
-                    var index = (row + sx) * 4;
-                    var weight = weights[k + radius];
-                    sumB += weight * source[index];
-                    sumG += weight * source[index + 1];
-                    sumR += weight * source[index + 2];
+                    sum += source[(row + Math.Clamp(k, 0, SoftWidth - 1)) * 3 + c];
                 }
 
-                var target = (row + x) * 3;
-                scratch[target] = (float)sumB;
-                scratch[target + 1] = (float)sumG;
-                scratch[target + 2] = (float)sumR;
+                for (var x = 0; x < SoftWidth; x++)
+                {
+                    destination[(row + x) * 3 + c] = sum * inverse;
+                    var add = Math.Clamp(x + radius + 1, 0, SoftWidth - 1);
+                    var remove = Math.Clamp(x - radius, 0, SoftWidth - 1);
+                    sum += source[(row + add) * 3 + c] - source[(row + remove) * 3 + c];
+                }
             }
         }
+    }
 
-        // Vertical pass: float RGB scratch -> opaque bytes.
-        for (var y = 0; y < SoftHeight; y++)
+    /// <summary>Vertical sliding-window box blur (replicated borders), float RGB.</summary>
+    private static void BoxBlurVertical(float[] source, float[] destination, int radius)
+    {
+        var window = 2 * radius + 1;
+        var inverse = 1f / window;
+        for (var x = 0; x < SoftWidth; x++)
         {
-            for (var x = 0; x < SoftWidth; x++)
+            for (var c = 0; c < 3; c++)
             {
-                double sumB = 0;
-                double sumG = 0;
-                double sumR = 0;
+                var sum = 0f;
                 for (var k = -radius; k <= radius; k++)
                 {
-                    var sy = Math.Clamp(y + k, 0, SoftHeight - 1);
-                    var index = (sy * SoftWidth + x) * 3;
-                    var weight = weights[k + radius];
-                    sumB += weight * scratch[index];
-                    sumG += weight * scratch[index + 1];
-                    sumR += weight * scratch[index + 2];
+                    sum += source[(Math.Clamp(k, 0, SoftHeight - 1) * SoftWidth + x) * 3 + c];
                 }
 
-                var target = (y * SoftWidth + x) * 4;
-                source[target] = (byte)Math.Clamp((int)Math.Round(sumB), 0, 255);
-                source[target + 1] = (byte)Math.Clamp((int)Math.Round(sumG), 0, 255);
-                source[target + 2] = (byte)Math.Clamp((int)Math.Round(sumR), 0, 255);
-                source[target + 3] = 255;
+                for (var y = 0; y < SoftHeight; y++)
+                {
+                    destination[(y * SoftWidth + x) * 3 + c] = sum * inverse;
+                    var add = Math.Clamp(y + radius + 1, 0, SoftHeight - 1);
+                    var remove = Math.Clamp(y - radius, 0, SoftHeight - 1);
+                    sum += source[(add * SoftWidth + x) * 3 + c] - source[(remove * SoftWidth + x) * 3 + c];
+                }
             }
         }
     }
@@ -1276,14 +1347,11 @@ internal sealed class StageRenderer : IDisposable
             return null;
         }
 
-        // The recipe → effect plan mapping is the same one the real glass
-        // presenter feeds into its Win2D GaussianBlur + ColorMatrix graph.
-        var plan = GlassFillEffectPlan.FromRecipe(slot.Recipe);
-        var lift = Math.Clamp(plan.LuminosityLift, 0f, 1f);
-        var contrast = Math.Clamp(plan.Contrast, 0f, 1f);
-        var saturation = Math.Clamp(plan.Saturation, 0f, 1f);
-        var liftKeep = 1 - lift;
-        var contrastOffset = 0.5 * (1 - contrast);
+        // The recipe → effect mapping is the same one the real glass presenter
+        // feeds into its Win2D GaussianBlur + ColorMatrix graph, applied
+        // through the one shared GlassFillTransfer so the stage fill and the
+        // desktop ColorMatrix can never drift apart.
+        var transfer = GlassEffectParameters.FromRecipe(slot.Recipe).CreateTransfer();
         var soft = _softBackdrop!;
 
         for (var y = y0; y < y1; y++)
@@ -1323,15 +1391,10 @@ internal sealed class StageRenderer : IDisposable
                     // Neutral fill transfer, identical to the desktop fill
                     // ColorMatrix: desaturate, compress contrast toward mid
                     // grey (matte), then lift toward white (luminosity).
-                    var luma = GlassFillEffectPlan.LumaR * bgR
-                               + GlassFillEffectPlan.LumaG * bgG
-                               + GlassFillEffectPlan.LumaB * bgB;
-                    var sr = luma + (bgR - luma) * saturation;
-                    var sg = luma + (bgG - luma) * saturation;
-                    var sb = luma + (bgB - luma) * saturation;
-                    var r = liftKeep * (contrast * sr + contrastOffset) + lift;
-                    var g = liftKeep * (contrast * sg + contrastOffset) + lift;
-                    var b = liftKeep * (contrast * sb + contrastOffset) + lift;
+                    var (fr, fg, fb) = transfer.Apply((float)bgR, (float)bgG, (float)bgB);
+                    var r = (double)fr;
+                    var g = (double)fg;
+                    var b = (double)fb;
 
                     // Glass fill under the overlay: overlay + glass * (1 - overlayAlpha).
                     var glassAlpha = maskAlpha / 255.0;

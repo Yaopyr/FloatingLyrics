@@ -11,11 +11,4 @@ public sealed record GlyphMaterialResolution(
     GlyphRenderMode RenderMode,
     GlyphMaterial Material,
     double Strength,
-    GlyphMaterialRecipe Recipe)
-{
-    public bool IsStandard => RenderMode == GlyphRenderMode.Standard;
-
-    public bool IsGlass => RenderMode == GlyphRenderMode.Glass;
-
-    public bool IsFallback => RenderMode == GlyphRenderMode.MaterialFallback;
-}
+    GlyphMaterialRecipe Recipe);

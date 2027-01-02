@@ -155,10 +155,13 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     /// read-only swatches while 封面取色 is on; null or a null current palette
     /// shows the 演示封面调色板.
     /// <paramref name="materialCapabilities"/> is the runtime capability set
-    /// for real host-backdrop glass; null means "glass unavailable", so an
-    /// active material resolves to the clean material fallback and the 材质
-    /// area shows the fallback hint. The app passes its detected capabilities
-    /// here once real glass capability detection lands.
+    /// for real host-backdrop glass resolved by the app's
+    /// <see cref="Rendering.MaterialCapabilityService"/>; null means "glass
+    /// unavailable", so an active material resolves to the clean material
+    /// fallback and the 材质 area shows the fallback hint. The settings window
+    /// passes the current set and calls <see cref="SetMaterialCapabilities"/>
+    /// whenever the service reports a change (probe finished, material turned
+    /// off, or a glass failure degraded the material).
     /// </summary>
     internal void Initialize(
         SettingsSession session,

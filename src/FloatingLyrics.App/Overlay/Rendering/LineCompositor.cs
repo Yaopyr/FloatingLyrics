@@ -97,16 +97,17 @@ public sealed class LineCompositor
         var planeToWindow = planeToWindowOverride ?? plan.PlaneToWindow;
         fixed (byte* targetPointer = target)
         {
-            DrawGlyphs(
-                targetPointer,
-                stride,
-                plan,
-                sample,
-                planeSize,
-                planeToWindow,
-                dpiScale,
-                offsetX,
-                offsetY);
+            foreach (var item in ProjectQuads(
+                         plan,
+                         sample,
+                         planeSize,
+                         planeToWindow,
+                         dpiScale,
+                         offsetX,
+                         offsetY))
+            {
+                Draw(targetPointer, stride, item.Bitmap, item.Quad);
+            }
         }
 
         if (glitch.Active)
@@ -182,46 +183,21 @@ public sealed class LineCompositor
         fixed (byte* maskPointer = mask)
         fixed (byte* overlayPointer = overlay)
         {
-            var count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
-            for (var i = 0; i < count; i++)
+            foreach (var item in ProjectQuads(
+                         plan,
+                         sample,
+                         planeSize,
+                         planeToWindow,
+                         dpiScale,
+                         offsetX,
+                         offsetY))
             {
-                var frame = sample.Glyphs[i];
-                if (!frame.Visible || !(frame.Opacity > 0))
-                {
-                    continue;
-                }
-
-                var glyph = plan.Glyphs[i];
-                var bounds = new Rect(
-                    glyph.Left,
-                    glyph.Top,
-                    glyph.Bitmap.Width,
-                    glyph.Bitmap.Height);
-                if (!TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
-                {
-                    continue;
-                }
-
                 // One projected quad feeds both layers, so the mask and the
                 // overlay share the exact placement, scale and rotation.
-                Draw(overlayPointer, overlayStride, glyph.Bitmap, quad);
-                Draw(maskPointer, maskStride, glyph.Mask!, quad);
-            }
-
-            // The translation shares the line transform but has its own fade, so
-            // it is drawn as one extra quad with a synthetic frame.
-            if (plan.Translation is { } translation && sample.TranslationOpacity > 0)
-            {
-                var bounds = new Rect(
-                    plan.TranslationLeft,
-                    plan.TranslationTop,
-                    translation.Width,
-                    translation.Height);
-                var frame = new GlyphFrame(1, 0, 0, 0, sample.TranslationOpacity, true);
-                if (TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
+                Draw(overlayPointer, overlayStride, item.Bitmap, item.Quad);
+                if (item.Mask is { } layerMask)
                 {
-                    Draw(overlayPointer, overlayStride, translation, quad);
-                    Draw(maskPointer, maskStride, plan.TranslationMask!, quad);
+                    Draw(maskPointer, maskStride, layerMask, item.Quad);
                 }
             }
         }
@@ -334,55 +310,116 @@ public sealed class LineCompositor
     }
 
     /// <summary>
-    /// Draws one layer's glyphs (and the translation) with the shared quad
-    /// projection: the standard single-layer render path.
+    /// One projected glyph (or translation) quad: the overlay/composite bitmap,
+    /// the fill mask (glass plans only) and the projected screen quad.
     /// </summary>
-    private unsafe void DrawGlyphs(
-        byte* target,
-        int stride,
+    private readonly record struct ProjectedQuad(GlyphBitmap Bitmap, GlyphBitmap? Mask, ScreenQuad Quad);
+
+    /// <summary>
+    /// Allocation-free enumerator over every visible glyph and the translation
+    /// of a frame. It owns the one copy of the per-glyph loop semantics: skip
+    /// invisible or fully faded frames, build the bitmap bounds in plane space,
+    /// project them with the frame's pose and yield the quad. Render draws the
+    /// composite bitmap, RenderGlass draws the overlay bitmap into its layer and
+    /// the mask bitmap into the mask layer from the very same quad, so the
+    /// standard and glass paths can never drift apart.
+    /// </summary>
+    private static ProjectedQuadEnumerator ProjectQuads(
         LineLayoutPlan plan,
         LineSample sample,
         Size planeSize,
         Matrix3D planeToWindow,
         double dpiScale,
         int offsetX,
-        int offsetY)
-    {
-        var count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
-        for (var i = 0; i < count; i++)
-        {
-            var frame = sample.Glyphs[i];
-            if (!frame.Visible || !(frame.Opacity > 0))
-            {
-                continue;
-            }
+        int offsetY) =>
+        new(plan, sample, planeSize, planeToWindow, dpiScale, offsetX, offsetY);
 
-            var glyph = plan.Glyphs[i];
-            var bounds = new Rect(
-                glyph.Left,
-                glyph.Top,
-                glyph.Bitmap.Width,
-                glyph.Bitmap.Height);
-            if (TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
-            {
-                Draw(target, stride, glyph.Bitmap, quad);
-            }
+    private struct ProjectedQuadEnumerator
+    {
+        private readonly LineLayoutPlan _plan;
+        private readonly LineSample _sample;
+        private readonly Size _planeSize;
+        private readonly Matrix3D _planeToWindow;
+        private readonly double _dpiScale;
+        private readonly int _offsetX;
+        private readonly int _offsetY;
+        private readonly int _count;
+        private int _index;
+        private bool _translationVisited;
+        private ProjectedQuad _current;
+
+        public ProjectedQuadEnumerator(
+            LineLayoutPlan plan,
+            LineSample sample,
+            Size planeSize,
+            Matrix3D planeToWindow,
+            double dpiScale,
+            int offsetX,
+            int offsetY)
+        {
+            _plan = plan;
+            _sample = sample;
+            _planeSize = planeSize;
+            _planeToWindow = planeToWindow;
+            _dpiScale = dpiScale;
+            _offsetX = offsetX;
+            _offsetY = offsetY;
+            _count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
+            _index = 0;
+            _translationVisited = false;
+            _current = default;
         }
 
-        // The translation shares the line transform but has its own fade, so
-        // it is drawn as one extra quad with a synthetic frame.
-        if (plan.Translation is { } translation && sample.TranslationOpacity > 0)
+        public ProjectedQuad Current => _current;
+
+        public ProjectedQuadEnumerator GetEnumerator() => this;
+
+        public bool MoveNext()
         {
-            var bounds = new Rect(
-                plan.TranslationLeft,
-                plan.TranslationTop,
-                translation.Width,
-                translation.Height);
-            var frame = new GlyphFrame(1, 0, 0, 0, sample.TranslationOpacity, true);
-            if (TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
+            while (_index < _count)
             {
-                Draw(target, stride, translation, quad);
+                var frame = _sample.Glyphs[_index];
+                var glyph = _plan.Glyphs[_index];
+                _index++;
+                if (!frame.Visible || !(frame.Opacity > 0))
+                {
+                    continue;
+                }
+
+                var bounds = new Rect(
+                    glyph.Left,
+                    glyph.Top,
+                    glyph.Bitmap.Width,
+                    glyph.Bitmap.Height);
+                if (TryProject(bounds, frame, _planeSize, _planeToWindow, _sample, _dpiScale, _offsetX, _offsetY, out var quad))
+                {
+                    _current = new ProjectedQuad(glyph.Bitmap, glyph.Mask, quad);
+                    return true;
+                }
             }
+
+            // The translation shares the line transform but has its own fade, so
+            // it is drawn as one extra quad with a synthetic frame.
+            if (!_translationVisited)
+            {
+                _translationVisited = true;
+                if (_plan.Translation is { } translation && _sample.TranslationOpacity > 0)
+                {
+                    var bounds = new Rect(
+                        _plan.TranslationLeft,
+                        _plan.TranslationTop,
+                        translation.Width,
+                        translation.Height);
+                    var frame = new GlyphFrame(1, 0, 0, 0, _sample.TranslationOpacity, true);
+                    if (TryProject(bounds, frame, _planeSize, _planeToWindow, _sample, _dpiScale, _offsetX, _offsetY, out var quad))
+                    {
+                        _current = new ProjectedQuad(translation, _plan.TranslationMask, quad);
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 

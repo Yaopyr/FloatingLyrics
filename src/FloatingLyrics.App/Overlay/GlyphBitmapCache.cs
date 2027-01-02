@@ -76,21 +76,27 @@ public sealed class GlyphBitmapCache
     // gradient (no 360° rim, no dirty inner rim darkening) and the grain only
     // perturbs the straight colour at a very low amplitude.
 
-    // Sigma of the coverage gradient that drives the directional highlight, as
-    // a fraction of the font size (over the 3-sigma kernel extent).
-    private const double FallbackHighlightSigmaFraction = 0.03;
+    // ---- Shared directional top/left light (fallback fill and glass shell) ----
+    // Sigma of the coverage gradient that drives the directional light, as a
+    // fraction of the font size (over the 3-sigma kernel extent).
+    private const double HighlightSigmaFraction = 0.03;
 
     // Share of the left edge relative to the top edge: the light comes mostly
     // from above, with a weaker share from the left.
-    private const double FallbackLeftLightShare = 0.55;
+    private const double LeftLightShare = 0.55;
 
-    // The positive coverage gradient maps onto the 0..1 highlight through this
-    // smoothstep window; only top/left facing edges clear the start.
-    private const double FallbackHighlightStart = 0.08;
-    private const double FallbackHighlightFull = 0.55;
+    // The positive coverage gradient maps onto the 0..1 light through this
+    // smoothstep window; only top/left facing edges clear the start. The same
+    // pair drives the shell's refraction rim facing (top/left near, bottom/right
+    // far), so both optics measure facing with one threshold pair.
+    private const double DirectionalStart = 0.08;
+    private const double DirectionalFull = 0.55;
 
     // White mix scales for the haze/luminosity layer and the clear-coat sheen.
-    private const double FallbackHazeWhiteMix = 0.45;
+    // The clean material fill haze mix is shared with the glass dust snapshot,
+    // which reuses the clean fallback fill as the representative fill under
+    // the shell overlay; the sheen mix stays fallback-only.
+    internal const double MaterialHazeWhiteMix = 0.45;
     private const double FallbackSheenWhiteMix = 0.55;
 
     // Straight-colour amplitude scale for the light grain (multiplied by the
@@ -128,6 +134,54 @@ public sealed class GlyphBitmapCache
     // Salt so the shell grain never coincides with the fallback grain.
     private const uint ShellSeedSalt = 0x85EBCA6Bu;
 
+    // ---- Glass fill carry (gradual material strength, ADR-0014) ----
+    // 0% strength is the Standard opaque fill; as strength rises the fill must
+    // gradually give way to the blurred host backdrop. The shell therefore
+    // carries an opaque glyph-colour film beneath its tint/optics whose alpha
+    // is (1 - strength)^ShellFillCarryPower: at 1-10% strength the glyph stays
+    // close to the Standard opaque fill, the default 50% keeps only a 6.25%
+    // carry (the tuned glass look is preserved) and by 100% the carry is gone,
+    // leaving the blurred backdrop fully visible under the tint film.
+    private const double ShellFillCarryPower = 4.0;
+
+    /// <summary>
+    /// Opaque glyph-colour share the glass shell carries beneath its tint and
+    /// optics at a given normalised material strength: 1 at strength 0 (the
+    /// fill is exactly Standard), decaying as (1 - strength)^4 so the blurred
+    /// backdrop is revealed gradually and fully gone at 100%.
+    /// </summary>
+    internal static double ShellFillCarry(double strength)
+    {
+        var s = Math.Clamp(strength, 0, 1);
+        return Math.Pow(1 - s, ShellFillCarryPower);
+    }
+
+    /// <summary>
+    /// Directional top/left light at pixel (x, y) from the smoothed fill
+    /// coverage: coverage rising downward marks a top-facing edge and coverage
+    /// rising to the right marks a left-facing edge. <see cref="Lit"/> is the
+    /// top/left facing amount (only the positive gradient counts, so bottom and
+    /// right edges and the interior yield zero), <see cref="Far"/> is the
+    /// opposite bottom/right facing amount and <see cref="Highlight"/> is
+    /// <see cref="Lit"/> mapped through the shared smoothstep window. One
+    /// helper keeps the fallback fill and the glass shell measuring light the
+    /// same way.
+    /// </summary>
+    private readonly record struct DirectionalLight(double Lit, double Far, double Highlight);
+
+    private static DirectionalLight MeasureDirectionalLight(float[] smoothed, int width, int height, int x, int y)
+    {
+        var above = smoothed[Math.Max(0, y - 1) * width + x];
+        var below = smoothed[Math.Min(height - 1, y + 1) * width + x];
+        var leftward = smoothed[y * width + Math.Max(0, x - 1)];
+        var rightward = smoothed[y * width + Math.Min(width - 1, x + 1)];
+        var downward = below - above;
+        var rightwardDelta = rightward - leftward;
+        var lit = Math.Max(0, downward) + LeftLightShare * Math.Max(0, rightwardDelta);
+        var far = Math.Max(0, -downward) + LeftLightShare * Math.Max(0, -rightwardDelta);
+        return new DirectionalLight(lit, far, SmoothStep(DirectionalStart, DirectionalFull, lit));
+    }
+
     // ---- Glass edge optics (ADR-0014, ticket #46) ----
     // The shell carries every per-glyph optical layer above the real glass
     // fill: tint + haze (luminosity), the directional clear-coat highlight, a
@@ -144,12 +198,6 @@ public sealed class GlyphBitmapCache
     // Gain mapping (coverage - eroded) onto the rim band 0..1: a straight edge
     // reaches 1 at the boundary pixel and fades to 0 about two sigma inside.
     private const double ShellEdgeBandGain = 2.2;
-
-    // Signed facing thresholds (same gradient as the highlight, symmetric):
-    // a positive change marks a top/left facing inner edge, a negative one a
-    // bottom/right facing edge.
-    private const double ShellFacingStart = 0.08;
-    private const double ShellFacingFull = 0.55;
 
     // White mix of the refracting rim on the top/left facing inner edge and
     // the extra alpha it contributes, both scaled by recipe.EdgeRefraction.
@@ -532,7 +580,7 @@ public sealed class GlyphBitmapCache
         // Directional clear-coat light from the same smoothed fill gradient as
         // the fallback: coverage rising downward is a top-facing edge, rising
         // to the right is a left-facing edge.
-        var sigma = Math.Max(0.6, style.FontSize * FallbackHighlightSigmaFraction / SigmaExtent * dpi);
+        var sigma = Math.Max(0.6, style.FontSize * HighlightSigmaFraction / SigmaExtent * dpi);
         var smoothed = GaussianBlur(fillCoverage, pixelWidth, pixelHeight, sigma);
 
         // Inner edge band: coverage minus its eroded version is positive only
@@ -541,6 +589,8 @@ public sealed class GlyphBitmapCache
         var eroded = GaussianBlur(fillCoverage, pixelWidth, pixelHeight, edgeSigma);
 
         var recipe = ShellRecipe(style);
+        var strength = MaterialStrengthOf(style);
+        var fillCarry = ShellFillCarry(strength);
         var color = style.Color;
         var colorR = color.R / 255.0;
         var colorG = color.G / 255.0;
@@ -605,17 +655,10 @@ public sealed class GlyphBitmapCache
             {
                 var x = i % pixelWidth;
                 var y = i / pixelWidth;
-                var above = smoothed[Math.Max(0, y - 1) * pixelWidth + x];
-                var below = smoothed[Math.Min(pixelHeight - 1, y + 1) * pixelWidth + x];
-                var leftward = smoothed[y * pixelWidth + Math.Max(0, x - 1)];
-                var rightward = smoothed[y * pixelWidth + Math.Min(pixelWidth - 1, x + 1)];
-                var downward = below - above;
-                var rightwardDelta = rightward - leftward;
-                var light = Math.Max(0, downward)
-                            + FallbackLeftLightShare * Math.Max(0, rightwardDelta);
-                var far = Math.Max(0, -downward)
-                          + FallbackLeftLightShare * Math.Max(0, -rightwardDelta);
-                var highlight = SmoothStep(FallbackHighlightStart, FallbackHighlightFull, light);
+                var directional = MeasureDirectionalLight(smoothed, pixelWidth, pixelHeight, x, y);
+                var light = directional.Lit;
+                var far = directional.Far;
+                var highlight = directional.Highlight;
 
                 // Film: tint at the recipe opacity plus the directional sheen.
                 filmA = Math.Clamp(coverage * (tintAlpha + highlight * sheenAlpha), 0, 1);
@@ -639,7 +682,7 @@ public sealed class GlyphBitmapCache
                     {
                         // The bottom/right facing inner edge deepens into a thin
                         // darker line (slab thickness), never brighter.
-                        var farFacing = SmoothStep(ShellFacingStart, ShellFacingFull, far);
+                        var farFacing = SmoothStep(DirectionalStart, DirectionalFull, far);
                         var shade = Math.Clamp(edge * farFacing * refraction * ShellRefractionShadeScale, 0, 1);
                         if (shade > 0)
                         {
@@ -682,7 +725,7 @@ public sealed class GlyphBitmapCache
                     {
                         // The top/left facing inner edge catches the light and
                         // brightens toward white (refracting rim).
-                        var near = SmoothStep(ShellFacingStart, ShellFacingFull, light);
+                        var near = SmoothStep(DirectionalStart, DirectionalFull, light);
                         var rimAlpha = Math.Clamp(edge * near * refraction * ShellRefractionAlphaScale, 0, 1);
                         if (rimAlpha > 0)
                         {
@@ -693,6 +736,20 @@ public sealed class GlyphBitmapCache
                             filmA = rimAlpha + filmA * tail;
                         }
                     }
+                }
+
+                // Gradual strength: the opaque glyph-colour fill carry sits
+                // beneath the tint/optics film, so 1-10% strength stays close to
+                // the Standard opaque fill and the blurred host backdrop is
+                // revealed as the carry decays toward 0 at 100%.
+                if (fillCarry > 0)
+                {
+                    var carryAlpha = Math.Clamp(coverage * fillCarry, 0, 1);
+                    var carryRemain = 1 - filmA;
+                    filmB += colorB * carryAlpha * carryRemain;
+                    filmG += colorG * carryAlpha * carryRemain;
+                    filmR += colorR * carryAlpha * carryRemain;
+                    filmA += carryAlpha * carryRemain;
                 }
             }
 
@@ -870,7 +927,7 @@ public sealed class GlyphBitmapCache
     {
         var strength = MaterialStrengthOf(style);
 
-        var sigma = Math.Max(0.6, style.FontSize * FallbackHighlightSigmaFraction / SigmaExtent * dpi);
+        var sigma = Math.Max(0.6, style.FontSize * HighlightSigmaFraction / SigmaExtent * dpi);
         var smoothed = GaussianBlur(fillCoverage, width, height, sigma);
 
         var seed = MaterialSeed(text, style);
@@ -884,7 +941,7 @@ public sealed class GlyphBitmapCache
         var baseG = color.G / 255.0;
         var baseB = color.B / 255.0;
 
-        var hazeMix = Math.Clamp(recipe.LuminosityOpacity * FallbackHazeWhiteMix, 0, 1);
+        var hazeMix = Math.Clamp(recipe.LuminosityOpacity * MaterialHazeWhiteMix, 0, 1);
         var sheenMix = Math.Clamp(recipe.SpecularHighlight * FallbackSheenWhiteMix, 0, 1);
         var grainAmplitude = recipe.NoiseOpacity * FallbackGrainScale;
         var fillOpacity = Math.Clamp(1 - recipe.Translucency, 0, 1);
@@ -900,13 +957,7 @@ public sealed class GlyphBitmapCache
             // coverage rising to the right marks a left-facing edge. Bottom
             // and right edges and the interior yield a non-positive change and
             // therefore no highlight.
-            var above = smoothed[Math.Max(0, y - 1) * width + x];
-            var below = smoothed[Math.Min(height - 1, y + 1) * width + x];
-            var leftward = smoothed[y * width + Math.Max(0, x - 1)];
-            var rightward = smoothed[y * width + Math.Min(width - 1, x + 1)];
-            var light = Math.Max(0, below - above)
-                        + FallbackLeftLightShare * Math.Max(0, rightward - leftward);
-            var highlight = SmoothStep(FallbackHighlightStart, FallbackHighlightFull, light);
+            var highlight = MeasureDirectionalLight(smoothed, width, height, x, y).Highlight;
 
             // Smooth opacity curve only: coverage times the recipe opacity.
             var alpha = Math.Clamp(fillOpacity * coverage, 0, 1);

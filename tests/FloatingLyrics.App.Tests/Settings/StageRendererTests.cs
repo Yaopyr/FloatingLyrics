@@ -7,6 +7,7 @@ using FloatingLyrics.App.Settings.Stage;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 using Xunit.Abstractions;
 using Point = System.Windows.Point;
 
@@ -898,12 +899,41 @@ public class StageRendererTests
         AssertRegionDiffers(manual, random, tintRegion, "single colour vs random colour");
     }
 
+    [Fact]
+    public void GlassBlurModel_IsTheDwmBackdropBaselinePlusTheRecipeSupplement()
+    {
+        // Parity with the real desktop glass: the host backdrop already carries
+        // a DWM blur of σ ≈ 30 px, and the recipe's Win2D Gaussian supplement
+        // (BlurAmount DIPs) only adds on top in quadrature. The stage models
+        // exactly that, so acrylic (3 DIP at 100%) and frosted (18 DIP) stay
+        // close together instead of the old exaggerated 2 + 3·DIP ratio.
+        var acrylicFull = StageRenderer.GlassBlurSigma(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 1.0));
+        var frostedFull = StageRenderer.GlassBlurSigma(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Frosted, 1.0));
+        var acrylicHalf = StageRenderer.GlassBlurSigma(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.5));
+        var frostedHalf = StageRenderer.GlassBlurSigma(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Frosted, 0.5));
+
+        Assert.Equal(Math.Sqrt(30 * 30 + 3 * 3), acrylicFull, 6);
+        Assert.Equal(Math.Sqrt(30 * 30 + 18 * 18), frostedFull, 6);
+        Assert.Equal(Math.Sqrt(30 * 30 + 1.5 * 1.5), acrylicHalf, 6);
+        Assert.Equal(Math.Sqrt(30 * 30 + 9 * 9), frostedHalf, 6);
+
+        // The desktop ratio of the two blur supplements is ≈ 1.16 at 100% and
+        // ≈ 1.04 at 50%, not the old 2.5×; strength still grows monotonically.
+        Assert.InRange(frostedFull / acrylicFull, 1.10, 1.20);
+        Assert.InRange(frostedHalf / acrylicHalf, 1.02, 1.06);
+        Assert.True(acrylicFull > acrylicHalf);
+        Assert.True(frostedFull > frostedHalf);
+        Assert.True(frostedFull > acrylicFull);
+        // Even at 0% material strength the stage uses the desktop baseline.
+        Assert.Equal(30.0, StageRenderer.GlassBlurSigma(GlyphMaterialRecipe.None), 6);
+    }
+
     [StaFact]
-    public void MaterialPreview_CheckerBackdrop_IsVisiblyBlurredThroughTheGlassFill()
+    public void MaterialPreview_CheckerBackdrop_IsFlattenedByTheDesktopBlurBaseline()
     {
         // Opacity 0 gives the bare, sharp checker backdrop at the same layout
         // and instant as the glass frame, so the glass pixels are exactly the
-        // pixels that differ from the backdrop.
+        // pixels that differ from it.
         var backdropConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, fontSize: 72);
         backdropConfig.Appearance.Opacity = 0;
 
@@ -928,31 +958,136 @@ public class StageRendererTests
                 Assert.True(bright > 100 && dark > 100, $"{material} @ {strength:P0}: expected the fill interior to cover both checker tones, got bright {bright}, dark {dark}.");
                 Assert.True(backdropContrast > 40, $"Expected a high-contrast checker backdrop, got {backdropContrast:F1}.");
 
-                // The glass fill blurs the checker: the tonal contrast inside
-                // the fill drops far below the sharp backdrop, yet some
-                // texture stays visible.
+                // The 24 px checker is far below the desktop blur baseline
+                // (σ ≈ 30 px): the glass fill flattens it almost completely,
+                // exactly like the DWM host backdrop behind the real glyph. The
+                // glass fill still changes the pixels (tint, lift, fill).
                 Assert.True(
-                    glassContrast < backdropContrast * 0.3,
-                    $"{material} @ {strength:P0}: the checker is not visibly blurred through the glass ({glassContrast:F1} vs {backdropContrast:F1}).");
-                Assert.True(glassContrast > 0.1, $"{material} @ {strength:P0}: the glass fill flattened the backdrop completely ({glassContrast:F1}).");
+                    glassContrast < backdropContrast * 0.05,
+                    $"{material} @ {strength:P0}: the checker is not flattened by the desktop blur baseline ({glassContrast:F1} vs {backdropContrast:F1}).");
                 contrasts[$"{material}-{strength}"] = glassContrast;
             }
         }
 
-        // Acrylic is the clearer glass (lighter blur keeps more of the
-        // checker); frosted is the heavier blur. Stronger strength blurs more.
+        // The shared σ30 baseline crushes the 24 px checker in every case: the
+        // residual contrast is sub-luma rounding noise (well under 2 of the
+        // backdrop's ~116), so no exaggerated acrylic > frosted × 2 ratio
+        // remains at this scale. The blur ordering itself is locked by
+        // GlassBlurModel_IsTheDwmBackdropBaselinePlusTheRecipeSupplement.
+        Assert.All(contrasts.Values, value => Assert.InRange(value, 0, 2.0));
+    }
+
+    [StaFact]
+    public void MaterialPreview_LowStrength_StartsCloseToStandardAndRevealsTheBackdropGradually()
+    {
+        // A strong coloured fill makes the difference between the opaque
+        // Standard glyph and the glass fill unmistakable.
+        const string FillColour = "#E02020";
+        var backdropConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, singleColor: FillColour, fontSize: 72);
+        backdropConfig.Appearance.Opacity = 0;
+        using var backdropRenderer = CreateFullRenderer();
+        var backdrop = RenderHoldFrame(backdropRenderer, backdropConfig);
+        var region = SlotRegion(backdropRenderer, pad: 4);
+
+        // Reference: the Standard opaque fill colour inside the glyph.
+        using var standardRenderer = CreateFullRenderer();
+        var standard = RenderHoldFrame(standardRenderer, CreateGlassConfig(GlyphMaterial.Standard, 0.5, singleColor: FillColour, fontSize: 72));
+        double standardR = 0, standardG = 0, standardB = 0;
+        var standardCount = 0;
+        for (var y = region.Top + 2; y < region.Bottom - 2; y++)
+        {
+            for (var x = region.Left + 2; x < region.Right - 2; x++)
+            {
+                var index = (y * StageRenderer.VirtualWidth + x) * 4;
+                if (standard[index + 3] == 255 && standard[index + 2] - standard[index] > 80)
+                {
+                    standardB += standard[index];
+                    standardG += standard[index + 1];
+                    standardR += standard[index + 2];
+                    standardCount++;
+                }
+            }
+        }
+
+        Assert.True(standardCount > 500, $"Expected Standard fill pixels, found {standardCount}.");
+        standardR /= standardCount;
+        standardG /= standardCount;
+        standardB /= standardCount;
+
+        (double Distance, double Luma) MeasureGlass(double strength)
+        {
+            using var renderer = CreateFullRenderer();
+            var frame = RenderHoldFrame(renderer, CreateGlassConfig(GlyphMaterial.Acrylic, strength, singleColor: FillColour, fontSize: 72));
+            double r = 0, g = 0, b = 0;
+            var count = 0;
+            for (var y = region.Top + 1; y < region.Bottom - 1; y++)
+            {
+                for (var x = region.Left + 1; x < region.Right - 1; x++)
+                {
+                    var index = (y * StageRenderer.VirtualWidth + x) * 4;
+                    if (frame[index] == backdrop[index] && frame[index + 1] == backdrop[index + 1] && frame[index + 2] == backdrop[index + 2])
+                    {
+                        continue;
+                    }
+
+                    // Only pixels whose whole 3x3 neighbourhood is glass.
+                    var interior = true;
+                    for (var dy = -1; dy <= 1 && interior; dy++)
+                    {
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            var n = ((y + dy) * StageRenderer.VirtualWidth + x + dx) * 4;
+                            if (frame[n] == backdrop[n] && frame[n + 1] == backdrop[n + 1] && frame[n + 2] == backdrop[n + 2])
+                            {
+                                interior = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!interior)
+                    {
+                        continue;
+                    }
+
+                    b += frame[index];
+                    g += frame[index + 1];
+                    r += frame[index + 2];
+                    count++;
+                }
+            }
+
+            Assert.True(count > 500, $"Expected enough glass interior pixels at {strength:P0}, got {count}.");
+            r /= count;
+            g /= count;
+            b /= count;
+            var distance = Math.Abs(r - standardR) + Math.Abs(g - standardG) + Math.Abs(b - standardB);
+            return (distance, 0.114 * b + 0.587 * g + 0.299 * r);
+        }
+
+        var nearZero = MeasureGlass(0.02);
+        var quarter = MeasureGlass(0.25);
+        var full = MeasureGlass(1.0);
+        _output.WriteLine($"Standard fill ({standardR:F0},{standardG:F0},{standardB:F0}); distance to Standard: 2% {nearZero.Distance:F0}, 25% {quarter.Distance:F0}, 100% {full.Distance:F0}");
+
+        // Just above 0% the glyph is still nearly the opaque Standard fill (the
+        // shell carries the glyph colour with (1 - s)^4), so there is no abrupt
+        // jump from Standard to a fully transparent glass fill.
         Assert.True(
-            contrasts["Acrylic-0.5"] > contrasts["Frosted-0.5"] * 2,
-            $"Expected acrylic to keep more backdrop contrast than frosted: acrylic {contrasts["Acrylic-0.5"]:F1}, frosted {contrasts["Frosted-0.5"]:F1}.");
+            nearZero.Distance < 60,
+            $"Expected 2% strength to stay close to the Standard fill, distance was {nearZero.Distance:F0}.");
         Assert.True(
-            contrasts["Acrylic-1"] > contrasts["Frosted-1"] * 2,
-            $"Expected acrylic to keep more backdrop contrast than frosted at 100%: acrylic {contrasts["Acrylic-1"]:F1}, frosted {contrasts["Frosted-1"]:F1}.");
+            nearZero.Distance < full.Distance * 0.5,
+            $"Expected 2% ({nearZero.Distance:F0}) to be far closer to Standard than 100% ({full.Distance:F0}).");
+
+        // Higher strength progressively reveals the blurred backdrop: the fill
+        // moves away from the opaque glyph colour toward the glass look.
         Assert.True(
-            contrasts["Acrylic-0.5"] > contrasts["Acrylic-1"] * 2,
-            $"Expected acrylic to blur more at 100% than at 50%: {contrasts["Acrylic-0.5"]:F1} vs {contrasts["Acrylic-1"]:F1}.");
+            quarter.Distance > nearZero.Distance + 5,
+            $"Expected 25% to reveal more backdrop than 2%: {nearZero.Distance:F0} -> {quarter.Distance:F0}.");
         Assert.True(
-            contrasts["Frosted-0.5"] > contrasts["Frosted-1"],
-            $"Expected frosted to blur more at 100% than at 50%: {contrasts["Frosted-0.5"]:F1} vs {contrasts["Frosted-1"]:F1}.");
+            full.Distance > quarter.Distance + 5,
+            $"Expected 100% to reveal more backdrop than 25%: {quarter.Distance:F0} -> {full.Distance:F0}.");
     }
 
     [StaFact]

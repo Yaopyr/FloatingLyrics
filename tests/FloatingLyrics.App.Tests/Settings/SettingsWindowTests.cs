@@ -81,6 +81,84 @@ public class SettingsWindowTests
     });
 
     [StaFact]
+    public void MaterialFallbackHint_CapableMachine_ProbesLazilyInsteadOfShowingAFalseFallback() => WpfTestHost.Run(() =>
+    {
+        var readyEnvironment = new MaterialEnvironment(
+            Windows11: true,
+            TransparencyEffectsEnabled: true,
+            HighContrastEnabled: false,
+            PowerSaverEnabled: false,
+            SelfExtractReady: true);
+        var readyProbe = new MaterialRuntimeProbe(
+            Win2DActivationReady: true,
+            CanvasDeviceReady: true,
+            GlassCompositorAvailable: true);
+        var probes = 0;
+        using var capabilities = new MaterialCapabilityService(
+            () => readyEnvironment,
+            () =>
+            {
+                probes++;
+                return readyProbe;
+            },
+            (_, _) => { });
+        using var fixture = new WindowFixture(capabilities);
+
+        // Standard at open: the runtime probe has not run and there is no hint.
+        using var window = fixture.CreateWindow();
+        Assert.Equal(0, probes);
+        Assert.Equal(Visibility.Collapsed, window.AppearanceSection.MaterialFallbackHint.Visibility);
+
+        // Selecting an active material in the settings window triggers the
+        // lazy probe. On a capable machine the hint must stay hidden even
+        // though no lyric line has been prepared yet (the old false positive).
+        window.AppearanceSection.MaterialBox.SelectedValue = GlyphMaterial.Acrylic;
+        Assert.Equal(1, probes);
+        Assert.Equal(Visibility.Collapsed, window.AppearanceSection.MaterialFallbackHint.Visibility);
+
+        // A real runtime failure still shows the hint immediately.
+        capabilities.ReportGlassFailure("creating the glass presenter", new InvalidOperationException("boom"));
+        Assert.Equal(Visibility.Visible, window.AppearanceSection.MaterialFallbackHint.Visibility);
+    });
+
+    [StaFact]
+    public void MaterialFallbackHint_ActiveMaterialAtOpen_ProbesBeforeShowingAnyHint() => WpfTestHost.Run(() =>
+    {
+        var readyEnvironment = new MaterialEnvironment(
+            Windows11: true,
+            TransparencyEffectsEnabled: true,
+            HighContrastEnabled: false,
+            PowerSaverEnabled: false,
+            SelfExtractReady: true);
+        var readyProbe = new MaterialRuntimeProbe(
+            Win2DActivationReady: true,
+            CanvasDeviceReady: true,
+            GlassCompositorAvailable: true);
+        var probes = 0;
+        using var capabilities = new MaterialCapabilityService(
+            () => readyEnvironment,
+            () =>
+            {
+                probes++;
+                return readyProbe;
+            },
+            (_, _) => { });
+        using var fixture = new WindowFixture(capabilities);
+        fixture.Config.Update(config =>
+        {
+            config.Appearance.Material = GlyphMaterial.Acrylic;
+            config.Appearance.MaterialStrength = 0.7;
+        });
+
+        // The window is created for an already-active material: it asks for the
+        // capabilities with materialActive=true, which runs the probe once and
+        // keeps the hint hidden on a capable machine.
+        using var window = fixture.CreateWindow();
+        Assert.Equal(1, probes);
+        Assert.Equal(Visibility.Collapsed, window.AppearanceSection.MaterialFallbackHint.Visibility);
+    });
+
+    [StaFact]
     public void CoverTint_IsWiredToTheStageThroughAPaletteSource() => WpfTestHost.Run(() =>
     {
         using var fixture = new WindowFixture();

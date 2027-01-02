@@ -19,9 +19,6 @@ public class GlyphMaterialPolicyTests
         var resolution = GlyphMaterialPolicy.Resolve(GlyphMaterial.Standard, 0.8, GlyphMaterialCapabilities.GlassReady);
 
         Assert.Equal(GlyphRenderMode.Standard, resolution.RenderMode);
-        Assert.True(resolution.IsStandard);
-        Assert.False(resolution.IsGlass);
-        Assert.False(resolution.IsFallback);
         Assert.Equal(GlyphMaterial.Standard, resolution.Material);
         Assert.Equal(0.8, resolution.Strength);
         Assert.Equal(GlyphMaterialRecipe.None, resolution.Recipe);
@@ -104,7 +101,6 @@ public class GlyphMaterialPolicyTests
         var resolution = GlyphMaterialPolicy.Resolve(GlyphMaterial.Acrylic, 0.6, GlyphMaterialCapabilities.GlassReady);
 
         Assert.Equal(GlyphRenderMode.Glass, resolution.RenderMode);
-        Assert.True(resolution.IsGlass);
         Assert.Equal(GlyphMaterial.Acrylic, resolution.Material);
         Assert.Equal(0.6, resolution.Strength);
         Assert.NotEqual(GlyphMaterialRecipe.None, resolution.Recipe);
@@ -121,6 +117,7 @@ public class GlyphMaterialPolicyTests
             ("transparency", GlyphMaterialCapabilities.GlassReady with { TransparencyEffectsEnabled = false }),
             ("power saver", GlyphMaterialCapabilities.GlassReady with { PowerSaverEnabled = true }),
             ("high contrast", GlyphMaterialCapabilities.GlassReady with { HighContrastEnabled = true }),
+            ("remote session", GlyphMaterialCapabilities.GlassReady with { RemoteSession = true }),
             ("win2d activation", GlyphMaterialCapabilities.GlassReady with { Win2DActivationReady = false }),
             ("self extract", GlyphMaterialCapabilities.GlassReady with { SelfExtractReady = false }),
             ("canvas device", GlyphMaterialCapabilities.GlassReady with { CanvasDeviceReady = false }),
@@ -133,7 +130,6 @@ public class GlyphMaterialPolicyTests
             var resolution = GlyphMaterialPolicy.Resolve(GlyphMaterial.Frosted, 0.7, capabilities);
 
             Assert.Equal(GlyphRenderMode.MaterialFallback, resolution.RenderMode);
-            Assert.True(resolution.IsFallback);
             Assert.Equal(GlyphMaterial.Frosted, resolution.Material);
             Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Frosted, 0.7), resolution.Recipe);
         }

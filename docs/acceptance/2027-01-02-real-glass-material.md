@@ -130,6 +130,8 @@ dotnet publish src\FloatingLyrics.App\FloatingLyrics.App.csproj -c Release -r wi
 
 ## 5. 最终配方、架构与行为锁定
 
+> 2027-01-02 代码复核修订（见 §10）更新了部分行为/常量：壳层 100% 内部 alpha（亚克力 ≈0.31、磨砂 ≈0.52）、新增强度渐变填充承托 `(1−s)^4`、`GlassEffectParameters` 合并为唯一填充映射、远程会话门、玻璃行保留尘埃退场、舞台模糊基线 σ30、回退提示懒探针语义与共享宿主释放。本节其余实测数据为 #47 验收当时记录；与 §10 冲突处以后者为准。
+
 ### 5.1 最终材质配方（`GlyphMaterialPolicy`，100% 强度；0→100% 线性，50% = 一半）
 
 | 维度 | Acrylic (100%) | Frosted (100%) | 说明 |
@@ -284,3 +286,46 @@ dotnet publish src\FloatingLyrics.App\FloatingLyrics.App.csproj -c Release -r wi
 4. 单 exe 发布：在 `gm-47` 执行 §4.1 命令到 `.claude\tmp\t47publish`，预期仅 `FloatingLyrics.exe`（205,207,082 字节，SHA256 见 §4.1）与两个 `.pdb`，DLL 数 0。
 5. Session 1 冒烟：`t46smoke` 以单文件参数发布、仅复制 `FloatingLyrics.Probe.exe` 到空目录、用 `run-task.ps1` 注册交互任务运行，输出到自有目录，预期 `SUMMARY pass=32 fail=0`；`t45smoke-final` 同理，预期 `pass=26 fail=2`（2 条为 WPF 背景窗 BitBlt 采集伪影）。
 6. 用户按 §7.0 运行新构建（或单 exe），完成 §7.1–§7.6 目视与 §7.7 内存/帧率实测，把结果补入 §2 对应行。
+
+
+## 10. 2027-01-02 代码复核修订（`fix/glass-review`，基线 `d2d0a45`）
+
+针对 #42 双轴代码复核结论做的单次修复（`fix(review): address glass material review findings (Refs #42)`）。本轮只改源码/测试/文档，不改 ADR 决策与配置语义；单 exe、Win2D 无 NuGet、Standard 逐字节一致、无 alpha 针孔等既有约束保持不变。
+
+### 10.1 复核项与落地
+
+| # | 复核项 | 落地 |
+|---|---|---|
+| 1 | 远程会话门缺失 | `MaterialEnvironment.RemoteSession` + `GlyphMaterialCapabilities.RemoteSession`；`DetectEnvironment` 用 `GetSystemMetrics(SM_REMOTESESSION)`；远程会话下 `GlassCompositorAvailable`/`CanUseRealGlass` 均为 false；`MaterialCapabilityServiceTests` 增 `remote` 门用例。 |
+| 2 | 玻璃行尘埃退场被静默换成淡出 | 移除 `BeginFade` 的 `Glass → Fade` 替换；`TryStartDust` 对玻璃行用 `GlassDustSnapshot.Compose` 把最后一帧白色 `Mask` + `Shell` 叠加层合成到预乘 BGRA 快照（壳层原像素在上，其下为代表性半透明实色填充：字形 `BaseColor` 经配方雾感 `LuminosityOpacity × MaterialHazeWhiteMix(0.45)` 提白、alpha = 覆盖率 × `(1 − Translucency)`），交给同一个 `DustExit.Create`/粒子表面、墨迹裁剪与逐字 `glyphWidths`。真实宿主背景不可软件抓取，该填充为**有文档记录的近似**（尘埃表面是分层窗口，粒子下可见真实桌面）。新增 `GlassDustSnapshotTests`（合成/预乘/确定性/越界/喂给 `DustExit` 的墨迹与逐字映射）。 |
+| 3 | 回退提示误报（有能力机器尚未准备歌词行） | `SettingsWindow` 在打开时与每次配置变化时调用 `GetCapabilities(IsMaterialActive(appearance))` 触发懒探针；只有廉价门关闭、探针失败或已降级时 `Resolve` 才得 `MaterialFallback` 而显示提示。`SettingsWindowTests` 增两个用例（Standard 打开→选亚克力触发一次探针且不显示提示；打开时已是活动材质先探针再判断提示），实际降级仍立即显示提示。 |
+| 4 | 材质强度缺少渐变填充不透明度 | `Shell` 新增实色承托：`ShellFillCarry(strength) = (1 − strength)^4`（`ShellFillCarryPower = 4`），以字形色预乘在染色/光学膜之下。2% ≈0.92、10% ≈0.66、50% = 6.25%、100% = 0：刚过 0% 贴近标准实色，随强度升高背景逐步透出；100% 不含承托，无读性下限。`GlassEffectParameters` 合并后删除了未被消费的 `SurfaceOpacity`。测试：`GlyphMaterialCacheTests.GlassShell_LowStrengthCarriesTheOpaqueGlyphFill_AndRevealsTheBackdropGradually`（2% 近不透明且直色≈`#2E86C1`、2%→10%→25%→50% 递减、50%→75%→100% 染色膜回升、预乘）；`StageRendererTests.MaterialPreview_LowStrength_StartsCloseToStandardAndRevealsTheBackdropGradually`（舞台 2% 贴近标准填充色、25%/100% 逐步远离）。 |
+| 5 | 运行时探针未被廉价门控且永不释放 | `MaterialCapabilityService.EnvironmentAllowsGlass(environment)`（Win11、非远程、透明效果开、非高对比、非省电、自解压目录可写）；`GetCapabilities` 仅在 `materialActive && 廉价门全开 && 未探测 && 未降级` 时探针。`GlassCompositionHost.Reset()` 真正释放：解绑 `DeviceLost`、Dispose `CompositionGraphicsDevice`/`Compositor`、`ShutdownQueueAsync()` 关闭专用线程、Dispose `CanvasDevice`（Win2D 共享设备弱引用缓存，下次 `GetSharedDevice()` 重建），并递增 `Generation`；`Refresh` 在材质关闭或廉价门关闭时释放宿主并清空探针/降级状态，`Dispose` 同样释放；`Create()` 失败时清理已建的设备/合成器/线程。通过 `IGlassHostLifetime` 接缝注入测试替身。测试：任一廉价门关闭 `0` 次探针；材质关闭 / 廉价门关闭 / `Dispose` 释放宿主且重新激活重新探测；探测失败也释放。 |
+| 6 | DeviceLost 清理与空闲回退 | `OnDeviceLost` 在锁外释放旧宿主资源（设备/合成器/线程）并触发静态 `Invalidated`；`MaterialCapabilityService` 订阅 `Invalidated`（在服务构造时的 `SynchronizationContext` 上）→ 单次 `ReportGlassFailure`（重复通知只生效一次）→ `Changed` → `OverlayManager.RefreshStyle()` 重建所有玻璃行为回退，因此**空闲/静态行**在设备丢失后也会主动回退，不再依赖下一次 `Present`。测试：`HostInvalidated_DegradesOnceProactively_EvenWithNoPresentingLine`、`Dispose_ReleasesTheHostWhenGlassHadBeenProbed`。 |
+| 7 | 舞台模糊与桌面不一致 | 模型改为 `StageRenderer.GlassBlurSigma(recipe) = sqrt(30² + BlurAmount²)` 虚拟像素（`DwmBackdropBlurSigma = 30`，与原探针 DWM 等效 σ≈30px 及 Win2D 高斯补充量一致）：亚克力 100% = √909 ≈ 30.15、磨砂 100% = √1224 ≈ 34.99（比 ≈1.16，而非旧 `2 + 3×DIP` 封顶 28 的夸大比例）；实现由可分离高斯改为三趟滑动窗口盒式模糊（三盒方差匹配 σ²，O(1)/像素，基线 σ30 与旧 2px 同样便宜）。舞台测试改为锁定 σ 模型、24px 棋盘格被 σ30 基线压平（残余 < 2/116）、低强度贴近标准与强度渐变。 |
+| 8 | 舞台重复手写转移公式 | `CompositeGlass` 改用 `GlassEffectParameters.CreateTransfer()` 返回的 `GlassFillTransfer.Apply`；Win2D `Matrix5x4` 由 `GlassFillEffectFactory.BuildColorMatrix` 从同一转移拷贝。 |
+| 9 | `RenderGlass` 与 `DrawGlyphs` 重复字形循环 | 抽出 `LineCompositor` 内部 `ProjectedQuadEnumerator`（`ProjectQuads`），统一跳过不可见帧、构造平面 bounds、投影与译文合成帧；`Render` 与 `RenderGlass` 两层都走它。 |
+| 10 | `OverlayManager` 重复 11 参 `LinePreparation.Plan` 调用 | 抽出私有 `PlanLine(line, lineIndex, config, dpiScale, monitor, capabilities)`，初始准备与玻璃呈现器失败回退共用。 |
+| 11 | 重复方向光公式与 `Fallback*` 常量命名 | `GlyphBitmapCache.MeasureDirectionalLight` + 共享常量 `HighlightSigmaFraction 0.03`、`LeftLightShare 0.55`、`DirectionalStart 0.08`、`DirectionalFull 0.55`（回退填充与玻璃壳层共用）；回退专用的仅剩 `FallbackSheenWhiteMix`、`FallbackGrainScale`；清理填充雾感常量改名 `MaterialHazeWhiteMix`（被尘埃快照复用）。 |
+| 12 | 投机/死 API | `GlassEffectParameters` 合并为唯一的配方→填充效果映射（`BlurAmount` 上限 24、`LuminosityLift = 0.30×LuminosityOpacity`、`Contrast = 1−0.55×Matte`、`Saturation = 1−0.65×Matte`，`FromRecipe` 钳制，`CreateTransfer()`），删除 App 侧重复的 `GlassFillEffectPlan` 与 `GlassEffectParameters.FromMaterial`；删除未用的 `GlyphMaterialResolution.IsStandard/IsGlass/IsFallback`。Core/App 测试同步改写。 |
+| 13 | 其他 | `MaterialCapabilityService.IsMaterialActive` 去掉冗余 `Material != 0`；探针失败日志合并为同一常量文案；更新 `AppearancePanel`/`LinePreparation` 过时注释；`CLAUDE.md`/`README.md` 中壳层内部 alpha 更新为当前常量（100% 亚克力 ≈0.31、磨砂 ≈0.52），并补充承托曲线、远程门、尘埃及舞台 σ 模型说明。 |
+
+### 10.2 测试与构建（最终树）
+
+- `dotnet test FloatingLyrics.sln -c Debug --nologo`（Windows，helper `gm-fix`）：Core 515 / App 804，共 1319，0 失败、0 跳过（#47 时为 1294；新增/改写见 §10.1）。
+- `dotnet build FloatingLyrics.sln -c Release --nologo`：0 错误、2 条既有 `WFO0003` 警告。
+
+### 10.3 Session 1 冒烟复跑（现有 t46 harness，针对最终代码）
+
+同一份 `work/t46smoke` 源码（仅把工程引用路径指向最终 worktree）以同样的单文件方式发布后在 Session 1 交互任务运行，产物存 `notes/fix-glass-review-smoke/`（`log.txt` + 16 张截图）。结果 **31/32 通过**：
+
+- 100% 用例与 #47 / #46 记录**逐项一致**（carry=0，光学未变）：`acrylic_100` 亮度 180.2 / 彩度 38.9 / 细节保留 0.155 / 顶缘 209.3 / 底缘 172.0；`frosted_100` 209.6 / 3.1 / 0.039 / 210.5 / 207.5。
+- 50% 用例按预期的承托变化小幅移动（50% 承托 6.25% 字形色提亮并略压细节）：`acrylic_50` 162.3 / 51.4 / 0.198（原 156.1 / 54.9 / 0.212）；`frosted_50` 178.6 / 20.5 / 0.116（原 173.6 / 21.9 / 0.125）；封面染色的逐单元色偏、亚克力清漆顶缘、磨砂哑光/去饱和、对齐/墨迹外逐像素一致、窗释放等断言全部通过。
+- 唯一失败：`light/dark background: acrylic keeps the dark checker much darker than the light checker` —— 该 harness 硬阈值要求 50% 亚克力浅格−深格亮度差 `> 60`，本次实测 `220.3 − 160.4 = 59.9`（#46 时为 218.1 − 154.2 = 63.9）。原因是新增的 50% 实色承托（白色字色 6.25%）把深色半区略微提亮（154.2 → 160.4），属于强度渐变承托的预期效果，不是光学/对齐回归；未修改该临时 harness 的阈值来“凑通过”。
+
+### 10.4 遗留风险
+
+- **真实设备丢失 / 真实 RDP 会话**未实机触发：设备丢失路径（释放共享宿主 + `Invalidated` 主动降级）由 `IGlassHostLifetime` 替身单测锁定，真实 `CanvasDevice.DeviceLost` 与远程会话检测（`GetSystemMetrics(SM_REMOTESESSION)`）仅编译与逻辑验证。
+- **玻璃尘埃快照**是软件近似：快照不含真实模糊桌面，用半透明字形色填充替代（50% 亚克力总 alpha ≈ 0.7×覆盖率）；未在实机目视 0.4–0.6s 的尘埃过程，仅单测锁定合成与 `DustExit` 输入。
+- **50% 承托**带来上述细微亮度/细节偏移（§10.3），默认观感仍以 50% 为基准；若用户偏好更贴近旧 50% 数值可调低 `ShellFillCarryPower` 的常数（当前 4）。
+- **舞台模糊**为 σ 匹配的三盒近似，绝对核形状与 Win2D 高斯略有差异；24px 棋盘格在 σ30 下被压平属与桌面一致的预期。

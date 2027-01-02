@@ -32,14 +32,51 @@ internal sealed class GlassCompositionUnavailableException : Exception
 }
 
 /// <summary>
+/// Seam over the shared glass composition host: the capability service
+/// releases the shared host when the material turns off or glass fails, and is
+/// told when the shared device was lost so even idle glass lines can degrade.
+/// </summary>
+internal interface IGlassHostLifetime
+{
+    /// <summary>Releases the shared host (disposes its device, compositor and dedicated thread).</summary>
+    void Release();
+
+    /// <summary>Raised after the shared Win2D device was lost and its host released.</summary>
+    event EventHandler? Invalidated;
+}
+
+/// <summary>The production <see cref="IGlassHostLifetime"/> over <see cref="GlassCompositionHost"/>.</summary>
+internal sealed class GlassCompositionHostLifetime : IGlassHostLifetime
+{
+    public static GlassCompositionHostLifetime Instance { get; } = new();
+
+    private GlassCompositionHostLifetime()
+    {
+    }
+
+    public void Release() => GlassCompositionHost.Reset();
+
+    public event EventHandler? Invalidated
+    {
+        add => GlassCompositionHost.Invalidated += value;
+        remove => GlassCompositionHost.Invalidated -= value;
+    }
+}
+
+/// <summary>
 /// The composition resources shared by every glass line: one Win2D
 /// <see cref="CanvasDevice"/>, one <see cref="Compositor"/> and one
 /// <see cref="CompositionGraphicsDevice"/>. They are created lazily on the
-/// first request (an active material), so Standard-only users never pay for
-/// the extra GPU device, and they are reused across lines and songs. Every
-/// composition object is agile: the compositor itself is created on a
-/// dedicated DispatcherQueue thread (required by the composition runtime) and
-/// then used from the UI thread, as validated by the Windows probe.
+/// first request (an active material on a capable environment), so Standard-only
+/// users and fallback systems never pay for the extra GPU device or the
+/// dedicated composition thread, and they are reused across lines and songs.
+/// <see cref="Reset"/> and a lost device dispose every shared resource (device,
+/// compositor, graphics device and dispatcher queue thread) so turning the
+/// material off or degrading releases them; a later activation recreates the
+/// host from scratch. Every composition object is agile: the compositor itself
+/// is created on a dedicated DispatcherQueue thread (required by the
+/// composition runtime) and then used from the UI thread, as validated by the
+/// Windows probe.
 /// </summary>
 internal sealed class GlassCompositionHost : IDisposable
 {
@@ -48,10 +85,10 @@ internal sealed class GlassCompositionHost : IDisposable
     private static GlassCompositionUnavailableException? _failure;
     private static bool _attempted;
 
-    // Incremented when the shared Win2D device raises DeviceLost. Presenters
+    // Incremented whenever the shared host is released or lost. Presenters
     // capture the generation they were built on; once it moves on they refuse
-    // to present so the overlay reports the failure and rebuilds every line as
-    // the clean material fallback instead of drawing a dead surface.
+    // to present so the overlay rebuilds every line as the clean material
+    // fallback instead of drawing a dead surface.
     private static int _generation;
 
     private readonly DispatcherQueueController _dispatcherController;
@@ -68,6 +105,15 @@ internal sealed class GlassCompositionHost : IDisposable
         _dispatcherController = dispatcherController;
     }
 
+    /// <summary>
+    /// Raised after a lost <see cref="CanvasDevice"/> invalidated the shared
+    /// host. The lost host's resources are already disposed and the generation
+    /// is already bumped when listeners run; the capability service turns this
+    /// into a degradation so idle glass lines rebuild as the material fallback
+    /// without waiting for a next <c>Present</c>.
+    /// </summary>
+    internal static event EventHandler? Invalidated;
+
     public CanvasDevice Device { get; }
 
     public Compositor Compositor { get; }
@@ -76,7 +122,8 @@ internal sealed class GlassCompositionHost : IDisposable
 
     /// <summary>
     /// Current device generation; a presenter built on an older generation
-    /// must stop presenting because the Win2D device behind it was lost.
+    /// must stop presenting because the Win2D device behind it was lost or the
+    /// shared host was released.
     /// </summary>
     public static int Generation
     {
@@ -141,13 +188,28 @@ internal sealed class GlassCompositionHost : IDisposable
         }
     }
 
-    /// <summary>Forgets a failed attempt so the next request probes again.</summary>
+    /// <summary>
+    /// Releases the shared host and forgets a failed attempt, so the next
+    /// request creates a fresh device/compositor/thread and probes again. The
+    /// generation is bumped so any presenter still built on the old host
+    /// refuses to present. Does not raise <see cref="Invalidated"/>: a
+    /// deliberate release (material turned off) is not a device failure.
+    /// </summary>
     public static void Reset()
     {
+        GlassCompositionHost? old;
         lock (Gate)
         {
+            old = _shared;
+            _shared = null;
             _attempted = false;
             _failure = null;
+            _generation++;
+        }
+
+        if (old is not null)
+        {
+            DisposeResources(old);
         }
     }
 
@@ -164,12 +226,14 @@ internal sealed class GlassCompositionHost : IDisposable
         }
 
         // A lost device (driver reset, adapter change, session switch) makes
-        // every surface built on it invalid: forget the shared host so a later
-        // activation rebuilds from scratch and the generation bump makes the
-        // presenters built on the lost device report failure and fall back.
+        // every surface built on it invalid: release the lost host's
+        // resources, forget it so a later activation rebuilds from scratch, and
+        // notify listeners so existing glass lines degrade even when idle.
         device.DeviceLost += OnDeviceLost;
 
-        var d2dDevice = IntPtr.Zero;
+        IntPtr d2dDevice = IntPtr.Zero;
+        DispatcherQueueController? controller = null;
+        Compositor? compositor = null;
         try
         {
             try
@@ -181,8 +245,6 @@ internal sealed class GlassCompositionHost : IDisposable
                 throw new GlassCompositionUnavailableException(true, false, false, ex);
             }
 
-            DispatcherQueueController controller;
-            Compositor compositor;
             try
             {
                 (controller, compositor) = CreateCompositor();
@@ -202,6 +264,33 @@ internal sealed class GlassCompositionHost : IDisposable
                 throw new GlassCompositionUnavailableException(true, true, false, ex);
             }
         }
+        catch
+        {
+            // A partially created host must not leak its device, compositor or
+            // dedicated thread when the probe reports glass as unavailable.
+            try
+            {
+                device.DeviceLost -= OnDeviceLost;
+            }
+            catch (Exception)
+            {
+                // Best-effort cleanup of a failed probe.
+            }
+
+            DisposeQuietly(compositor);
+            ShutdownDispatcher(controller);
+
+            try
+            {
+                device.Dispose();
+            }
+            catch (Exception)
+            {
+                // Best-effort cleanup of a failed probe.
+            }
+
+            throw;
+        }
         finally
         {
             GlassCompositionInterop.Release(d2dDevice);
@@ -210,6 +299,8 @@ internal sealed class GlassCompositionHost : IDisposable
 
     private static void OnDeviceLost(CanvasDevice sender, object args)
     {
+        GlassCompositionHost? lost = null;
+        EventHandler? invalidated;
         lock (Gate)
         {
             if (!ReferenceEquals(_shared?.Device, sender))
@@ -217,10 +308,84 @@ internal sealed class GlassCompositionHost : IDisposable
                 return;
             }
 
+            lost = _shared;
             _shared = null;
             _attempted = false;
             _failure = null;
             _generation++;
+            invalidated = Invalidated;
+        }
+
+        // Release the lost host's compositor and dedicated thread outside the
+        // lock, then let listeners (the capability service) degrade the
+        // material so every glass line rebuilds as the clean fallback.
+        if (lost is not null)
+        {
+            DisposeResources(lost);
+        }
+
+        invalidated?.Invoke(null, EventArgs.Empty);
+    }
+
+    private static void DisposeResources(GlassCompositionHost host)
+    {
+        try
+        {
+            host.Device.DeviceLost -= OnDeviceLost;
+        }
+        catch (Exception)
+        {
+            // The device may already be gone (session shutdown, lost device).
+        }
+
+        DisposeQuietly(host.GraphicsDevice);
+        DisposeQuietly(host.Compositor);
+
+        ShutdownDispatcher(host._dispatcherController);
+
+        try
+        {
+            host.Device.Dispose();
+        }
+        catch (Exception)
+        {
+            // Disposing a lost Win2D device is best effort; GetSharedDevice
+            // creates a fresh device on the next probe either way.
+        }
+    }
+
+    private static void ShutdownDispatcher(DispatcherQueueController? controller)
+    {
+        if (controller is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Windows.System.DispatcherQueueController only exposes the async
+            // shutdown; starting it releases the dedicated composition thread.
+            _ = controller.ShutdownQueueAsync();
+        }
+        catch (Exception)
+        {
+            // The composition thread may already have shut down.
+        }
+    }
+
+    private static void DisposeQuietly(object? value)
+    {
+        try
+        {
+            if (value is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        }
+        catch (Exception)
+        {
+            // Individual composition objects may already be torn down; the
+            // rest of the host must still be released.
         }
     }
 
@@ -259,7 +424,9 @@ internal sealed class GlassCompositionHost : IDisposable
 
     public void Dispose()
     {
-        // The shared host lives for the process lifetime; surface and window
-        // resources are owned and released per line by CompositionGlassPresenter.
+        // The shared host is owned statically; surface and window resources are
+        // owned and released per line by CompositionGlassPresenter, while
+        // Reset/lost-device disposal releases the shared device, compositor and
+        // dedicated thread.
     }
 }

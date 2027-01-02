@@ -37,6 +37,12 @@ public sealed record GlyphMaterialCapabilities
     /// <summary>High contrast mode is on; system materials are suppressed.</summary>
     public bool HighContrastEnabled { get; init; }
 
+    /// <summary>
+    /// The app runs in a remote/RDP session; the desktop compositor cannot
+    /// present host-backdrop glass there (ADR-0014 remote-session gate).
+    /// </summary>
+    public bool RemoteSession { get; init; }
+
     /// <summary>The Win2D assemblies activate for the single-file app.</summary>
     public bool Win2DActivationReady { get; init; }
 
@@ -52,6 +58,7 @@ public sealed record GlyphMaterialCapabilities
         && TransparencyEffectsEnabled
         && !PowerSaverEnabled
         && !HighContrastEnabled
+        && !RemoteSession
         && Win2DActivationReady
         && SelfExtractReady
         && CanvasDeviceReady;

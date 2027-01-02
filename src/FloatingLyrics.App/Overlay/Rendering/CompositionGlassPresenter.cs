@@ -360,7 +360,7 @@ public sealed class CompositionGlassPresenter : IGlassLayerPresenter
             DirectXAlphaMode.Premultiplied);
 
         // Fill: live host backdrop -> Win2D effect (extra blur + luminosity) -> glyph mask.
-        var effectPlan = GlassFillEffectPlan.FromRecipe(recipe);
+        var effectPlan = GlassEffectParameters.FromRecipe(recipe);
         var effect = GlassFillEffectFactory.Create(effectPlan);
         _hostBackdropBrush = compositor.CreateHostBackdropBrush();
         _effectBrush = compositor.CreateEffectFactory(effect).CreateBrush();
