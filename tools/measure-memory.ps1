@@ -10,7 +10,11 @@
     the run finishes it prints min/avg/max values and writes every sample to a
     CSV under the repository's artifacts directory.
 
-    Memory acceptance gate: Task Manager private working set max <= 100MB.
+    Memory acceptance gate (ADR-0014 real-glass build): Task Manager private
+    working set max <= 150MB while lyrics are playing. The average is still
+    reported for the record, but only the peak is gated. This supersedes the
+    former 55/60MB baked-material line from the 2026-12 memory optimization;
+    the 100MB placeholder this script used to print is retired.
 
 .PARAMETER Minutes
     Sampling duration in minutes. Defaults to 10.
@@ -37,6 +41,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $IntervalSeconds = 5
+# ADR-0014 / spec #42: peak private working set while playing, real-glass build.
+$PrivateWorkingSetBudgetMB = 150
 $samples = [System.Collections.Generic.List[object]]::new()
 
 function Get-ProcessOrThrow {
@@ -157,11 +163,20 @@ Get-Statistics -Values $samples.TaskManagerPrivateBytes -Label 'Task Manager pri
 Get-Statistics -Values $samples.CpuMsPerSecond -Label 'CPU' -Unit 'ms/s' -Divisor 1
 Get-Statistics -Values $samples.HandleCount -Label 'HandleCount' -Unit 'handles' -Divisor 1
 
-$tmMax = @($samples.TaskManagerPrivateBytes | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ }) |
-    Measure-Object -Maximum
-if ($null -ne $tmMax -and $tmMax.Count -gt 0) {
-    $verdict = if ($tmMax.Maximum / 1MB -le 100) { 'PASS (<= 100MB)' } else { 'OVER BUDGET (> 100MB)' }
-    Write-Host ("Gate: Task Manager private WS max {0:N1} MB  ->  {1}" -f ($tmMax.Maximum / 1MB), $verdict)
+$tmSamples = @($samples.TaskManagerPrivateBytes | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ })
+if ($tmSamples.Count -gt 0) {
+    $tmStats = $tmSamples | Measure-Object -Minimum -Maximum -Average
+    $tmMaxMB = $tmStats.Maximum / 1MB
+    $tmAvgMB = $tmStats.Average / 1MB
+    $verdict = if ($tmMaxMB -le $PrivateWorkingSetBudgetMB) {
+        ('PASS (<= {0}MB)' -f $PrivateWorkingSetBudgetMB)
+    }
+    else {
+        ('OVER BUDGET (> {0}MB)' -f $PrivateWorkingSetBudgetMB)
+    }
+
+    Write-Host ("Gate: Task Manager private WS max {0:N1} MB (avg {1:N1} MB)  ->  {2}" -f $tmMaxMB, $tmAvgMB, $verdict)
+    Write-Host ("Budget: peak private working set <= {0}MB while playing (ADR-0014 real-glass acceptance line)." -f $PrivateWorkingSetBudgetMB)
 }
 
 Write-Host ("CSV: {0}" -f $OutputPath)
