@@ -193,29 +193,49 @@ public class LinePreparationTests
         config.Lyrics.ShowTranslation = true;
         var line = CreateLine("你好", "译文");
 
-        var plan = LinePreparation.Plan(
+        // The fallback bake carries the cover tint in its translucent fill.
+        var fallback = LinePreparation.Plan(
+            line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+            motionAllowed: false,
+            coverPalette: CoverPalette);
+
+        Assert.Equal(GlyphRenderMode.MaterialFallback, fallback.Style.RenderMode);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.7), fallback.Style.Recipe);
+        Assert.True(fallback.Style.RandomColor);
+        Assert.Equal(
+            CoverPalette.Colors.Select(color => color.ToHex()),
+            fallback.Style.Palette.Select(color => $"#{color.R:X2}{color.G:X2}{color.B:X2}"));
+        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), fallback.Style.OutlineColor);
+
+        // The fill carries the cover tint (unit 0 gets the warm cover primary),
+        // and stays translucent instead of the opaque standard fill.
+        var pixels = fallback.Plan.Glyphs[0].Bitmap.Pixels;
+        Assert.True(ContainsRedDominantPixel(pixels), "Expected the cover primary tint in the baked fill.");
+        Assert.False(ContainsOpaqueColor(pixels, CoverPalette.Primary));
+
+        Assert.NotNull(fallback.Plan.Translation);
+        Assert.Contains(fallback.Plan.Translation!.Pixels, value => value != 0);
+        Assert.True(fallback.Plan.Translation.Height > 0);
+
+        // The glass layout uses the shell + mask layers; the shell keeps the
+        // cover tint and outline colour while the mask stays colourless, and
+        // the translation is baked through the same path.
+        var glass = LinePreparation.Plan(
             line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
             motionAllowed: false,
             coverPalette: CoverPalette,
             materialCapabilities: GlyphMaterialCapabilities.GlassReady);
 
-        Assert.Equal(GlyphRenderMode.Glass, plan.Style.RenderMode);
-        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.7), plan.Style.Recipe);
-        Assert.True(plan.Style.RandomColor);
-        Assert.Equal(
-            CoverPalette.Colors.Select(color => color.ToHex()),
-            plan.Style.Palette.Select(color => $"#{color.R:X2}{color.G:X2}{color.B:X2}"));
-        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), plan.Style.OutlineColor);
-
-        // The fill carries the cover tint (unit 0 gets the warm cover primary),
-        // and stays translucent instead of the opaque standard fill.
-        var pixels = plan.Plan.Glyphs[0].Bitmap.Pixels;
-        Assert.True(ContainsRedDominantPixel(pixels), "Expected the cover primary tint in the baked fill.");
-        Assert.False(ContainsOpaqueColor(pixels, CoverPalette.Primary));
-
-        Assert.NotNull(plan.Plan.Translation);
-        Assert.Contains(plan.Plan.Translation!.Pixels, value => value != 0);
-        Assert.True(plan.Plan.Translation.Height > 0);
+        Assert.Equal(GlyphRenderMode.Glass, glass.Style.RenderMode);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.7), glass.Style.Recipe);
+        Assert.True(glass.Plan.HasGlassLayers);
+        Assert.All(glass.Plan.Glyphs, glyph => Assert.NotNull(glyph.Mask));
+        Assert.NotNull(glass.Plan.TranslationMask);
+        var shellPixels = glass.Plan.Glyphs[0].Bitmap.Pixels;
+        Assert.True(ContainsRedDominantPixel(shellPixels), "Expected the cover primary tint in the glass shell.");
+        Assert.False(ContainsOpaqueColor(shellPixels, CoverPalette.Primary), "The glass shell must not contain an opaque fill.");
+        Assert.Contains(glass.Plan.Translation!.Pixels, value => value != 0);
+        Assert.True(glass.Plan.Translation.Height > 0);
     }
 
     [StaFact]

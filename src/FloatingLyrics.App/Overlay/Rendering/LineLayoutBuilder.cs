@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
 using Size = System.Windows.Size;
@@ -85,6 +86,12 @@ public static class LineLayoutBuilder
         // 2x DIP; PlaneToWindow scales it back down to keep the on-screen size.
         var textureScale = perspective ? 2.0 : 1.0;
 
+        // Glass mode replaces the composite glyph with two registered layers:
+        // the shell overlay (placed as the glyph bitmap) and the fill mask. Both
+        // bakes share the composite padding/pixel size/DPI, so the layout
+        // numbers stay byte-for-byte the same as a Standard layout.
+        var glass = style.RenderMode == GlyphRenderMode.Glass;
+
         // LineStyleFactory always fills DpiScale; a bare style falls back to the
         // nominal 96 DPI scale instead of touching a Visual for the real one.
         var dpi = style.DpiScale > 0 ? style.DpiScale : 1.0;
@@ -97,6 +104,7 @@ public static class LineLayoutBuilder
         // overlap instead of widening every line.
         var unitCount = line.Units.Count;
         var glyphBitmaps = new GlyphBitmap[unitCount];
+        var glyphMasks = glass ? new GlyphBitmap[unitCount] : null;
         var spaceWidths = new double[unitCount];
         var advanceWidths = new double[unitCount];
         var baseHeights = new double[unitCount];
@@ -124,7 +132,13 @@ public static class LineLayoutBuilder
                 dpi);
             var metrics = measurer.Measure(unit.Text, glyphStyle);
             var spaceWidth = unit.SpaceBefore ? measurer.Measure(" ", glyphStyle).Width : 0;
-            var bitmap = cache.Get(unit.Text, glyphStyle);
+            var bitmap = glass
+                ? cache.Get(unit.Text, glyphStyle, GlyphBitmapLayer.Shell)
+                : cache.Get(unit.Text, glyphStyle);
+            if (glyphMasks is not null)
+            {
+                glyphMasks[i] = cache.Get(unit.Text, glyphStyle, GlyphBitmapLayer.FillMask);
+            }
 
             glyphBitmaps[i] = bitmap;
             spaceWidths[i] = spaceWidth;
@@ -221,6 +235,7 @@ public static class LineLayoutBuilder
         var textHeight = rowCount * rowStride + glyphHeight;
         var translationTop = textHeight + TranslationGap * textureScale;
         GlyphBitmap? translationBitmap = null;
+        GlyphBitmap? translationMask = null;
         var translationWidth = 0.0;
         var translationOpacity = 0.0;
         if (translation is not null && !string.IsNullOrWhiteSpace(line.Translation))
@@ -234,7 +249,13 @@ public static class LineLayoutBuilder
                 translationFontSize,
                 FontWeights.Normal,
                 dpi);
-            translationBitmap = cache.Get(line.Translation!, glyphStyle);
+            translationBitmap = glass
+                ? cache.Get(line.Translation!, glyphStyle, GlyphBitmapLayer.Shell)
+                : cache.Get(line.Translation!, glyphStyle);
+            if (glass)
+            {
+                translationMask = cache.Get(line.Translation!, glyphStyle, GlyphBitmapLayer.FillMask);
+            }
 
             // A long translation must widen the line instead of being clipped.
             translationWidth = translationBitmap.Width;
@@ -391,7 +412,8 @@ public static class LineLayoutBuilder
                     + spaceWidths[i]
                     + jitterX[i],
                 top,
-                restingRotations[i]);
+                restingRotations[i],
+                glyphMasks?[i]);
         }
 
         var translationLeft = translationBitmap is not null
@@ -464,7 +486,8 @@ public static class LineLayoutBuilder
             pivotY,
             viewOffsetX,
             viewOffsetY,
-            visibleRectDip);
+            visibleRectDip,
+            translationMask);
     }
 
     private static Rect ProjectRect(Matrix3D matrix, Rect rect)

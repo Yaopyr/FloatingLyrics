@@ -10,13 +10,18 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// are the bitmap's top-left corner in plane space (the texture-DIP space that
 /// <see cref="LineLayoutPlan.PlaneToWindow"/> maps to the window), so the plane
 /// margin, the leading space and the jitter are already baked in.
+/// <see cref="Bitmap"/> is the composite glyph for Standard and material
+/// fallback styles, or the glass shell overlay for glass styles; in glass mode
+/// <see cref="Mask"/> carries the matching fill mask with identical pixel
+/// geometry and is <c>null</c> for every other render mode.
 /// </summary>
 public sealed record GlyphPlacement(
     int UnitIndex,
     GlyphBitmap Bitmap,
     double Left,
     double Top,
-    double RestingRotation);
+    double RestingRotation,
+    GlyphBitmap? Mask = null);
 
 /// <summary>
 /// Immutable layout of one lyric line: where every baked glyph and the
@@ -51,6 +56,10 @@ public sealed record GlyphPlacement(
 /// proximity and normalisation are measured against it. Empty when the layout
 /// has no 3D projection.
 /// </param>
+/// <param name="TranslationMask">
+/// Glass mode only: the fill mask of <see cref="Translation"/>, with the same
+/// pixel geometry. <c>null</c> for Standard and material fallback plans.
+/// </param>
 public sealed record LineLayoutPlan(
     IReadOnlyList<GlyphPlacement> Glyphs,
     GlyphBitmap? Translation,
@@ -72,4 +81,25 @@ public sealed record LineLayoutPlan(
     double PivotY = 0,
     double ViewOffsetX = 0,
     double ViewOffsetY = 0,
-    Rect VisibleRectDip = default);
+    Rect VisibleRectDip = default,
+    GlyphBitmap? TranslationMask = null)
+{
+    /// <summary>
+    /// True when the plan was laid out for the glass render mode: every glyph
+    /// (and the translation) carries a fill mask next to the shell overlay in
+    /// <see cref="GlyphPlacement.Bitmap"/> / <see cref="Translation"/>, ready
+    /// for <see cref="LineCompositor.RenderGlass"/>.
+    /// </summary>
+    public bool HasGlassLayers
+    {
+        get
+        {
+            if (Glyphs.Any(glyph => glyph.Mask is not null))
+            {
+                return true;
+            }
+
+            return TranslationMask is not null;
+        }
+    }
+}

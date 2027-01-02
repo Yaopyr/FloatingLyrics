@@ -13,7 +13,11 @@ namespace FloatingLyrics.App.Overlay.Rendering;
 /// measured RenderProbe compositor: project every bitmap quad through the same
 /// plane matrix, inverse-map each destination pixel with bilinear sampling and
 /// blend premultiplied source-over. Glyph pixels must be premultiplied BGRA32,
-/// which is what <see cref="GlyphBitmapCache"/> bakes.
+/// which is what <see cref="GlyphBitmapCache"/> bakes. For the glass material
+/// the compositor additionally produces the two registered software layers of
+/// a frame — the white fill mask and the shell overlay — through
+/// <see cref="RenderGlass"/>, which shares every transform and screen-space
+/// pass with the normal render.
 /// </summary>
 public sealed class LineCompositor
 {
@@ -75,24 +79,15 @@ public sealed class LineCompositor
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sample);
-        ArgumentOutOfRangeException.ThrowIfLessThan(stride, _width * 4);
-        var length = stride * _height;
-        if (target.Length < length)
-        {
-            throw new ArgumentException("The target is smaller than its pixel size.", nameof(target));
-        }
-
-        target[..length].Clear();
+        ValidateBuffer(target, stride, nameof(target));
+        target[..(stride * _height)].Clear();
 
         // The style opacity, the line exit fade and the glitch brightness wobble
         // belong to the whole layer, exactly like the old window-level opacity:
         // they are applied once over the finished buffer so overlapping glyphs
         // never compound the fade.
         var glitch = sample.Glitch;
-        var layerOpacity = Math.Clamp(
-            surfaceOpacity * sample.Opacity * Math.Clamp(glitch.Opacity, 0, 1),
-            0,
-            1);
+        var layerOpacity = LayerOpacity(sample, surfaceOpacity);
         if (!(dpiScale > 0) || !(layerOpacity > 0))
         {
             return;
@@ -101,6 +96,91 @@ public sealed class LineCompositor
         var planeSize = new Size(plan.PlaneWidth, plan.PlaneHeight);
         var planeToWindow = planeToWindowOverride ?? plan.PlaneToWindow;
         fixed (byte* targetPointer = target)
+        {
+            DrawGlyphs(
+                targetPointer,
+                stride,
+                plan,
+                sample,
+                planeSize,
+                planeToWindow,
+                dpiScale,
+                offsetX,
+                offsetY);
+        }
+
+        if (glitch.Active)
+        {
+            // Screen-space passes touch the finished premultiplied line and run
+            // in a fixed order, before the uniform layer fade.
+            ApplyGlitch(target, stride, glitch, dpiScale, whiteMask: false);
+        }
+
+        if (layerOpacity < 1)
+        {
+            ApplyLayerOpacity(target, stride, layerOpacity);
+        }
+    }
+
+    /// <summary>
+    /// Glass-mode twin of <see cref="Render"/>: composites the two software
+    /// layers of one glass frame into caller-provided buffers in a single pass.
+    /// <paramref name="overlay"/> receives the glass shell overlay (outer
+    /// stroke, glow, tint, clear-coat highlight; no opaque fill) and
+    /// <paramref name="mask"/> the white fill-coverage mask. Every glyph quad is
+    /// projected once and drawn into both buffers, and both buffers take the
+    /// same glitch passes and layer fade, so the layers stay registered under
+    /// per-unit pops, 3D poses, mouse parallax, jitter, opacity/fades, glitch
+    /// and exit effects. The overlay output is byte-identical to
+    /// <see cref="Render"/> on the same plan (a glass plan carries the shell as
+    /// its glyph bitmap). The mask output's alpha channel is byte-identical to
+    /// <see cref="Render"/> on a plan built from the mask bitmaps, and it stays
+    /// pure white premultiplied (R = G = B = A) through every pass.
+    /// </summary>
+    /// <param name="mask">Top-down premultiplied BGRA32 fill mask layer.</param>
+    /// <param name="maskStride">Bytes per mask row; at least width * 4.</param>
+    /// <param name="overlay">Top-down premultiplied BGRA32 shell overlay layer.</param>
+    /// <param name="overlayStride">Bytes per overlay row; at least width * 4.</param>
+    /// <remarks>
+    /// The plan must be a glass layout: every glyph (and the translation, when
+    /// present) needs a mask bitmap next to its shell overlay bitmap, and the
+    /// two bitmaps must share the same pixel size. The two targets must not
+    /// alias each other. Invalid plans and buffers throw before either target
+    /// is touched.
+    /// </remarks>
+    public unsafe void RenderGlass(
+        Span<byte> mask,
+        int maskStride,
+        Span<byte> overlay,
+        int overlayStride,
+        LineLayoutPlan plan,
+        LineSample sample,
+        double dpiScale,
+        double surfaceOpacity,
+        int offsetX = 0,
+        int offsetY = 0,
+        Matrix3D? planeToWindowOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(sample);
+        ValidateBuffer(mask, maskStride, nameof(mask));
+        ValidateBuffer(overlay, overlayStride, nameof(overlay));
+        ValidateGlassPlan(plan);
+
+        mask[..(maskStride * _height)].Clear();
+        overlay[..(overlayStride * _height)].Clear();
+
+        var glitch = sample.Glitch;
+        var layerOpacity = LayerOpacity(sample, surfaceOpacity);
+        if (!(dpiScale > 0) || !(layerOpacity > 0))
+        {
+            return;
+        }
+
+        var planeSize = new Size(plan.PlaneWidth, plan.PlaneHeight);
+        var planeToWindow = planeToWindowOverride ?? plan.PlaneToWindow;
+        fixed (byte* maskPointer = mask)
+        fixed (byte* overlayPointer = overlay)
         {
             var count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
             for (var i = 0; i < count; i++)
@@ -117,18 +197,15 @@ public sealed class LineCompositor
                     glyph.Top,
                     glyph.Bitmap.Width,
                     glyph.Bitmap.Height);
-                RenderBitmap(
-                    targetPointer,
-                    stride,
-                    glyph.Bitmap,
-                    bounds,
-                    frame,
-                    planeSize,
-                    planeToWindow,
-                    sample,
-                    dpiScale,
-                    offsetX,
-                    offsetY);
+                if (!TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
+                {
+                    continue;
+                }
+
+                // One projected quad feeds both layers, so the mask and the
+                // overlay share the exact placement, scale and rotation.
+                Draw(overlayPointer, overlayStride, glyph.Bitmap, quad);
+                Draw(maskPointer, maskStride, glyph.Mask!, quad);
             }
 
             // The translation shares the line transform but has its own fade, so
@@ -141,35 +218,171 @@ public sealed class LineCompositor
                     translation.Width,
                     translation.Height);
                 var frame = new GlyphFrame(1, 0, 0, 0, sample.TranslationOpacity, true);
-                RenderBitmap(
-                    targetPointer,
-                    stride,
-                    translation,
-                    bounds,
-                    frame,
-                    planeSize,
-                    planeToWindow,
-                    sample,
-                    dpiScale,
-                    offsetX,
-                    offsetY);
+                if (TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
+                {
+                    Draw(overlayPointer, overlayStride, translation, quad);
+                    Draw(maskPointer, maskStride, plan.TranslationMask!, quad);
+                }
             }
         }
 
         if (glitch.Active)
         {
-            // Screen-space passes touch the finished premultiplied line and run
-            // in a fixed order, before the uniform layer fade.
-            ApplyLineShift(target, stride, ToPixels(glitch.LineShiftDip, dpiScale));
-            ApplySlices(target, stride, glitch.SliceShiftDip, glitch.Seed, dpiScale);
-            ApplyChromaticSplit(target, stride, glitch.RgbSplitDip, dpiScale);
-            ApplyNoise(target, stride, glitch.StaticAmount, glitch.Seed);
-            ApplyScanlines(target, stride, glitch.ScanlineAmount);
+            // The overlay takes the standard pass; the mask takes the same pass
+            // with the colour split re-normalised to a white mask. Line shift,
+            // slices, static and scanlines hit identical pixels in both layers.
+            ApplyGlitch(overlay, overlayStride, glitch, dpiScale, whiteMask: false);
+            ApplyGlitch(mask, maskStride, glitch, dpiScale, whiteMask: true);
         }
 
         if (layerOpacity < 1)
         {
-            ApplyLayerOpacity(target, stride, layerOpacity);
+            ApplyLayerOpacity(overlay, overlayStride, layerOpacity);
+            ApplyLayerOpacity(mask, maskStride, layerOpacity);
+        }
+    }
+
+    private void ValidateBuffer(Span<byte> buffer, int stride, string parameterName)
+    {
+        if (stride < _width * 4)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(stride),
+                stride,
+                "The stride is smaller than the pixel width.");
+        }
+
+        if (buffer.Length < stride * _height)
+        {
+            throw new ArgumentException("The target is smaller than its pixel size.", parameterName);
+        }
+    }
+
+    private static void ValidateGlassPlan(LineLayoutPlan plan)
+    {
+        foreach (var glyph in plan.Glyphs)
+        {
+            if (glyph.Mask is null)
+            {
+                throw new ArgumentException(
+                    "The layout plan has no glass layers; lay the line out in the Glass render mode.",
+                    nameof(plan));
+            }
+
+            if (glyph.Mask.PixelWidth != glyph.Bitmap.PixelWidth
+                || glyph.Mask.PixelHeight != glyph.Bitmap.PixelHeight)
+            {
+                throw new ArgumentException(
+                    "A glass mask and its shell overlay must share the same pixel size.",
+                    nameof(plan));
+            }
+        }
+
+        if (plan.Translation is null)
+        {
+            if (plan.TranslationMask is not null)
+            {
+                throw new ArgumentException(
+                    "A translation mask needs a translation overlay.",
+                    nameof(plan));
+            }
+
+            return;
+        }
+
+        if (plan.TranslationMask is null)
+        {
+            throw new ArgumentException(
+                "The layout plan has no glass mask for its translation.",
+                nameof(plan));
+        }
+
+        if (plan.TranslationMask.PixelWidth != plan.Translation.PixelWidth
+            || plan.TranslationMask.PixelHeight != plan.Translation.PixelHeight)
+        {
+            throw new ArgumentException(
+                "The translation mask and its shell overlay must share the same pixel size.",
+                nameof(plan));
+        }
+    }
+
+    private static double LayerOpacity(LineSample sample, double surfaceOpacity)
+    {
+        // The style opacity, the line exit fade and the glitch brightness wobble
+        // belong to the whole layer, exactly like the old window-level opacity:
+        // they are applied once over the finished buffer so overlapping glyphs
+        // never compound the fade.
+        var glitch = sample.Glitch;
+        return Math.Clamp(
+            surfaceOpacity * sample.Opacity * Math.Clamp(glitch.Opacity, 0, 1),
+            0,
+            1);
+    }
+
+    /// <summary>
+    /// Applies the ordered screen-space glitch passes to one finished
+    /// premultiplied layer. <paramref name="whiteMask"/> keeps a fill mask pure
+    /// white by re-normalising the colour split.
+    /// </summary>
+    private void ApplyGlitch(Span<byte> target, int stride, in GlitchFrame glitch, double dpiScale, bool whiteMask)
+    {
+        ApplyLineShift(target, stride, ToPixels(glitch.LineShiftDip, dpiScale));
+        ApplySlices(target, stride, glitch.SliceShiftDip, glitch.Seed, dpiScale);
+        ApplyChromaticSplit(target, stride, glitch.RgbSplitDip, dpiScale, whiteMask);
+        ApplyNoise(target, stride, glitch.StaticAmount, glitch.Seed);
+        ApplyScanlines(target, stride, glitch.ScanlineAmount);
+    }
+
+    /// <summary>
+    /// Draws one layer's glyphs (and the translation) with the shared quad
+    /// projection: the standard single-layer render path.
+    /// </summary>
+    private unsafe void DrawGlyphs(
+        byte* target,
+        int stride,
+        LineLayoutPlan plan,
+        LineSample sample,
+        Size planeSize,
+        Matrix3D planeToWindow,
+        double dpiScale,
+        int offsetX,
+        int offsetY)
+    {
+        var count = Math.Min(plan.Glyphs.Count, sample.Glyphs.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var frame = sample.Glyphs[i];
+            if (!frame.Visible || !(frame.Opacity > 0))
+            {
+                continue;
+            }
+
+            var glyph = plan.Glyphs[i];
+            var bounds = new Rect(
+                glyph.Left,
+                glyph.Top,
+                glyph.Bitmap.Width,
+                glyph.Bitmap.Height);
+            if (TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
+            {
+                Draw(target, stride, glyph.Bitmap, quad);
+            }
+        }
+
+        // The translation shares the line transform but has its own fade, so
+        // it is drawn as one extra quad with a synthetic frame.
+        if (plan.Translation is { } translation && sample.TranslationOpacity > 0)
+        {
+            var bounds = new Rect(
+                plan.TranslationLeft,
+                plan.TranslationTop,
+                translation.Width,
+                translation.Height);
+            var frame = new GlyphFrame(1, 0, 0, 0, sample.TranslationOpacity, true);
+            if (TryProject(bounds, frame, planeSize, planeToWindow, sample, dpiScale, offsetX, offsetY, out var quad))
+            {
+                Draw(target, stride, translation, quad);
+            }
         }
     }
 
@@ -270,7 +483,7 @@ public sealed class LineCompositor
     /// from the right and green stays put. Alpha becomes the largest of the
     /// three sources so premultiplied colours stay at or below alpha.
     /// </summary>
-    private void ApplyChromaticSplit(Span<byte> target, int stride, double splitDip, double dpiScale)
+    private void ApplyChromaticSplit(Span<byte> target, int stride, double splitDip, double dpiScale, bool whiteMask)
     {
         var shift = ToPixels(splitDip, dpiScale);
         if (shift == 0)
@@ -300,10 +513,22 @@ public sealed class LineCompositor
                 }
 
                 var destination = x * 4;
-                row[destination] = blue;
-                row[destination + 1] = _rowScratch[destination + 1];
-                row[destination + 2] = red;
-                row[destination + 3] = alpha;
+                if (whiteMask)
+                {
+                    // A fill mask stays pure white: the split only widens its
+                    // alpha the same way it widens the overlay's alpha.
+                    row[destination] = alpha;
+                    row[destination + 1] = alpha;
+                    row[destination + 2] = alpha;
+                    row[destination + 3] = alpha;
+                }
+                else
+                {
+                    row[destination] = blue;
+                    row[destination + 1] = _rowScratch[destination + 1];
+                    row[destination + 2] = red;
+                    row[destination + 3] = alpha;
+                }
             }
         }
     }
@@ -399,32 +624,36 @@ public sealed class LineCompositor
         }
     }
 
-    private unsafe void RenderBitmap(
-        byte* target,
-        int stride,
-        GlyphBitmap bitmap,
+    /// <summary>
+    /// Projects one glyph (or translation) quad into device pixels with the
+    /// per-glyph, line and plane transforms, adding the surface offset. False
+    /// when the frame is hidden, fully transparent or a corner lands at or
+    /// behind the camera (so glyphs are skipped instead of dividing by a
+    /// negative W).
+    /// </summary>
+    private static bool TryProject(
         Rect bounds,
-        GlyphFrame frame,
+        in GlyphFrame frame,
         Size planeSize,
         Matrix3D planeToWindow,
         LineSample line,
         double dpiScale,
         int offsetX,
-        int offsetY)
+        int offsetY,
+        out ScreenQuad quad)
     {
-        var quad = GlyphQuad.Project(planeToWindow, bounds, frame, planeSize, line, dpiScale);
-        var opacity = Math.Clamp(quad.Opacity, 0, 1);
-        if (!quad.IsValid || !(opacity > 0))
+        var projected = GlyphQuad.Project(planeToWindow, bounds, frame, planeSize, line, dpiScale);
+        var opacity = Math.Clamp(projected.Opacity, 0, 1);
+        if (!projected.IsValid || !(opacity > 0))
         {
-            // A corner at or behind the camera cannot be projected, so skip the
-            // glyph instead of dividing by a negative W.
-            return;
+            quad = default;
+            return false;
         }
 
-        var topLeft = quad.TopLeft;
-        var topRight = quad.TopRight;
-        var bottomRight = quad.BottomRight;
-        var bottomLeft = quad.BottomLeft;
+        var topLeft = projected.TopLeft;
+        var topRight = projected.TopRight;
+        var bottomRight = projected.BottomRight;
+        var bottomLeft = projected.BottomLeft;
         if (offsetX != 0 || offsetY != 0)
         {
             // The surface adds a transparent border around the content, so the
@@ -435,8 +664,12 @@ public sealed class LineCompositor
             bottomLeft = new Point(bottomLeft.X + offsetX, bottomLeft.Y + offsetY);
         }
 
-        Draw(target, stride, bitmap, topLeft, topRight, bottomRight, bottomLeft, opacity);
+        quad = new ScreenQuad(topLeft, topRight, bottomRight, bottomLeft, opacity);
+        return true;
     }
+
+    private unsafe void Draw(byte* target, int stride, GlyphBitmap source, in ScreenQuad quad) =>
+        Draw(target, stride, source, quad.TopLeft, quad.TopRight, quad.BottomRight, quad.BottomLeft, quad.Opacity);
 
     private unsafe void Draw(
         byte* target,
@@ -776,6 +1009,14 @@ public sealed class LineCompositor
             (a * e - b * d) * inv);
         return true;
     }
+
+    /// <summary>Device-pixel destination quad of one bitmap plus its opacity.</summary>
+    private readonly record struct ScreenQuad(
+        Point TopLeft,
+        Point TopRight,
+        Point BottomRight,
+        Point BottomLeft,
+        double Opacity);
 
     private readonly record struct Homography(
         double A,

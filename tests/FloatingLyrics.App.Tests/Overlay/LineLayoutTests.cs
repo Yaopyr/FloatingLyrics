@@ -5,6 +5,7 @@ using FloatingLyrics.App.Overlay;
 using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 
 namespace FloatingLyrics.App.Tests.Overlay;
 
@@ -866,6 +867,91 @@ public class LineLayoutTests
         Assert.Equal(0.8, plan.TranslationOpacity, 6);
         Assert.True(plan.TranslationLeft >= plan.PlaneMarginX);
         AssertContentCornersInside(plan);
+    }
+
+    [StaFact]
+    public void GlassLayout_UsesShellAndMaskLayers_WithIdenticalGeometryToStandard()
+    {
+        var animation = CreateAnimation(
+            perspective3D: true,
+            floatAmplitude: 4,
+            shakeAmplitude: 1,
+            jitterPixels: 3,
+            jitterDegrees: 5);
+        var translation = new TranslationStyle(0.55, 0.85);
+        var standardStyle = CreateStyle() with { OutlineThickness = 2, GlowStrength = 0.6 };
+        var glassStyle = standardStyle with
+        {
+            Material = GlyphMaterial.Acrylic,
+            MaterialStrength = 0.6,
+            RenderMode = GlyphRenderMode.Glass,
+            Recipe = GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.6),
+        };
+
+        var cache = new GlyphBitmapCache();
+        LineLayoutPlan Build(LineStyle style) => LineLayoutBuilder.Build(
+            CreateLine("你好", "翻译"),
+            style,
+            cache,
+            animation,
+            translation,
+            new TextMeasurer(),
+            new Random(1234),
+            motionAllowed: true);
+
+        var standard = Build(standardStyle);
+        var glass = Build(glassStyle);
+
+        // Same geometry: the glass layers must land exactly where the normal
+        // composite lands.
+        Assert.Equal(standard.Glyphs.Count, glass.Glyphs.Count);
+        Assert.Equal(2, glass.Glyphs.Count);
+        Assert.Equal(standard.LayoutWidth, glass.LayoutWidth, 9);
+        Assert.Equal(standard.LayoutHeight, glass.LayoutHeight, 9);
+        Assert.Equal(standard.PlaneWidth, glass.PlaneWidth, 9);
+        Assert.Equal(standard.PlaneHeight, glass.PlaneHeight, 9);
+        Assert.Equal(standard.PlaneMarginX, glass.PlaneMarginX, 9);
+        Assert.Equal(standard.PlaneMarginY, glass.PlaneMarginY, 9);
+        Assert.Equal(standard.TextureScale, glass.TextureScale, 9);
+        Assert.Equal(standard.ContentSize.Width, glass.ContentSize.Width, 9);
+        Assert.Equal(standard.ContentSize.Height, glass.ContentSize.Height, 9);
+        Assert.Equal(standard.TranslationLeft, glass.TranslationLeft, 9);
+        Assert.Equal(standard.TranslationTop, glass.TranslationTop, 9);
+        for (var i = 0; i < standard.Glyphs.Count; i++)
+        {
+            var expected = standard.Glyphs[i];
+            var actual = glass.Glyphs[i];
+            Assert.Equal(expected.Left, actual.Left, 9);
+            Assert.Equal(expected.Top, actual.Top, 9);
+            Assert.Equal(expected.RestingRotation, actual.RestingRotation, 9);
+            Assert.Equal(expected.Bitmap.PixelWidth, actual.Bitmap.PixelWidth);
+            Assert.Equal(expected.Bitmap.PixelHeight, actual.Bitmap.PixelHeight);
+            Assert.Equal(expected.Bitmap.Width, actual.Bitmap.Width, 9);
+            Assert.Equal(expected.Bitmap.Height, actual.Bitmap.Height, 9);
+        }
+
+        // Standard plans carry no glass layers; glass plans carry a mask for
+        // every glyph and for the translation, sized exactly like the overlay.
+        Assert.False(standard.HasGlassLayers);
+        Assert.All(standard.Glyphs, glyph => Assert.Null(glyph.Mask));
+        Assert.Null(standard.TranslationMask);
+        Assert.True(glass.HasGlassLayers);
+        Assert.NotNull(glass.Translation);
+        Assert.NotNull(glass.TranslationMask);
+        Assert.Equal(glass.Translation!.PixelWidth, glass.TranslationMask!.PixelWidth);
+        Assert.Equal(glass.Translation.PixelHeight, glass.TranslationMask.PixelHeight);
+        foreach (var glyph in glass.Glyphs)
+        {
+            Assert.NotNull(glyph.Mask);
+            Assert.Equal(glyph.Bitmap.PixelWidth, glyph.Mask!.PixelWidth);
+            Assert.Equal(glyph.Bitmap.PixelHeight, glyph.Mask.PixelHeight);
+        }
+
+        // The overlay bitmap is the shell layer, not the opaque composite.
+        Assert.NotEqual(standard.Glyphs[0].Bitmap.Pixels, glass.Glyphs[0].Bitmap.Pixels);
+        Assert.NotEqual(standard.Glyphs[0].Bitmap.Pixels, glass.Glyphs[0].Mask!.Pixels);
+        Assert.NotEqual(standard.Translation!.Pixels, glass.Translation.Pixels);
+        Assert.NotEqual(standard.Translation.Pixels, glass.TranslationMask.Pixels);
     }
 
     [StaFact]

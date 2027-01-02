@@ -791,6 +791,388 @@ public class StageRendererTests
         Assert.Equal(0, target[(1 * 2 + 0) * 4 + 2]);
     }
 
+    // ---- Synthetic stage backdrop + glass preview (ticket #44) ----
+
+    [StaFact]
+    public void MaterialPreview_ShowsTheSyntheticBackdropOnlyWhileAMaterialIsActive()
+    {
+        using var renderer = CreateFullRenderer();
+        var standard = RenderHoldFrame(renderer, CreateGlassConfig(GlyphMaterial.Standard, 0.5));
+
+        // Standard keeps the transparent stage backdrop.
+        Assert.True(CountTransparent(standard) > 100_000, "The Standard stage must keep its transparent backdrop.");
+
+        // Zero strength equals Standard byte for byte: no backdrop, no glass.
+        var zero = RenderHoldFrame(renderer, CreateGlassConfig(GlyphMaterial.Acrylic, 0));
+        Assert.Equal(standard, zero);
+
+        foreach (var material in new[] { GlyphMaterial.Acrylic, GlyphMaterial.Frosted })
+        {
+            var glass = RenderHoldFrame(renderer, CreateGlassConfig(material, 0.5));
+
+            // The whole stage shows an opaque synthetic backdrop.
+            Assert.Equal(0, CountTransparent(glass));
+            Assert.All(EnumerateAlphas(glass), alpha => Assert.Equal(255, alpha));
+
+            // ... and it is colourful, not a flat fill.
+            var distinct = new HashSet<int>();
+            for (var y = 0; y < FullHeight; y += 16)
+            {
+                for (var x = 0; x < StageRenderer.VirtualWidth; x += 16)
+                {
+                    var index = (y * StageRenderer.VirtualWidth + x) * 4;
+                    distinct.Add((glass[index] >> 3) | ((glass[index + 1] >> 3) << 5) | ((glass[index + 2] >> 3) << 10));
+                }
+            }
+
+            Assert.True(distinct.Count > 30, $"Expected a colourful backdrop, found only {distinct.Count} coarse colours.");
+        }
+    }
+
+    [StaFact]
+    public void MaterialPreview_BackgroundAnimatesWithRenderTime()
+    {
+        // Opacity 0 closes the fill so the frame is the bare synthetic backdrop.
+        var config = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, fontSize: 48);
+        config.Appearance.Opacity = 0;
+        using var renderer = CreateFullRenderer();
+        renderer.Rebuild(config);
+        var region = SlotRegion(renderer, pad: 24);
+        var frame0 = new byte[FullStride * FullHeight];
+        var frame2 = new byte[FullStride * FullHeight];
+
+        Assert.True(renderer.RenderFrame(TimeSpan.Zero, 0, frame0, FullStride));
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(2), 0, frame2, FullStride));
+
+        // The slow animation moved the backdrop between the two instants.
+        Assert.True(
+            CountDifferentPixels(frame0, frame2, region) > 2000,
+            "Expected the synthetic backdrop to move with render time.");
+
+        // Re-rendering the same instant reproduces the same backdrop exactly.
+        var again = new byte[FullStride * FullHeight];
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(2), 0, again, FullStride));
+        Assert.True(FramesEqualInRegion(frame2, again, region), "The backdrop must be a pure function of render time.");
+    }
+
+    [StaFact]
+    public void MaterialPreview_DiffersAcrossMaterialStrengthAndCoverTint()
+    {
+        using var renderer = CreateFullRenderer();
+        var acrylic50 = RenderHoldFrame(renderer, CreateGlassConfig(GlyphMaterial.Acrylic, 0.5));
+        var region = SlotRegion(renderer);
+        var acrylic100 = RenderHoldFrame(renderer, CreateGlassConfig(GlyphMaterial.Acrylic, 1.0));
+        var frosted50 = RenderHoldFrame(renderer, CreateGlassConfig(GlyphMaterial.Frosted, 0.5));
+        var frosted100 = RenderHoldFrame(renderer, CreateGlassConfig(GlyphMaterial.Frosted, 1.0));
+
+        AssertRegionDiffers(acrylic50, acrylic100, region, "acrylic 50% vs 100%");
+        AssertRegionDiffers(frosted50, frosted100, region, "frosted 50% vs 100%");
+        AssertRegionDiffers(acrylic50, frosted50, region, "acrylic vs frosted at 50%");
+        AssertRegionDiffers(acrylic100, frosted100, region, "acrylic vs frosted at 100%");
+
+        // Cover tint: the glass fill and shell take the cover palette colours.
+        var source = new CoverPaletteSource { Current = PaletteA };
+        using var tintRenderer = CreateFullRenderer(source);
+        var tintConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.6, singleColor: "#123456");
+        tintConfig.Appearance.CoverTint = true;
+        var frameA = RenderHoldFrame(tintRenderer, tintConfig);
+        var tintRegion = SlotRegion(tintRenderer);
+        var popped = tintRenderer.FirstLinePoppedUnits;
+
+        var manualConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.6, singleColor: "#123456");
+        var manual = RenderHoldFrame(renderer, manualConfig);
+        AssertRegionDiffers(frameA, manual, tintRegion, "cover palette vs manual colour");
+
+        source.Current = PaletteB;
+        var frameB = RenderHoldFrame(tintRenderer, tintConfig, preservePlayback: true);
+        Assert.Equal(popped, tintRenderer.FirstLinePoppedUnits);
+        AssertRegionDiffers(frameA, frameB, tintRegion, "cover palette A vs palette B");
+        AssertPremultiplied(frameB);
+
+        // Random colour paints each unit with its own palette tint, so the
+        // glass frame changes with the colour mode as well.
+        var randomConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.6, singleColor: "#123456");
+        randomConfig.Appearance.ColorMode = ColorMode.RandomColor;
+        randomConfig.Appearance.Palette = PalettePreset.Neon;
+        var random = RenderHoldFrame(renderer, randomConfig);
+        AssertRegionDiffers(manual, random, tintRegion, "single colour vs random colour");
+    }
+
+    [StaFact]
+    public void MaterialPreview_CheckerBackdrop_IsVisiblyBlurredThroughTheGlassFill()
+    {
+        // Opacity 0 gives the bare, sharp checker backdrop at the same layout
+        // and instant as the glass frame, so the glass pixels are exactly the
+        // pixels that differ from the backdrop.
+        var backdropConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, fontSize: 72);
+        backdropConfig.Appearance.Opacity = 0;
+
+        using var backdropRenderer = CreateFullRenderer();
+        var backdrop = RenderHoldFrame(backdropRenderer, backdropConfig);
+        var backdropRegion = SlotRegion(backdropRenderer, pad: 4);
+
+        var contrasts = new Dictionary<string, double>();
+        foreach (var material in new[] { GlyphMaterial.Acrylic, GlyphMaterial.Frosted })
+        {
+            foreach (var strength in new[] { 0.5, 1.0 })
+            {
+                using var renderer = CreateFullRenderer();
+                var frame = RenderHoldFrame(renderer, CreateGlassConfig(material, strength, fontSize: 72));
+                var region = SlotRegion(renderer, pad: 4);
+                Assert.Equal(backdropRegion, region);
+
+                var (glassContrast, backdropContrast, changed, bright, dark) = MeasureCheckerContrast(frame, backdrop, region);
+                _output.WriteLine($"{material} @ {strength:P0}: glass contrast {glassContrast:F1}, backdrop contrast {backdropContrast:F1}, glass pixels {changed} (bright {bright}, dark {dark})");
+
+                Assert.True(changed > 1000, $"{material} @ {strength:P0}: expected glass fill pixels, found {changed}.");
+                Assert.True(bright > 100 && dark > 100, $"{material} @ {strength:P0}: expected the fill interior to cover both checker tones, got bright {bright}, dark {dark}.");
+                Assert.True(backdropContrast > 40, $"Expected a high-contrast checker backdrop, got {backdropContrast:F1}.");
+
+                // The glass fill blurs the checker: the tonal contrast inside
+                // the fill drops far below the sharp backdrop, yet some
+                // texture stays visible.
+                Assert.True(
+                    glassContrast < backdropContrast * 0.3,
+                    $"{material} @ {strength:P0}: the checker is not visibly blurred through the glass ({glassContrast:F1} vs {backdropContrast:F1}).");
+                Assert.True(glassContrast > 0.1, $"{material} @ {strength:P0}: the glass fill flattened the backdrop completely ({glassContrast:F1}).");
+                contrasts[$"{material}-{strength}"] = glassContrast;
+            }
+        }
+
+        // Acrylic is the clearer glass (lighter blur keeps more of the
+        // checker); frosted is the heavier blur. Stronger strength blurs more.
+        Assert.True(
+            contrasts["Acrylic-0.5"] > contrasts["Frosted-0.5"] * 2,
+            $"Expected acrylic to keep more backdrop contrast than frosted: acrylic {contrasts["Acrylic-0.5"]:F1}, frosted {contrasts["Frosted-0.5"]:F1}.");
+        Assert.True(
+            contrasts["Acrylic-1"] > contrasts["Frosted-1"] * 2,
+            $"Expected acrylic to keep more backdrop contrast than frosted at 100%: acrylic {contrasts["Acrylic-1"]:F1}, frosted {contrasts["Frosted-1"]:F1}.");
+        Assert.True(
+            contrasts["Acrylic-0.5"] > contrasts["Acrylic-1"] * 2,
+            $"Expected acrylic to blur more at 100% than at 50%: {contrasts["Acrylic-0.5"]:F1} vs {contrasts["Acrylic-1"]:F1}.");
+        Assert.True(
+            contrasts["Frosted-0.5"] > contrasts["Frosted-1"],
+            $"Expected frosted to blur more at 100% than at 50%: {contrasts["Frosted-0.5"]:F1} vs {contrasts["Frosted-1"]:F1}.");
+    }
+
+    [StaFact]
+    public void MaterialPreview_KeepsPlaybackAndRebuildsOnMaterialAndStrengthChange()
+    {
+        var config = CreateGlassConfig(GlyphMaterial.Standard, 0.5);
+        using var renderer = CreateFullRenderer();
+        var standard = RenderHoldFrame(renderer, config);
+        var region = SlotRegion(renderer);
+        var popped = renderer.FirstLinePoppedUnits;
+        Assert.True(popped > 2, "The test needs a line that has finished popping.");
+
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.5;
+        var acrylic50 = RenderHoldFrame(renderer, config, preservePlayback: true);
+        Assert.Equal(popped, renderer.FirstLinePoppedUnits);
+        AssertRegionDiffers(standard, acrylic50, region, "standard vs acrylic 50%");
+        AssertPremultiplied(acrylic50);
+
+        config.Appearance.MaterialStrength = 1.0;
+        var acrylic100 = RenderHoldFrame(renderer, config, preservePlayback: true);
+        Assert.Equal(popped, renderer.FirstLinePoppedUnits);
+        AssertRegionDiffers(acrylic50, acrylic100, region, "acrylic 50% vs 100%");
+        AssertPremultiplied(acrylic100);
+
+        config.Appearance.Material = GlyphMaterial.Frosted;
+        var frosted100 = RenderHoldFrame(renderer, config, preservePlayback: true);
+        Assert.Equal(popped, renderer.FirstLinePoppedUnits);
+        AssertRegionDiffers(acrylic100, frosted100, region, "acrylic vs frosted at 100%");
+        AssertPremultiplied(frosted100);
+    }
+
+    private static StageRenderer CreateFullRenderer(ICoverPaletteSource? source = null) =>
+        new(StageRenderer.VirtualWidth, StageRenderer.VirtualHeight, _ => { }, coverPaletteSource: source);
+
+    /// <summary>
+    /// A flat-ish, motionless glass-preview configuration: one line, no float,
+    /// shake or jitter, no outline or glow (so the only ink outside the fill
+    /// mask is the shell tint) and the requested material. The 3D layout stays
+    /// on so the slot's visible rect is well defined on the stage.
+    /// </summary>
+    private static AppConfig CreateGlassConfig(
+        GlyphMaterial material,
+        double strength,
+        string singleColor = "#FFFFFF",
+        double fontSize = 64)
+    {
+        var config = AppConfig.CreateDefault();
+        config.Layout.MaxVisibleLines = 1;
+        config.Animation.FloatAmplitude = 0;
+        config.Animation.ShakeAmplitude = 0;
+        config.Animation.JitterPixels = 0;
+        config.Animation.JitterDegrees = 0;
+        config.Appearance.FontSize = fontSize;
+        config.Appearance.OutlineEnabled = false;
+        config.Appearance.GlowStrength = 0;
+        config.Appearance.ColorMode = ColorMode.SingleColor;
+        config.Appearance.SingleColor = singleColor;
+        config.Appearance.Material = material;
+        config.Appearance.MaterialStrength = strength;
+        return config;
+    }
+
+    /// <summary>Rebuilds, then renders the resting hold-phase frame at 5.5 s.</summary>
+    private static byte[] RenderHoldFrame(StageRenderer renderer, AppConfig config, bool preservePlayback = false)
+    {
+        renderer.Rebuild(config, preservePlayback);
+        var buffer = new byte[FullStride * FullHeight];
+        renderer.RenderFrame(TimeSpan.Zero, 0, buffer, FullStride);
+        Assert.True(renderer.RenderFrame(TimeSpan.FromSeconds(5.5), 0, buffer, FullStride));
+        return buffer;
+    }
+
+    /// <summary>
+    /// The line's visible rect on the stage, padded and clipped. A degraded
+    /// frame keeps the rest of the stage from the previous frame but always
+    /// refreshes the redrawn line's own rectangle, so frame comparisons are
+    /// made inside this region.
+    /// </summary>
+    private static (int Left, int Top, int Right, int Bottom) SlotRegion(StageRenderer renderer, int pad = 12)
+    {
+        var rect = renderer.VisibleRectOfSlot(0);
+        Assert.True(rect.Width > 0 && rect.Height > 0, "The glass test configuration must keep the 3D layout for a visible rect.");
+        return (
+            Math.Clamp((int)Math.Floor(rect.Left) - pad, 0, StageRenderer.VirtualWidth),
+            Math.Clamp((int)Math.Floor(rect.Top) - pad, 0, StageRenderer.VirtualHeight),
+            Math.Clamp((int)Math.Ceiling(rect.Right) + pad, 0, StageRenderer.VirtualWidth),
+            Math.Clamp((int)Math.Ceiling(rect.Bottom) + pad, 0, StageRenderer.VirtualHeight));
+    }
+
+    private static int CountTransparent(byte[] buffer)
+    {
+        var count = 0;
+        for (var index = 3; index < buffer.Length; index += 4)
+        {
+            if (buffer[index] == 0)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static void AssertPremultiplied(byte[] buffer)
+    {
+        for (var index = 0; index < buffer.Length; index += 4)
+        {
+            var alpha = buffer[index + 3];
+            Assert.True(
+                buffer[index] <= alpha && buffer[index + 1] <= alpha && buffer[index + 2] <= alpha,
+                $"Stage pixel {index / 4} is not premultiplied: B={buffer[index]} G={buffer[index + 1]} R={buffer[index + 2]} A={alpha}.");
+        }
+    }
+
+    private static int CountDifferentPixels(byte[] first, byte[] second, (int Left, int Top, int Right, int Bottom) region)
+    {
+        var changed = 0;
+        for (var y = region.Top; y < region.Bottom; y++)
+        {
+            for (var x = region.Left; x < region.Right; x++)
+            {
+                var index = (y * StageRenderer.VirtualWidth + x) * 4;
+                if (first[index] != second[index]
+                    || first[index + 1] != second[index + 1]
+                    || first[index + 2] != second[index + 2]
+                    || first[index + 3] != second[index + 3])
+                {
+                    changed++;
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    private static bool FramesEqualInRegion(byte[] first, byte[] second, (int Left, int Top, int Right, int Bottom) region) =>
+        CountDifferentPixels(first, second, region) == 0;
+
+    private static void AssertRegionDiffers(byte[] first, byte[] second, (int Left, int Top, int Right, int Bottom) region, string what)
+    {
+        var changed = CountDifferentPixels(first, second, region);
+        Assert.True(changed > 200, $"Expected the stage frame to change for {what}, only {changed} pixels differ.");
+    }
+
+    private static double Luma(byte[] buffer, int index) =>
+        0.114 * buffer[index] + 0.587 * buffer[index + 1] + 0.299 * buffer[index + 2];
+
+    /// <summary>
+    /// Measures the checker contrast seen in the glass pixels: the pixels that
+    /// differ from the bare backdrop are the fill; within them the backdrop's
+    /// bright and dark checker cells are separated by luma in the glass frame
+    /// and in the backdrop itself.
+    /// </summary>
+    private static (double GlassContrast, double BackdropContrast, int Changed, int Bright, int Dark) MeasureCheckerContrast(
+        byte[] frame,
+        byte[] backdrop,
+        (int Left, int Top, int Right, int Bottom) region)
+    {
+        bool Changed(int x, int y)
+        {
+            var index = (y * StageRenderer.VirtualWidth + x) * 4;
+            return frame[index] != backdrop[index]
+                || frame[index + 1] != backdrop[index + 1]
+                || frame[index + 2] != backdrop[index + 2];
+        }
+
+        double brightGlass = 0, darkGlass = 0, brightBackdrop = 0, darkBackdrop = 0;
+        int bright = 0, dark = 0, changedPixels = 0;
+        for (var y = region.Top + 1; y < region.Bottom - 1; y++)
+        {
+            for (var x = region.Left + 1; x < region.Right - 1; x++)
+            {
+                if (!Changed(x, y))
+                {
+                    continue;
+                }
+
+                changedPixels++;
+
+                // Only the fill interior counts: pixels whose whole 3x3
+                // neighbourhood is covered by glass. The anti-aliased rim of a
+                // stroke blends with the sharp stage backdrop, which would
+                // otherwise dominate the smaller the glyph is.
+                if (!Changed(x - 1, y) || !Changed(x + 1, y) || !Changed(x, y - 1) || !Changed(x, y + 1))
+                {
+                    continue;
+                }
+
+                var index = (y * StageRenderer.VirtualWidth + x) * 4;
+                var backgroundLuma = Luma(backdrop, index);
+                var glassLuma = Luma(frame, index);
+                if (backgroundLuma >= 130)
+                {
+                    bright++;
+                    brightBackdrop += backgroundLuma;
+                    brightGlass += glassLuma;
+                }
+                else if (backgroundLuma <= 90)
+                {
+                    dark++;
+                    darkBackdrop += backgroundLuma;
+                    darkGlass += glassLuma;
+                }
+            }
+        }
+
+        if (bright == 0 || dark == 0)
+        {
+            return (0, 0, changedPixels, bright, dark);
+        }
+
+        return (
+            brightGlass / bright - darkGlass / dark,
+            brightBackdrop / bright - darkBackdrop / dark,
+            changedPixels,
+            bright,
+            dark);
+    }
+
     /// <summary>
     /// One flat, motionless line whose glyph fill is the only colour change:
     /// 3D and glow are off so opaque glyph pixels keep the palette colour, and

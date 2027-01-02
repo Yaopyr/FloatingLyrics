@@ -24,13 +24,20 @@ namespace FloatingLyrics.App.Overlay;
 /// proportion to the material strength, so the glow's inner white-hot band
 /// gives way to the material smoothly instead of jumping the moment the
 /// strength leaves zero: 1% is only a slight tint and 100% is the full
-/// material fill. This ticket bakes the <see cref="GlyphRenderMode.MaterialFallback"/>
-/// look and routes <see cref="GlyphRenderMode.Glass"/> through the same clean
-/// fallback until the glass layers land: a smooth tinted/matte translucent
-/// fill (alpha follows coverage times the recipe opacity only — no per-pixel
-/// alpha noise and no pinholes), a directional top/left micro-highlight from
-/// the coverage gradient (no 360° rim, no dirty inner rim darkening) and very
-/// light deterministic grain that only perturbs the colour channels.
+/// material fill. The <see cref="GlyphRenderMode.MaterialFallback"/> look is a
+/// smooth tinted/matte translucent fill (alpha follows coverage times the
+/// recipe opacity only — no per-pixel alpha noise and no pinholes), a
+/// directional top/left micro-highlight from the coverage gradient (no 360°
+/// rim, no dirty inner rim darkening) and very light deterministic grain that
+/// only perturbs the colour channels. <see cref="GlyphRenderMode.Glass"/> is
+/// rendered from two dedicated software layers instead of the composite bake
+/// (ADR-0014): <see cref="GlyphBitmapLayer.FillMask"/> is the fill coverage
+/// only (white premultiplied mask) and <see cref="GlyphBitmapLayer.Shell"/> is
+/// the overlay with the outer stroke, glow, glass tint, directional clear-coat
+/// highlight and light grain; both share the composite geometry so overlays
+/// align pixel for pixel. A Composite request for a Glass style still returns
+/// the clean fallback bake as a defensive composite, but the glass render path
+/// never draws it.
 /// </summary>
 public sealed class GlyphBitmapCache
 {
@@ -92,6 +99,33 @@ public sealed class GlyphBitmapCache
     // Salt folded into the grain seed so frosted grain differs from acrylic
     // grain for the same text and style.
     private const uint FrostedSeedSalt = 0x9E3779B9u;
+
+    // ---- Glass software layers (ADR-0014, ticket #44) ----
+    // The fill mask is the fill coverage only. The shell is the overlay that
+    // sits above the real glass fill: the outer half of the outline stroke,
+    // the glow halo, a semi-transparent glass tint of the glyph colour with a
+    // top/left clear-coat highlight and very light grain. The shell never
+    // carries an opaque fill; its interior stays well below opaque.
+
+    // The tint alpha is a share of the recipe tint opacity so the overlay is a
+    // light film on top of the glass fill (the fill itself is tinted by the
+    // compositor/effect graph). Keeps the interior around 0.28 (acrylic) and
+    // 0.49 (frosted) alpha at full strength.
+    private const double ShellTintOpacityScale = 0.70;
+
+    // White mix scales for the haze/luminosity layer and the clear-coat sheen.
+    private const double ShellHazeWhiteMix = 0.45;
+    private const double ShellSheenWhiteMix = 0.60;
+
+    // Extra alpha the directional clear-coat adds on top of the tint, scaled
+    // by the recipe specular highlight.
+    private const double ShellSheenAlphaScale = 0.40;
+
+    // Colour-only grain amplitude scale (multiplied by the recipe noise opacity).
+    private const double ShellGrainScale = 0.6;
+
+    // Salt so the shell grain never coincides with the fallback grain.
+    private const uint ShellSeedSalt = 0x85EBCA6Bu;
 
     /// <summary>Folds the glyph text and style into a deterministic grain seed.</summary>
     private static uint MaterialSeed(string text, GlyphStyle style)
@@ -165,10 +199,15 @@ public sealed class GlyphBitmapCache
     public GlyphBitmap Get(string text, GlyphStyle style) => Get(text, style, GlyphBitmapLayer.Composite);
 
     /// <summary>
-    /// Gets the baked bitmap for one layer of a glyph. Only
-    /// <see cref="GlyphBitmapLayer.Composite"/> is baked today; the reserved
-    /// glass layers throw <see cref="NotSupportedException"/> instead of ever
-    /// returning the composite bake, so their cache entries stay isolated.
+    /// Gets the baked bitmap for one layer of a glyph.
+    /// <see cref="GlyphBitmapLayer.Composite"/> is the complete standard or
+    /// material-fallback glyph. <see cref="GlyphBitmapLayer.FillMask"/> is the
+    /// white fill-coverage mask and <see cref="GlyphBitmapLayer.Shell"/> is the
+    /// glass overlay layer; both use the exact geometry (padding, pixel size,
+    /// DPI) of the composite bake for the same text and style, so overlays line
+    /// up with the normal render pixel for pixel. The cache key includes the
+    /// layer, material, strength, render mode and colour, so no two variants
+    /// share an entry.
     /// </summary>
     public GlyphBitmap Get(string text, GlyphStyle style, GlyphBitmapLayer layer)
     {
@@ -228,12 +267,6 @@ public sealed class GlyphBitmapCache
 
     private GlyphBitmap Render(string text, GlyphStyle style, GlyphBitmapLayer layer)
     {
-        if (layer != GlyphBitmapLayer.Composite)
-        {
-            throw new NotSupportedException(
-                $"Glyph layer {layer} is reserved for the glass layers and is not baked yet.");
-        }
-
         var metrics = _measurer.Measure(text, style);
         var padding = ComputePadding(style);
         var widthDip = Math.Max(1, metrics.Width + padding * 2);
@@ -242,6 +275,30 @@ public sealed class GlyphBitmapCache
         var pixelWidth = Math.Max(1, (int)Math.Ceiling(widthDip * dpi));
         var pixelHeight = Math.Max(1, (int)Math.Ceiling(heightDip * dpi));
 
+        // Every layer shares the same padding, pixel size and DPI, so a glass
+        // overlay and its mask land on exactly the composite glyph geometry.
+        return layer switch
+        {
+            GlyphBitmapLayer.FillMask => BakeFillMask(text, style, pixelWidth, pixelHeight, padding, dpi),
+            GlyphBitmapLayer.Shell => BakeShell(text, style, pixelWidth, pixelHeight, padding, dpi),
+            _ => BakeComposite(text, style, pixelWidth, pixelHeight, padding, dpi),
+        };
+    }
+
+    /// <summary>
+    /// Bakes the complete standard or material-fallback glyph. Glass styles
+    /// still get the clean material fallback here as a defensive composite
+    /// (the real glass render path uses <see cref="GlyphBitmapLayer.FillMask"/>
+    /// and <see cref="GlyphBitmapLayer.Shell"/> instead).
+    /// </summary>
+    private GlyphBitmap BakeComposite(
+        string text,
+        GlyphStyle style,
+        int pixelWidth,
+        int pixelHeight,
+        double padding,
+        double dpi)
+    {
         var baseLayer = RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: false, includeStroke: true);
         var basePixels = CopyPixels(baseLayer, pixelWidth, pixelHeight);
         float[]? fillCoverage = null;
@@ -266,8 +323,9 @@ public sealed class GlyphBitmapCache
         // render mode (Glass or MaterialFallback) a positive strength blends
         // the clean fallback fill over the standard result, so the glow band
         // and outline fade into the material smoothly rather than being
-        // overwritten the moment the strength leaves zero. Glass is routed
-        // through the same clean fallback until the real glass layers land.
+        // overwritten the moment the strength leaves zero. A Glass style gets
+        // the same fallback bake here only as a defensive composite; the glass
+        // render path uses the FillMask and Shell layers instead.
         var material = style.Material;
         var materialStrength = MaterialStrengthOf(style);
         if (style.RenderMode != GlyphRenderMode.Standard
@@ -300,6 +358,208 @@ public sealed class GlyphBitmapCache
                 pixelWidth,
                 pixelHeight,
                 dpi);
+        }
+
+        return new GlyphBitmap(pixels, pixelWidth, pixelHeight, pixelWidth / dpi, pixelHeight / dpi);
+    }
+
+    /// <summary>
+    /// Bakes the glass fill mask: the fill geometry's coverage only, as
+    /// premultiplied white (R = G = B = A = coverage). No glyph colour, no
+    /// outline stroke, no glow and no material effect; the same padding, pixel
+    /// size and DPI as the composite bake keep the mask aligned with every
+    /// other glyph layer.
+    /// </summary>
+    private static GlyphBitmap BakeFillMask(
+        string text,
+        GlyphStyle style,
+        int pixelWidth,
+        int pixelHeight,
+        double padding,
+        double dpi)
+    {
+        var fillCoverage = ExtractCoverage(
+            RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: false),
+            pixelWidth,
+            pixelHeight);
+        var pixels = new byte[pixelWidth * pixelHeight * 4];
+        for (var i = 0; i < fillCoverage.Length; i++)
+        {
+            var alpha = ToByte(Math.Clamp(fillCoverage[i], 0f, 1f));
+            var index = i * 4;
+            pixels[index] = alpha;
+            pixels[index + 1] = alpha;
+            pixels[index + 2] = alpha;
+            pixels[index + 3] = alpha;
+        }
+
+        return new GlyphBitmap(pixels, pixelWidth, pixelHeight, pixelWidth / dpi, pixelHeight / dpi);
+    }
+
+    /// <summary>
+    /// The recipe the glass shell uses: the resolved style recipe when present,
+    /// otherwise the policy recipe for the style's material and strength. A
+    /// Standard style carries the zero recipe and gets outline + glow only.
+    /// </summary>
+    private static GlyphMaterialRecipe ShellRecipe(GlyphStyle style)
+    {
+        if (style.Recipe != GlyphMaterialRecipe.None)
+        {
+            return style.Recipe;
+        }
+
+        var strength = MaterialStrengthOf(style);
+        return style.Material is GlyphMaterial.Acrylic or GlyphMaterial.Frosted && strength > 0
+            ? GlyphMaterialPolicy.BuildRecipe(style.Material, strength)
+            : GlyphMaterialRecipe.None;
+    }
+
+    /// <summary>
+    /// Bakes the glass overlay (shell) layer on the composite geometry. It
+    /// carries everything that stays on top of the real glass fill:
+    /// <list type="bullet">
+    /// <item>The outer half of the outline stroke
+    /// (<c>stroke × (1 − fillCoverage)</c>), so the inner half is carved out
+    /// and never shows through the fill.</item>
+    /// <item>The same glow halo as the standard bake (same contour mask and
+    /// Gaussian kernels, same glyph-colour hue), kept out of the fill
+    /// interior.</item>
+    /// <item>A semi-transparent glass tint of the glyph colour at the recipe
+    /// tint opacity, lifted toward white by the recipe luminosity, with a
+    /// top/left directional clear-coat highlight from the coverage gradient
+    /// (recipe specular highlight) and very light colour-only grain (recipe
+    /// noise). The interior is tint + highlight only: never an opaque
+    /// fill.</item>
+    /// </list>
+    /// Premultiplied throughout because every layer is combined in
+    /// premultiplied form and each channel is clamped to alpha before
+    /// rounding. Deterministic: no random source, grain is a hash of the text,
+    /// style and pixel coordinates.
+    /// </summary>
+    private static GlyphBitmap BakeShell(
+        string text,
+        GlyphStyle style,
+        int pixelWidth,
+        int pixelHeight,
+        double padding,
+        double dpi)
+    {
+        var fillCoverage = ExtractCoverage(
+            RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: false),
+            pixelWidth,
+            pixelHeight);
+        var strokeOnly = CopyPixels(
+            RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: false, includeStroke: true, includeFill: false),
+            pixelWidth,
+            pixelHeight);
+
+        var glowStrength = Math.Clamp(style.GlowStrength, 0, 1);
+        float[]? silhouette = null;
+        float[]? hot = null;
+        float[]? soft = null;
+        if (glowStrength > 0)
+        {
+            // Identical contour mask and kernels to BakeGlow, so the halo
+            // outside the glyph matches the standard bake.
+            silhouette = ExtractCoverage(
+                RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: true),
+                pixelWidth,
+                pixelHeight);
+            var sqrtStrength = Math.Sqrt(glowStrength);
+            var hotSigma = Math.Max(0.5, style.FontSize * HotRadiusFraction * sqrtStrength / SigmaExtent * dpi);
+            var haloSigma = Math.Max(0.5, HaloRadius(style) / SigmaExtent * dpi);
+            hot = GaussianBlur(silhouette, pixelWidth, pixelHeight, hotSigma);
+            soft = GaussianBlur(silhouette, pixelWidth, pixelHeight, haloSigma);
+        }
+
+        // Directional clear-coat light from the same smoothed fill gradient as
+        // the fallback: coverage rising downward is a top-facing edge, rising
+        // to the right is a left-facing edge.
+        var sigma = Math.Max(0.6, style.FontSize * FallbackHighlightSigmaFraction / SigmaExtent * dpi);
+        var smoothed = GaussianBlur(fillCoverage, pixelWidth, pixelHeight, sigma);
+
+        var recipe = ShellRecipe(style);
+        var color = style.Color;
+        var colorR = color.R / 255.0;
+        var colorG = color.G / 255.0;
+        var colorB = color.B / 255.0;
+        var rimR = (255 * RimWhiteMix + color.R * (1 - RimWhiteMix)) / 255.0;
+        var rimG = (255 * RimWhiteMix + color.G * (1 - RimWhiteMix)) / 255.0;
+        var rimB = (255 * RimWhiteMix + color.B * (1 - RimWhiteMix)) / 255.0;
+
+        var hazeMix = Math.Clamp(recipe.LuminosityOpacity * ShellHazeWhiteMix, 0, 1);
+        var sheenMix = Math.Clamp(recipe.SpecularHighlight * ShellSheenWhiteMix, 0, 1);
+        var tintAlpha = Math.Clamp(recipe.TintOpacity * ShellTintOpacityScale, 0, 1);
+        var sheenAlpha = Math.Clamp(recipe.SpecularHighlight * ShellSheenAlphaScale, 0, 1);
+        var grainAmplitude = recipe.NoiseOpacity * ShellGrainScale;
+        var seed = MaterialSeed(text, style) ^ ShellSeedSalt;
+
+        var pixels = new byte[pixelWidth * pixelHeight * 4];
+        for (var i = 0; i < fillCoverage.Length; i++)
+        {
+            var coverage = Math.Clamp(fillCoverage[i], 0f, 1f);
+            var outside = 1 - coverage;
+            var index = i * 4;
+
+            // Base layer: the outer half of the outline stroke plus the glow
+            // halo, both outside the fill so the translucent fill stays clean.
+            var baseB = strokeOnly[index] / 255.0 * outside;
+            var baseG = strokeOnly[index + 1] / 255.0 * outside;
+            var baseR = strokeOnly[index + 2] / 255.0 * outside;
+            var baseA = strokeOnly[index + 3] / 255.0 * outside;
+
+            if (silhouette is not null && silhouette[i] <= 0.5f)
+            {
+                var rim = glowStrength * RimShare * hot![i];
+                var halo = glowStrength * HaloShare * soft![i];
+                baseB += Math.Clamp(rim * rimB + halo * colorB, 0, 1) * outside;
+                baseG += Math.Clamp(rim * rimG + halo * colorG, 0, 1) * outside;
+                baseR += Math.Clamp(rim * rimR + halo * colorR, 0, 1) * outside;
+                baseA += Math.Clamp(rim + halo, 0, 1) * outside;
+            }
+
+            // Keep the premultiplied invariant while clamping the accumulated
+            // base layer.
+            baseA = Math.Clamp(baseA, 0, 1);
+            baseB = Math.Min(Math.Clamp(baseB, 0, 1), baseA);
+            baseG = Math.Min(Math.Clamp(baseG, 0, 1), baseA);
+            baseR = Math.Min(Math.Clamp(baseR, 0, 1), baseA);
+
+            // Glass overlay: semi-transparent tint + directional clear-coat.
+            double overlayA = 0;
+            double overlayB = 0;
+            double overlayG = 0;
+            double overlayR = 0;
+            if (coverage > 0 && (tintAlpha > 0 || sheenAlpha > 0))
+            {
+                var x = i % pixelWidth;
+                var y = i / pixelWidth;
+                var above = smoothed[Math.Max(0, y - 1) * pixelWidth + x];
+                var below = smoothed[Math.Min(pixelHeight - 1, y + 1) * pixelWidth + x];
+                var leftward = smoothed[y * pixelWidth + Math.Max(0, x - 1)];
+                var rightward = smoothed[y * pixelWidth + Math.Min(pixelWidth - 1, x + 1)];
+                var light = Math.Max(0, below - above)
+                            + FallbackLeftLightShare * Math.Max(0, rightward - leftward);
+                var highlight = SmoothStep(FallbackHighlightStart, FallbackHighlightFull, light);
+
+                overlayA = Math.Clamp(coverage * (tintAlpha + highlight * sheenAlpha), 0, 1);
+                var whiteMix = Math.Clamp(hazeMix + (1 - hazeMix) * highlight * sheenMix, 0, 1);
+                var grain = (HashToUnit(seed, x, y) * 2 - 1) * grainAmplitude;
+                var straightR = Math.Clamp(colorR + (1 - colorR) * whiteMix + grain, 0, 1);
+                var straightG = Math.Clamp(colorG + (1 - colorG) * whiteMix + grain, 0, 1);
+                var straightB = Math.Clamp(colorB + (1 - colorB) * whiteMix + grain, 0, 1);
+                overlayB = overlayA * straightB;
+                overlayG = overlayA * straightG;
+                overlayR = overlayA * straightR;
+            }
+
+            // Tint overlay over the base layer, both premultiplied.
+            var remain = 1 - overlayA;
+            var outA = overlayA + baseA * remain;
+            pixels[index] = ToByte(Math.Clamp(overlayB + baseB * remain, 0, outA));
+            pixels[index + 1] = ToByte(Math.Clamp(overlayG + baseG * remain, 0, outA));
+            pixels[index + 2] = ToByte(Math.Clamp(overlayR + baseR * remain, 0, outA));
+            pixels[index + 3] = ToByte(outA);
         }
 
         return new GlyphBitmap(pixels, pixelWidth, pixelHeight, pixelWidth / dpi, pixelHeight / dpi);

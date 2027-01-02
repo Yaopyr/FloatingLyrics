@@ -11,7 +11,9 @@ using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 using FloatingLyrics.Core.Placement;
+using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
 
 namespace FloatingLyrics.App.Settings.Stage;
@@ -23,7 +25,12 @@ namespace FloatingLyrics.App.Settings.Stage;
 /// 4 MB <see cref="GlyphBitmapCache"/> and never touches <see cref="OverlayManager"/>,
 /// its frame clock or its surfaces. An idle frame (no active animation, no due
 /// transition) returns false without writing a single byte, which is what keeps
-/// the 30 fps timer cheap while the settings window is open.
+/// the 30 fps timer cheap while the settings window is open. An active material
+/// switches the stage to the glass preview: a built-in animated synthetic
+/// backdrop replaces the transparent screen and every line goes through the
+/// glass mask/overlay layers and the recipe-driven software glass fill, so the
+/// acrylic/frosted look, the material strength and 封面取色 can be judged
+/// without touching the real desktop.
 /// </summary>
 internal sealed class StageRenderer : IDisposable
 {
@@ -38,6 +45,46 @@ internal sealed class StageRenderer : IDisposable
     private const int DefaultSeed = 0x5EED;
 
     private const int HoldMs = 6000;
+
+    // ---- Synthetic stage backdrop + glass preview (ADR-0014, ticket #44) ----
+    // The stage previews the target glass look with the same Core recipe the
+    // desktop glass presenter will use, over a built-in synthetic backdrop
+    // instead of the real desktop. The software compositing here is an
+    // approximation of the Win2D graph, chosen to stay cheap enough for a
+    // 30 fps settings preview:
+    //  * the sharp backdrop is evaluated at half resolution and
+    //    nearest-upscaled 2x (the checker keeps hard edges);
+    //  * the blurred backdrop is evaluated at quarter resolution and blurred
+    //    with a separable Gaussian whose sigma derives from the recipe blur
+    //    amount (GlassBlurPixelsPerDip maps recipe DIPs to preview pixels);
+    //  * the glass fill mixes that blurred backdrop with the glyph's tint
+    //    colour (recipe tint opacity), lifts it toward white (recipe
+    //    luminosity), adds a top/left clear-coat highlight from the fill
+    //    mask gradient (recipe specular highlight) and static per-pixel grain
+    //    (recipe noise);
+    //  * edge refraction and chromatic dispersion are not simulated in the
+    //    fill; their look is carried by the clear-coat highlight and the
+    //    shell overlay (outer stroke, glow, tint).
+    private const int SharpBackdropScale = 2;
+    private const int SoftBackdropScale = 4;
+    private const int SoftWidth = VirtualWidth / SoftBackdropScale;
+    private const int SoftHeight = VirtualHeight / SoftBackdropScale;
+    private const int SharpWidth = VirtualWidth / SharpBackdropScale;
+    private const int SharpHeight = VirtualHeight / SharpBackdropScale;
+
+    // Preview blur model: base softness in stage pixels plus a per-recipe-DIP
+    // amount, capped so the low-resolution Gaussian stays cheap.
+    private const double GlassBaseBlurPixels = 2.0;
+    private const double GlassBlurPixelsPerDip = 3.0;
+    private const double GlassMaxBlurPixels = 28.0;
+
+    // Glass fill mix scales (see GlassEffectParameters / GlyphMaterialRecipe).
+    private const double GlassLuminosityLift = 0.55;
+    private const double GlassHighlightLift = 0.45;
+    private const double GlassGrainScale = 0.35;
+    private const double GlassLeftLightShare = 0.55;
+    private const double GlassHighlightStart = 0.08;
+    private const double GlassHighlightFull = 0.55;
 
     private static readonly PixelRect VirtualWorkArea = new(0, 0, VirtualWidth, VirtualHeight);
     private static readonly TimeSpan UnitInterval = TimeSpan.FromMilliseconds(LinePreparation.PreviewUnitIntervalMs);
@@ -59,6 +106,11 @@ internal sealed class StageRenderer : IDisposable
     private Random _random = CreateRandom();
     private byte[]? _stage = new byte[VirtualWidth * VirtualHeight * 4];
     private byte[] _scratch = [];
+    private byte[] _glassMask = [];
+    private byte[]? _sharpBackdrop;
+    private byte[]? _softBackdrop;
+    private float[]? _softScratch;
+    private StageBackdrop.Frame? _background;
     private double _lastFrameMs;
     private double _smoothedFrameMs;
     private bool _disposed;
@@ -281,7 +333,7 @@ internal sealed class StageRenderer : IDisposable
             slot.LastSample = slot.Timeline.Sample(now, deltaSeconds);
         }
 
-        ComposeStage(stage, degradeTarget);
+        ComposeStage(stage, degradeTarget, now);
         ScaleBilinear(
             stage,
             VirtualWidth,
@@ -323,10 +375,15 @@ internal sealed class StageRenderer : IDisposable
         _disposed = true;
         _slots.Clear();
         _scratch = [];
+        _glassMask = [];
 
         // Drop the ~3.6 MB virtual screen now instead of waiting for the finalizer
         // or the next GC; the settings window may stay closed for a long time.
         _stage = null;
+        _sharpBackdrop = null;
+        _softBackdrop = null;
+        _softScratch = null;
+        _background = null;
         _cache.Clear();
     }
 
@@ -494,6 +551,10 @@ internal sealed class StageRenderer : IDisposable
         var sample = StagePreviewLines.Samples[slot.SampleIndex];
         var line = PreviewLineFactory.Create(sample.Text, sample.Translation);
         var motionAllowed = SystemParameters.ClientAreaAnimation;
+        // The stage always previews the target glass look for an active
+        // material, even when this machine cannot run real glass (the settings
+        // panel reports that fallback separately). Standard and zero strength
+        // still resolve to Standard through the same policy.
         var plan = LinePreparation.Plan(
             line,
             slot.SampleIndex,
@@ -504,11 +565,15 @@ internal sealed class StageRenderer : IDisposable
             _measurer,
             _random,
             motionAllowed,
-            ResolveCoverPalette(config));
+            ResolveCoverPalette(config),
+            materialCapabilities: GlyphMaterialCapabilities.GlassReady);
         var size = LinePreparation.SurfaceSize(plan.Plan, dpiScale: 1.0);
 
         slot.Line = line;
         slot.Plan = plan.Plan;
+        slot.Glass = plan.Plan.HasGlassLayers;
+        slot.Recipe = plan.Style.Recipe;
+        slot.BaseTint = plan.Style.BaseColor;
         slot.Compositor = new LineCompositor(size.PixelWidth, size.PixelHeight);
         slot.Width = size.PixelWidth;
         slot.Height = size.PixelHeight;
@@ -644,10 +709,26 @@ internal sealed class StageRenderer : IDisposable
         {
             _scratch = new byte[needed];
         }
+
+        if (_glassMask.Length < needed)
+        {
+            _glassMask = new byte[needed];
+        }
     }
+
+    /// <summary>
+    /// True while the stage previews a material: the synthetic backdrop moves
+    /// with render time, so every frame has something new to show.
+    /// </summary>
+    private bool HasGlassPreview => _slots.Any(slot => slot.Glass);
 
     private bool NeedsRender(TimeSpan now)
     {
+        if (HasGlassPreview)
+        {
+            return true;
+        }
+
         foreach (var slot in _slots)
         {
             if (slot.State == SlotState.PendingStart
@@ -869,11 +950,27 @@ internal sealed class StageRenderer : IDisposable
         StartLine(slot, now);
     }
 
-    private void ComposeStage(byte[] stage, Slot? only)
+    private void ComposeStage(byte[] stage, Slot? only, TimeSpan now)
     {
+        var glassPreview = HasGlassPreview;
+        if (glassPreview)
+        {
+            // The synthetic backdrop is a pure function of the render time, so
+            // the animation pauses with the stage clock.
+            _background = StageBackdrop.Create(now.TotalSeconds);
+            PrepareBackdrops();
+        }
+
         if (only is null)
         {
-            Array.Clear(stage);
+            if (glassPreview)
+            {
+                FillSharpBackdrop(stage, 0, 0, VirtualWidth, VirtualHeight);
+            }
+            else
+            {
+                Array.Clear(stage);
+            }
         }
 
         foreach (var slot in _slots)
@@ -888,16 +985,24 @@ internal sealed class StageRenderer : IDisposable
                 continue;
             }
 
-            // A degraded frame keeps the other lines from the previous frame;
-            // clear only this slot's old rectangle so its translucent glyphs do
-            // not accumulate alpha where they overlap.
-            if (only is not null && slot.LastCompositeBounds is { } previous)
+            // A degraded frame keeps the other lines from the previous frame.
+            // The one redrawn slot gets its own rectangle refreshed so its old
+            // ink never accumulates: the transparent clear for Standard and
+            // fallback styles, a fresh backdrop for the glass preview.
+            if (only is not null)
             {
-                ClearBounds(stage, previous);
+                if (slot.Glass && glassPreview)
+                {
+                    var rect = SlotStageRect(slot);
+                    FillSharpBackdrop(stage, rect.Left, rect.Top, rect.Right, rect.Bottom);
+                }
+                else if (slot.LastCompositeBounds is { } previous)
+                {
+                    ClearBounds(stage, previous);
+                }
             }
 
             var length = slot.Width * slot.Height * 4;
-            var line = _scratch.AsSpan(0, length);
 
             // Mouse parallax replaces only the projection matrix for this
             // frame; an inactive line - and an exiting/fading one, which must
@@ -905,26 +1010,457 @@ internal sealed class StageRenderer : IDisposable
             Matrix3D? planeToWindow = slot.State != SlotState.Exiting && slot.Parallax.Active
                 ? slot.Parallax.PlaneToWindow
                 : null;
-            slot.Compositor.Render(
-                line,
-                slot.Width * 4,
-                slot.Plan,
-                slot.LastSample,
-                dpiScale: 1.0,
-                surfaceOpacity: slot.StyleOpacity,
-                offsetX: slot.OffsetX,
-                offsetY: slot.OffsetY,
-                planeToWindowOverride: planeToWindow);
-            slot.LastCompositeBounds = Composite(
-                stage,
-                line,
-                slot.Width,
-                slot.Height,
-                (int)Math.Round(slot.Anchor.X),
-                (int)Math.Round(slot.Anchor.Y));
+            if (slot.Glass)
+            {
+                // Glass preview: the compositor produces the fill mask and the
+                // shell overlay with identical transforms, then the stage
+                // builds the glass fill from the synthetic backdrop behind the
+                // mask and lays the overlay on top.
+                var overlay = _scratch.AsSpan(0, length);
+                var mask = _glassMask.AsSpan(0, length);
+                slot.Compositor.RenderGlass(
+                    mask,
+                    slot.Width * 4,
+                    overlay,
+                    slot.Width * 4,
+                    slot.Plan,
+                    slot.LastSample,
+                    dpiScale: 1.0,
+                    surfaceOpacity: slot.StyleOpacity,
+                    offsetX: slot.OffsetX,
+                    offsetY: slot.OffsetY,
+                    planeToWindowOverride: planeToWindow);
+                slot.LastCompositeBounds = CompositeGlass(
+                    stage,
+                    slot,
+                    overlay,
+                    mask,
+                    (int)Math.Round(slot.Anchor.X),
+                    (int)Math.Round(slot.Anchor.Y));
+            }
+            else
+            {
+                var line = _scratch.AsSpan(0, length);
+                slot.Compositor.Render(
+                    line,
+                    slot.Width * 4,
+                    slot.Plan,
+                    slot.LastSample,
+                    dpiScale: 1.0,
+                    surfaceOpacity: slot.StyleOpacity,
+                    offsetX: slot.OffsetX,
+                    offsetY: slot.OffsetY,
+                    planeToWindowOverride: planeToWindow);
+                slot.LastCompositeBounds = Composite(
+                    stage,
+                    line,
+                    slot.Width,
+                    slot.Height,
+                    (int)Math.Round(slot.Anchor.X),
+                    (int)Math.Round(slot.Anchor.Y));
+            }
+
             slot.LastComposedParallaxVersion = slot.ParallaxVersion;
         }
     }
+
+    /// <summary>
+    /// Builds the two synthetic backdrop caches for the current frame: the
+    /// sharp stage backdrop (half resolution, nearest-upscaled when painted)
+    /// and the quarter-resolution backdrop blurred with the recipe's blur
+    /// amount for the glass fill. Both are rebuilt from the backdrop function
+    /// every composed frame, so the glass always sees the current backdrop.
+    /// </summary>
+    private void PrepareBackdrops()
+    {
+        var frame = _background!;
+        _sharpBackdrop ??= new byte[SharpWidth * SharpHeight * 4];
+        var sharp = _sharpBackdrop;
+
+        // Sharp backdrop: evaluated at half resolution at each 2x2 block
+        // centre; nearest upscaling keeps the checker cells (24 px, 12 samples
+        // per cell) perfectly hard.
+        for (var hy = 0; hy < SharpHeight; hy++)
+        {
+            var y = hy * SharpBackdropScale + 0.5;
+            var row = hy * SharpWidth * 4;
+            for (var hx = 0; hx < SharpWidth; hx++)
+            {
+                StageBackdrop.Evaluate(frame, hx * SharpBackdropScale + 0.5, y, out var r, out var g, out var b);
+                var index = row + hx * 4;
+                sharp[index] = ToByte(b);
+                sharp[index + 1] = ToByte(g);
+                sharp[index + 2] = ToByte(r);
+                sharp[index + 3] = 255;
+            }
+        }
+
+        // Blurred backdrop: sampled at quarter resolution. The 24 px checker
+        // covers exactly six samples per cell, so the low-resolution sample
+        // itself does not alias; the Gaussian then removes the cells as the
+        // recipe blur amount grows.
+        _softBackdrop ??= new byte[SoftWidth * SoftHeight * 4];
+        var soft = _softBackdrop;
+        for (var ly = 0; ly < SoftHeight; ly++)
+        {
+            var y = ly * SoftBackdropScale + 2.0;
+            var row = ly * SoftWidth * 4;
+            for (var lx = 0; lx < SoftWidth; lx++)
+            {
+                StageBackdrop.Evaluate(frame, lx * SoftBackdropScale + 2.0, y, out var r, out var g, out var b);
+                var index = row + lx * 4;
+                soft[index] = ToByte(b);
+                soft[index + 1] = ToByte(g);
+                soft[index + 2] = ToByte(r);
+                soft[index + 3] = 255;
+            }
+        }
+
+        var recipe = GlyphMaterialRecipe.None;
+        foreach (var slot in _slots)
+        {
+            if (slot.Glass)
+            {
+                recipe = slot.Recipe;
+                break;
+            }
+        }
+
+        var sigmaStage = Math.Min(
+            GlassMaxBlurPixels,
+            GlassBaseBlurPixels + Math.Max(0, recipe.BlurAmount) * GlassBlurPixelsPerDip);
+        BlurSoftBackdrop(sigmaStage / SoftBackdropScale);
+    }
+
+    /// <summary>
+    /// Separable Gaussian blur of the quarter-resolution backdrop (replicated
+    /// borders, kernel cut at 3 sigma). Runs on at most 320x180 pixels, so
+    /// even the heaviest frosted blur stays cheap.
+    /// </summary>
+    private void BlurSoftBackdrop(double sigmaPixels)
+    {
+        if (!(sigmaPixels >= 0.5))
+        {
+            // Below half a pixel the quarter-resolution sample already is the
+            // blurred backdrop.
+            return;
+        }
+
+        var source = _softBackdrop!;
+        _softScratch ??= new float[SoftWidth * SoftHeight * 3];
+        var scratch = _softScratch;
+        var radius = (int)Math.Ceiling(3 * sigmaPixels);
+        var weights = new float[2 * radius + 1];
+        double total = 0;
+        for (var k = -radius; k <= radius; k++)
+        {
+            var weight = Math.Exp(-(k * k) / (2 * sigmaPixels * sigmaPixels));
+            weights[k + radius] = (float)weight;
+            total += weight;
+        }
+
+        for (var k = 0; k < weights.Length; k++)
+        {
+            weights[k] = (float)(weights[k] / total);
+        }
+
+        // Horizontal pass: bytes -> float RGB scratch.
+        for (var y = 0; y < SoftHeight; y++)
+        {
+            var row = y * SoftWidth;
+            for (var x = 0; x < SoftWidth; x++)
+            {
+                double sumB = 0;
+                double sumG = 0;
+                double sumR = 0;
+                for (var k = -radius; k <= radius; k++)
+                {
+                    var sx = Math.Clamp(x + k, 0, SoftWidth - 1);
+                    var index = (row + sx) * 4;
+                    var weight = weights[k + radius];
+                    sumB += weight * source[index];
+                    sumG += weight * source[index + 1];
+                    sumR += weight * source[index + 2];
+                }
+
+                var target = (row + x) * 3;
+                scratch[target] = (float)sumB;
+                scratch[target + 1] = (float)sumG;
+                scratch[target + 2] = (float)sumR;
+            }
+        }
+
+        // Vertical pass: float RGB scratch -> opaque bytes.
+        for (var y = 0; y < SoftHeight; y++)
+        {
+            for (var x = 0; x < SoftWidth; x++)
+            {
+                double sumB = 0;
+                double sumG = 0;
+                double sumR = 0;
+                for (var k = -radius; k <= radius; k++)
+                {
+                    var sy = Math.Clamp(y + k, 0, SoftHeight - 1);
+                    var index = (sy * SoftWidth + x) * 3;
+                    var weight = weights[k + radius];
+                    sumB += weight * scratch[index];
+                    sumG += weight * scratch[index + 1];
+                    sumR += weight * scratch[index + 2];
+                }
+
+                var target = (y * SoftWidth + x) * 4;
+                source[target] = (byte)Math.Clamp((int)Math.Round(sumB), 0, 255);
+                source[target + 1] = (byte)Math.Clamp((int)Math.Round(sumG), 0, 255);
+                source[target + 2] = (byte)Math.Clamp((int)Math.Round(sumR), 0, 255);
+                source[target + 3] = 255;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Copies the sharp synthetic backdrop into a stage pixel rectangle
+    /// (clipped to the virtual stage), nearest-upscaling the half-resolution
+    /// cache 2x. Pixels are opaque premultiplied BGRA.
+    /// </summary>
+    private void FillSharpBackdrop(byte[] stage, int left, int top, int right, int bottom)
+    {
+        var sharp = _sharpBackdrop!;
+        var x0 = Math.Clamp(left, 0, VirtualWidth);
+        var x1 = Math.Clamp(right, 0, VirtualWidth);
+        var y0 = Math.Clamp(top, 0, VirtualHeight);
+        var y1 = Math.Clamp(bottom, 0, VirtualHeight);
+        if (x1 <= x0 || y1 <= y0)
+        {
+            return;
+        }
+
+        for (var y = y0; y < y1; y++)
+        {
+            var sourceRow = (y / SharpBackdropScale) * SharpWidth * 4;
+            var destinationRow = y * VirtualWidth * 4;
+            for (var x = x0; x < x1; x++)
+            {
+                var source = sourceRow + (x / SharpBackdropScale) * 4;
+                var destination = destinationRow + x * 4;
+                stage[destination] = sharp[source];
+                stage[destination + 1] = sharp[source + 1];
+                stage[destination + 2] = sharp[source + 2];
+                stage[destination + 3] = 255;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Composites one glass slot over the synthetic backdrop: the glass fill
+    /// (blurred backdrop + tint + luminosity + directional highlight + grain)
+    /// is masked by the fill mask, the shell overlay goes on top, and the
+    /// result is laid over the opaque stage pixel. Pixels with neither mask
+    /// nor overlay alpha leave the backdrop untouched. Returns the clipped
+    /// stage rectangle the slot covers.
+    /// </summary>
+    private PixelRect? CompositeGlass(
+        byte[] stage,
+        Slot slot,
+        ReadOnlySpan<byte> overlay,
+        ReadOnlySpan<byte> mask,
+        int left,
+        int top)
+    {
+        var width = slot.Width;
+        var height = slot.Height;
+        var x0 = Math.Max(0, left);
+        var y0 = Math.Max(0, top);
+        var x1 = Math.Min(VirtualWidth, left + width);
+        var y1 = Math.Min(VirtualHeight, top + height);
+        if (x1 <= x0 || y1 <= y0)
+        {
+            return null;
+        }
+
+        // The recipe → effect parameters mapping is the same Core one the real
+        // glass presenter feeds into Win2D.
+        var parameters = GlassEffectParameters.FromRecipe(slot.Recipe);
+        var tintMix = Math.Clamp(parameters.TintOpacity, 0, 1);
+        var luminosityMix = Math.Clamp(parameters.LuminosityOpacity * GlassLuminosityLift, 0, 1);
+        var highlightMix = Math.Clamp(parameters.HighlightOpacity * GlassHighlightLift, 0, 1);
+        var grainAmplitude = Math.Clamp(parameters.NoiseOpacity, 0, 1) * GlassGrainScale;
+        var baseTint = slot.BaseTint;
+        var soft = _softBackdrop!;
+
+        for (var y = y0; y < y1; y++)
+        {
+            var localY = y - top;
+            var maskRow = localY * width * 4;
+            var stageRow = y * VirtualWidth * 4;
+            for (var x = x0; x < x1; x++)
+            {
+                var localX = x - left;
+                var index = maskRow + localX * 4;
+                var maskAlpha = mask[index + 3];
+                var overlayAlpha = overlay[index + 3];
+                if (maskAlpha == 0 && overlayAlpha == 0)
+                {
+                    continue;
+                }
+
+                // Shell overlay (outer stroke, glow, tint, clear-coat) on top.
+                double outB = 0;
+                double outG = 0;
+                double outR = 0;
+                double outA = 0;
+                if (overlayAlpha > 0)
+                {
+                    outA = overlayAlpha / 255.0;
+                    outB = overlay[index] / 255.0;
+                    outG = overlay[index + 1] / 255.0;
+                    outR = overlay[index + 2] / 255.0;
+                }
+
+                if (maskAlpha > 0)
+                {
+                    // The glass fill's tint colour is the glyph's own colour:
+                    // the shell pixel over the fill carries the unit's cover /
+                    // manual colour (plus its haze and highlight), so the
+                    // random-colour and cover-tint semantics stay per unit.
+                    double tintB;
+                    double tintG;
+                    double tintR;
+                    if (overlayAlpha > 0)
+                    {
+                        tintB = overlay[index] / (double)overlayAlpha;
+                        tintG = overlay[index + 1] / (double)overlayAlpha;
+                        tintR = overlay[index + 2] / (double)overlayAlpha;
+                    }
+                    else
+                    {
+                        tintB = baseTint.B / 255.0;
+                        tintG = baseTint.G / 255.0;
+                        tintR = baseTint.R / 255.0;
+                    }
+
+                    SampleSoftBackdrop(soft, x, y, out var bgR, out var bgG, out var bgB);
+
+                    // Tint layer, then the luminosity lift toward white.
+                    var r = bgR + (tintR - bgR) * tintMix;
+                    var g = bgG + (tintG - bgG) * tintMix;
+                    var b = bgB + (tintB - bgB) * tintMix;
+                    r += (1 - r) * luminosityMix;
+                    g += (1 - g) * luminosityMix;
+                    b += (1 - b) * luminosityMix;
+
+                    // Directional clear-coat highlight from the fill mask's
+                    // top/left coverage gradient.
+                    if (highlightMix > 0)
+                    {
+                        var highlight = MaskHighlight(mask, width, height, localX, localY) * highlightMix;
+                        r += (1 - r) * highlight;
+                        g += (1 - g) * highlight;
+                        b += (1 - b) * highlight;
+                    }
+
+                    // Fine static grain keyed on the screen pixel: it never
+                    // changes alpha and never re-rolls with the line.
+                    if (grainAmplitude > 0)
+                    {
+                        var grain = (ScreenHash(x, y) * 2 - 1) * grainAmplitude;
+                        r = Math.Clamp(r + grain, 0, 1);
+                        g = Math.Clamp(g + grain, 0, 1);
+                        b = Math.Clamp(b + grain, 0, 1);
+                    }
+
+                    // Glass fill under the overlay: overlay + glass * (1 - overlayAlpha).
+                    var glassAlpha = maskAlpha / 255.0;
+                    var remain = 1 - outA;
+                    outB += b * glassAlpha * remain;
+                    outG += g * glassAlpha * remain;
+                    outR += r * glassAlpha * remain;
+                    outA += glassAlpha * remain;
+                }
+
+                // Source-over the result on the (opaque) stage backdrop.
+                var destination = stageRow + x * 4;
+                var inverse = 1 - outA;
+                var destinationA = stage[destination + 3] / 255.0;
+                var finalA = outA + destinationA * inverse;
+                stage[destination] = ToByte(Math.Clamp(outB + stage[destination] / 255.0 * inverse, 0, finalA));
+                stage[destination + 1] = ToByte(Math.Clamp(outG + stage[destination + 1] / 255.0 * inverse, 0, finalA));
+                stage[destination + 2] = ToByte(Math.Clamp(outR + stage[destination + 2] / 255.0 * inverse, 0, finalA));
+                stage[destination + 3] = ToByte(finalA);
+            }
+        }
+
+        return new PixelRect(x0, y0, x1 - x0, y1 - y0);
+    }
+
+    /// <summary>Bilinear sample of the quarter-resolution blurred backdrop at a stage pixel.</summary>
+    private static void SampleSoftBackdrop(byte[] soft, int stageX, int stageY, out double r, out double g, out double b)
+    {
+        var u = (stageX + 0.5) / SoftBackdropScale - 0.5;
+        var v = (stageY + 0.5) / SoftBackdropScale - 0.5;
+        var x0 = (int)Math.Floor(u);
+        var y0 = (int)Math.Floor(v);
+        var tx = u - x0;
+        var ty = v - y0;
+        var ix0 = Math.Clamp(x0, 0, SoftWidth - 1);
+        var ix1 = Math.Clamp(x0 + 1, 0, SoftWidth - 1);
+        var iy0 = Math.Clamp(y0, 0, SoftHeight - 1);
+        var iy1 = Math.Clamp(y0 + 1, 0, SoftHeight - 1);
+        var i00 = (iy0 * SoftWidth + ix0) * 4;
+        var i10 = (iy0 * SoftWidth + ix1) * 4;
+        var i01 = (iy1 * SoftWidth + ix0) * 4;
+        var i11 = (iy1 * SoftWidth + ix1) * 4;
+        var w00 = (1 - tx) * (1 - ty);
+        var w10 = tx * (1 - ty);
+        var w01 = (1 - tx) * ty;
+        var w11 = tx * ty;
+        b = (soft[i00] * w00 + soft[i10] * w10 + soft[i01] * w01 + soft[i11] * w11) / 255.0;
+        g = (soft[i00 + 1] * w00 + soft[i10 + 1] * w10 + soft[i01 + 1] * w01 + soft[i11 + 1] * w11) / 255.0;
+        r = (soft[i00 + 2] * w00 + soft[i10 + 2] * w10 + soft[i01 + 2] * w01 + soft[i11 + 2] * w11) / 255.0;
+    }
+
+    /// <summary>
+    /// Directional light from the fill mask's coverage gradient: coverage
+    /// rising downward is a top-facing edge, rising to the right is a
+    /// left-facing edge; bottom and right edges yield no highlight. Same
+    /// curve as the baked shell and fallback highlights.
+    /// </summary>
+    private static double MaskHighlight(ReadOnlySpan<byte> mask, int width, int height, int x, int y)
+    {
+        var row = y * width;
+        var above = y > 0 ? mask[((y - 1) * width + x) * 4 + 3] : (byte)0;
+        var below = y + 1 < height ? mask[((y + 1) * width + x) * 4 + 3] : (byte)0;
+        var leftward = x > 0 ? mask[(row + x - 1) * 4 + 3] : (byte)0;
+        var rightward = x + 1 < width ? mask[(row + x + 1) * 4 + 3] : (byte)0;
+        var light = (Math.Max(0, below - above) + GlassLeftLightShare * Math.Max(0, rightward - leftward)) / 255.0;
+        var t = Math.Clamp((light - GlassHighlightStart) / (GlassHighlightFull - GlassHighlightStart), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    /// <summary>Deterministic per-screen-pixel unit value in [0, 1) for the static grain.</summary>
+    private static double ScreenHash(int x, int y)
+    {
+        unchecked
+        {
+            var hash = (uint)x * 374761393u ^ (uint)y * 668265263u ^ 0x9E3779B9u;
+            hash = (hash ^ (hash >> 13)) * 1274126177u;
+            hash ^= hash >> 16;
+            return (hash & 0xFFFFFF) / 16777216.0;
+        }
+    }
+
+    /// <summary>The stage pixel rectangle a slot covers, clipped to the virtual stage.</summary>
+    private static (int Left, int Top, int Right, int Bottom) SlotStageRect(Slot slot)
+    {
+        var left = (int)Math.Round(slot.Anchor.X);
+        var top = (int)Math.Round(slot.Anchor.Y);
+        return (
+            Math.Clamp(left, 0, VirtualWidth),
+            Math.Clamp(top, 0, VirtualHeight),
+            Math.Clamp(left + slot.Width, 0, VirtualWidth),
+            Math.Clamp(top + slot.Height, 0, VirtualHeight));
+    }
+
+    private static byte ToByte(double value) => (byte)Math.Clamp((int)Math.Round(value * 255.0), 0, 255);
 
     private Slot? SelectMostChangedSlot()
     {
@@ -1060,6 +1596,15 @@ internal sealed class StageRenderer : IDisposable
         public LyricLine Line { get; set; } = null!;
 
         public LineLayoutPlan Plan { get; set; } = null!;
+
+        /// <summary>True when the slot was laid out for the glass preview.</summary>
+        public bool Glass { get; set; }
+
+        /// <summary>Resolved material recipe of the glass preview.</summary>
+        public GlyphMaterialRecipe Recipe { get; set; } = GlyphMaterialRecipe.None;
+
+        /// <summary>Line base colour, the glass tint fallback when the shell has no alpha.</summary>
+        public Color BaseTint { get; set; }
 
         public LineCompositor Compositor { get; set; } = null!;
 

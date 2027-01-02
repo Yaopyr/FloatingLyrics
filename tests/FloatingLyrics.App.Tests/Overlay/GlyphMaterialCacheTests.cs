@@ -125,11 +125,21 @@ public class GlyphMaterialCacheTests
         Assert.Same(d, cache.Get("A", frostedHalf));
         Assert.Same(g, cache.Get("A", acrylicGlass));
 
-        // Layer type is part of the key: a reserved glass layer request never
-        // returns the cached composite bake.
+        // Layer type is part of the key: the glass layers bake their own
+        // entries and never collide with the composite bake or each other.
         Assert.Same(a, cache.Get("A", standard, GlyphBitmapLayer.Composite));
-        Assert.Throws<NotSupportedException>(() => cache.Get("A", standard, GlyphBitmapLayer.FillMask));
-        Assert.Throws<NotSupportedException>(() => cache.Get("A", acrylicHalf, GlyphBitmapLayer.Shell));
+        var maskA = cache.Get("A", standard, GlyphBitmapLayer.FillMask);
+        var maskB = cache.Get("A", acrylicHalf, GlyphBitmapLayer.FillMask);
+        var shellB = cache.Get("A", acrylicHalf, GlyphBitmapLayer.Shell);
+        Assert.NotSame(a, maskA);
+        Assert.NotSame(maskA, maskB);
+        Assert.NotSame(maskB, shellB);
+        Assert.NotSame(b, shellB);
+        Assert.NotEqual(a.Pixels, maskA.Pixels);
+        Assert.NotEqual(maskB.Pixels, shellB.Pixels);
+        Assert.Same(maskB, cache.Get("A", acrylicHalf, GlyphBitmapLayer.FillMask));
+        Assert.Same(shellB, cache.Get("A", acrylicHalf, GlyphBitmapLayer.Shell));
+        Assert.Equal(9 * (long)a.Pixels.Length, cache.EstimatedBytes);
     }
 
     [StaTheory]
@@ -497,6 +507,241 @@ public class GlyphMaterialCacheTests
         Assert.True(
             means[^1] < means[0] - 10,
             $"Expected the band to fade at full strength: {string.Join(", ", means.Select(value => value.ToString("F1")))}.");
+    }
+
+    [StaFact]
+    public void GlassFillMask_IsWhiteCoverageOnly_WithTheCompositeDimensions()
+    {
+        var standard = CreateStyle(0.8, 4, 64);
+        var glass = Material(standard, GlyphMaterial.Acrylic, 0.6, GlyphMaterialCapabilities.GlassReady);
+        Assert.Equal(GlyphRenderMode.Glass, glass.RenderMode);
+
+        var cache = new GlyphBitmapCache();
+        var composite = cache.Get("A", standard);
+        var mask = cache.Get("A", glass, GlyphBitmapLayer.FillMask);
+        var shell = cache.Get("A", glass, GlyphBitmapLayer.Shell);
+
+        // The layers share the composite geometry so overlays align pixel for pixel.
+        foreach (var layer in new[] { mask, shell })
+        {
+            Assert.Equal(composite.PixelWidth, layer.PixelWidth);
+            Assert.Equal(composite.PixelHeight, layer.PixelHeight);
+            Assert.Equal(composite.Width, layer.Width, 9);
+            Assert.Equal(composite.Height, layer.Height, 9);
+        }
+
+        var maskNonZero = 0;
+        var compositeNonZero = 0;
+        var opaqueInterior = 0;
+        for (var index = 0; index < mask.Pixels.Length / 4; index++)
+        {
+            var offset = index * 4;
+            var alpha = mask.Pixels[offset + 3];
+
+            // White premultiplied: R = G = B = A, no colour at all.
+            Assert.Equal(alpha, mask.Pixels[offset]);
+            Assert.Equal(alpha, mask.Pixels[offset + 1]);
+            Assert.Equal(alpha, mask.Pixels[offset + 2]);
+
+            if (alpha > 0)
+            {
+                maskNonZero++;
+                Assert.True(
+                    composite.Pixels[offset + 3] > 0,
+                    $"Mask pixel {index} is outside the ink of the standard bake.");
+            }
+
+            if (composite.Pixels[offset + 3] > 0)
+            {
+                compositeNonZero++;
+            }
+
+            if (alpha == 255)
+            {
+                opaqueInterior++;
+                // Full mask coverage is the fill interior, never the outline stroke.
+                Assert.True(
+                    composite.Pixels[offset + 2] >= FillRed - 8,
+                    $"Mask pixel {index} covers stroke colour R={composite.Pixels[offset + 2]}.");
+            }
+        }
+
+        // The mask carries the fill only: no outline ring, no glow halo.
+        Assert.True(opaqueInterior > 0, "Expected fully covered fill pixels.");
+        Assert.True(maskNonZero > 0, "Expected fill coverage.");
+        Assert.True(
+            maskNonZero < compositeNonZero,
+            $"The mask ({maskNonZero}) must not include outline or glow ({compositeNonZero}).");
+
+        // Deterministic across caches.
+        Assert.Equal(mask.Pixels, new GlyphBitmapCache().Get("A", glass, GlyphBitmapLayer.FillMask).Pixels);
+    }
+
+    [StaFact]
+    public void GlassShell_KeepsOuterStrokeAndGlow_TintAndHighlight_ButNoOpaqueFill()
+    {
+        // Blue outline over a blue fill so the outer stroke ring is easy to
+        // recognise; no glow yet so the outline dominates the outside.
+        var standard = new GlyphStyle(
+            "Segoe UI",
+            120,
+            FontWeights.Normal,
+            FillColor,
+            Color.FromRgb(0x00, 0x00, 0xFF),
+            4,
+            0.8,
+            1);
+        var glass = Material(standard, GlyphMaterial.Acrylic, 0.8, GlyphMaterialCapabilities.GlassReady);
+        Assert.Equal(GlyphRenderMode.Glass, glass.RenderMode);
+
+        var cache = new GlyphBitmapCache();
+        var standardBitmap = cache.Get("H", standard);
+        var mask = cache.Get("H", glass, GlyphBitmapLayer.FillMask);
+        var shell = cache.Get("H", glass, GlyphBitmapLayer.Shell);
+
+        var width = shell.PixelWidth;
+        var height = shell.PixelHeight;
+        Assert.Equal(standardBitmap.PixelWidth, width);
+        Assert.Equal(standardBitmap.PixelHeight, height);
+
+        var outerStroke = 0;
+        var glowOutside = 0;
+        for (var index = 0; index < width * height; index++)
+        {
+            var offset = index * 4;
+            var b = shell.Pixels[offset];
+            var g = shell.Pixels[offset + 1];
+            var r = shell.Pixels[offset + 2];
+            var a = shell.Pixels[offset + 3];
+
+            // Premultiplied BGRA invariant.
+            Assert.True(r <= a && g <= a && b <= a, $"Shell pixel {index} is not premultiplied: R={r} G={g} B={b} A={a}");
+
+            // The outer half of the outline stroke survives at full strength.
+            if (a == 255 && b > 200 && r < 40)
+            {
+                outerStroke++;
+            }
+
+            // Glow outside the fill follows the standard bake's halo.
+            if (mask.Pixels[offset + 3] == 0 && standardBitmap.Pixels[offset + 3] > 0 && a > 0)
+            {
+                glowOutside++;
+            }
+        }
+
+        Assert.True(outerStroke > 100, $"Expected the outer stroke ring in the shell, found {outerStroke} pixels.");
+        Assert.True(glowOutside > 50, $"Expected the glow halo in the shell, found {glowOutside} pixels.");
+
+        // The interior is tint + highlight only: far below opaque, never a fill.
+        var edges = Classify(mask);
+        Assert.NotEmpty(edges.Deep);
+        var deepAlphas = edges.Deep.Select(index => (int)shell.Pixels[index * 4 + 3]).ToList();
+        Assert.True(deepAlphas.Max() <= 150, $"Shell interior reached alpha {deepAlphas.Max()}, expected tint only.");
+        Assert.True(deepAlphas.Average() > 10, "Expected a visible glass tint in the shell interior.");
+
+        // The tint keeps the glyph hue (blue fill -> blue-dominant straight colour).
+        foreach (var index in edges.Deep)
+        {
+            var offset = index * 4;
+            var alpha = shell.Pixels[offset + 3];
+            Assert.True(shell.Pixels[offset] * 1.0 / alpha > shell.Pixels[offset + 2] * 1.0 / alpha + 0.2, "Expected the glyph hue in the tint.");
+        }
+
+        // Directional clear-coat light: top and left edges are lifted, bottom
+        // and right edges keep the deep tint (no 360° rim).
+        var deep = MeanRatio(shell, edges.Deep);
+        var top = MeanRatio(shell, edges.Top);
+        var left = MeanRatio(shell, edges.Left);
+        var bottom = MeanRatio(shell, edges.Bottom);
+        var right = MeanRatio(shell, edges.Right);
+        Assert.True(top > deep + 0.04, $"Expected a top-edge clear-coat highlight, top {top:F4} vs deep {deep:F4}.");
+        Assert.True(left > deep + 0.02, $"Expected a left-edge clear-coat highlight, left {left:F4} vs deep {deep:F4}.");
+        Assert.InRange(bottom, deep - 0.02, deep + 0.02);
+        Assert.InRange(right, deep - 0.02, deep + 0.02);
+
+        // Deterministic across caches.
+        Assert.Equal(shell.Pixels, new GlyphBitmapCache().Get("H", glass, GlyphBitmapLayer.Shell).Pixels);
+    }
+
+    [StaTheory]
+    [InlineData(GlyphMaterial.Acrylic)]
+    [InlineData(GlyphMaterial.Frosted)]
+    public void GlassShell_TintGrowsWithStrength_AndAcrylicIsLighterThanFrosted(GlyphMaterial material)
+    {
+        var standard = CreateStyle(fontSize: 120);
+        var mask = new GlyphBitmapCache().Get("H", Material(standard, material, 0.8, GlyphMaterialCapabilities.GlassReady), GlyphBitmapLayer.FillMask);
+        var deep = Classify(mask).Deep;
+        Assert.NotEmpty(deep);
+
+        double[] strengths = [0.25, 0.5, 0.75, 1.0];
+        var means = strengths
+            .Select(strength =>
+            {
+                var style = Material(standard, material, strength, GlyphMaterialCapabilities.GlassReady);
+                var shell = new GlyphBitmapCache().Get("H", style, GlyphBitmapLayer.Shell);
+                return deep.Average(index => (double)shell.Pixels[index * 4 + 3]);
+            })
+            .ToList();
+        for (var index = 1; index < means.Count; index++)
+        {
+            Assert.True(means[index] > means[index - 1], $"Expected the shell tint to grow with strength: {string.Join(", ", means)}");
+        }
+
+        var acrylic = Material(standard, GlyphMaterial.Acrylic, 0.8, GlyphMaterialCapabilities.GlassReady);
+        var frosted = Material(standard, GlyphMaterial.Frosted, 0.8, GlyphMaterialCapabilities.GlassReady);
+        var acrylicShell = new GlyphBitmapCache().Get("H", acrylic, GlyphBitmapLayer.Shell);
+        var frostedShell = new GlyphBitmapCache().Get("H", frosted, GlyphBitmapLayer.Shell);
+        Assert.NotEqual(acrylicShell.Pixels, frostedShell.Pixels);
+
+        var acrylicDeep = MeanRatio(acrylicShell, deep);
+        var frostedDeep = MeanRatio(frostedShell, deep);
+        Assert.True(frostedDeep > acrylicDeep + 0.02, $"Expected frosted to be hazier: frosted {frostedDeep:F4}, acrylic {acrylicDeep:F4}");
+
+        var acrylicSheen = MeanRatio(acrylicShell, Classify(mask).Top) - acrylicDeep;
+        var frostedSheen = MeanRatio(frostedShell, Classify(mask).Top) - frostedDeep;
+        Assert.True(acrylicSheen > 0.04, $"Expected a visible acrylic clear-coat, got {acrylicSheen:F4}.");
+        Assert.True(acrylicSheen > frostedSheen * 3, $"Acrylic clear-coat {acrylicSheen:F4} should far exceed frosted {frostedSheen:F4}.");
+    }
+
+    [StaFact]
+    public void GlassShell_GlowFollowsTheGlyphColour()
+    {
+        // Pure red fill with a strong glow and no outline: every halo pixel of
+        // the shell must carry the red hue.
+        var standard = new GlyphStyle(
+            "Segoe UI",
+            120,
+            FontWeights.Normal,
+            Color.FromRgb(0xFF, 0, 0),
+            Colors.Black,
+            0,
+            0.9,
+            1);
+        var glass = Material(standard, GlyphMaterial.Acrylic, 0.7, GlyphMaterialCapabilities.GlassReady);
+        var cache = new GlyphBitmapCache();
+        var mask = cache.Get("H", glass, GlyphBitmapLayer.FillMask);
+        var shell = cache.Get("H", glass, GlyphBitmapLayer.Shell);
+
+        var haloPixels = 0;
+        for (var index = 0; index < mask.Pixels.Length / 4; index++)
+        {
+            var offset = index * 4;
+            var a = shell.Pixels[offset + 3];
+            if (mask.Pixels[offset + 3] != 0 || a < 16 || a == 255)
+            {
+                continue;
+            }
+
+            haloPixels++;
+            var alpha = (double)a;
+            var b = shell.Pixels[offset] / alpha;
+            var g = shell.Pixels[offset + 1] / alpha;
+            var r = shell.Pixels[offset + 2] / alpha;
+            Assert.True(r > g + 0.3 && r > b + 0.3, $"Halo pixel {index} lost the glyph hue: R={r:F2} G={g:F2} B={b:F2} A={a}");
+        }
+
+        Assert.True(haloPixels > 50, $"Expected glow pixels outside the fill, found {haloPixels}.");
     }
 
     private static GlyphStyle CreateStyle(double glowStrength = 0, double outlineThickness = 0, double fontSize = 64) =>
