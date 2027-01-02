@@ -7,11 +7,13 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Preview;
 using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Taskbar;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Materials;
 using FloatingLyrics.Core.Lyrics;
 using FloatingLyrics.Core.Lyrics.Arbitration;
 using FloatingLyrics.Core.Lyrics.Providers.Kugou;
@@ -34,6 +36,7 @@ public partial class App : System.Windows.Application
     private MonitorService? _monitors;
     private GlyphBitmapCache? _cache;
     private OverlayManager? _overlay;
+    private MaterialCapabilityService? _materialCapabilities;
     private FullscreenService? _fullscreen;
     private IReadOnlyList<ILyricsProvider>? _providers;
     private SmtcSessionHub? _sessionHub;
@@ -115,7 +118,8 @@ public partial class App : System.Windows.Application
         var resolver = new LyricsResolver(_providers);
         _monitors = new MonitorService();
         _cache = new GlyphBitmapCache();
-        _overlay = new OverlayManager(_monitors, _cache, _config);
+        _materialCapabilities = new MaterialCapabilityService();
+        _overlay = new OverlayManager(_monitors, _cache, _config, materialCapabilities: _materialCapabilities);
 
         _sessionHub = new SmtcSessionHub(_config.Current.System.NeteaseMemoryClock);
         _sessionHub.ThirtyTwoBitDetected += OnThirtyTwoBitDetected;
@@ -272,6 +276,8 @@ public partial class App : System.Windows.Application
             _sessionHub = null;
             TryDispose("overlay manager", _overlay);
             _overlay = null;
+            TryDispose("material capabilities", _materialCapabilities);
+            _materialCapabilities = null;
             TryDispose("monitor service", _monitors);
             _monitors = null;
             if (_providers is not null)
@@ -425,6 +431,11 @@ public partial class App : System.Windows.Application
     private void OnStyleRefreshTick(object? sender, EventArgs e)
     {
         _styleRefreshTimer.Stop();
+
+        // Environment capabilities (for example transparency effects) can change
+        // while the app runs; re-check them before rebuilding the visible lines.
+        var appearance = _config?.Current.Appearance;
+        _materialCapabilities?.Refresh(appearance is not null && MaterialCapabilityService.IsMaterialActive(appearance));
         _overlay?.RefreshStyle();
     }
 
@@ -532,7 +543,8 @@ public partial class App : System.Windows.Application
                 _monitors,
                 _engine,
                 _hotkeys,
-                () => CheckForUpdatesAsync(manual: true));
+                () => CheckForUpdatesAsync(manual: true),
+                _materialCapabilities);
             window.Closed += OnSettingsWindowClosed;
             _settingsWindow = window;
             AppLog.Info("Settings window created.");

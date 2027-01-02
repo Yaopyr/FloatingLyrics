@@ -1,0 +1,35 @@
+Win2D 1.4.0 binaries vendored for the single-file FloatingLyrics build
+=====================================================================
+
+Files in this folder (copied unmodified from the official NuGet package
+`Microsoft.Graphics.Win2D` version 1.4.0, package id microsoft.graphics.win2d.1.4.0.nupkg):
+
+  Microsoft.Graphics.Canvas.Interop.dll
+      lib/net6.0-windows10.0.19041.0/Microsoft.Graphics.Canvas.Interop.dll
+      Managed CsWinRT projection of the Win2D WinRT API (AnyCPU IL).
+      sha256: 38be44ab9e843cc6a3540f27ede2799b2b67ef9dd60e458a70cdcdcd353e6a7f
+
+  Microsoft.Graphics.Canvas.dll
+      runtimes/win-x64/native/Microsoft.Graphics.Canvas.dll
+      Native WinRT component (x64), activated by name through the CsWinRT
+      manifest-free activation fallback or the single-file self-extract folder.
+      sha256: db92ee35e344e2d1f67849bb4cd8deb483f14d3d127baba8606a88735406cceb
+
+Why the DLLs are referenced directly instead of through the NuGet package:
+`Microsoft.Graphics.Win2D` 1.4.0 depends on `Microsoft.WindowsAppSDK.WinUI`
+(Windows App SDK), which breaks `PublishSingleFile` and drags the Windows App
+SDK runtime into the app. FloatingLyrics only needs the Win2D effect graph
+(`GaussianBlurEffect`, `ColorMatrixEffect`) and the `CanvasDevice`, both of
+which work directly with `Windows.UI.Composition` (see ADR-0014 and the
+Composition probe notes). The package's `CanvasComposition` helper targets
+`Microsoft.UI.Composition` and is deliberately not used.
+
+How the app consumes them:
+  * `Microsoft.Graphics.Canvas.Interop.dll` is a normal assembly reference.
+  * `Microsoft.Graphics.Canvas.dll` is declared as a native publish asset
+    (`ResolvedFileToPublish` in FloatingLyrics.App.csproj), so it is bundled
+    into the single-file exe and self-extracted next to the other native
+    libraries under %TEMP%\\.net\\<exe name>\\<hash>\\.
+
+License: MIT (Win2D, Copyright (c) Microsoft Corporation). See LICENSE.txt in
+this folder (fetched from https://github.com/microsoft/Win2D, LICENSE.txt).

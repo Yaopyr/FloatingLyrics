@@ -32,6 +32,43 @@
     <PackageReference Include="HandyControls" Version="3.5.2" />
   </ItemGroup>
 
+  <!-- Win2D 1.4.0 for the real-glass effect graph and CanvasDevice (ADR-0014).
+       The DLLs are vendored under third_party/win2d/1.4.0 and referenced
+       directly: the Microsoft.Graphics.Win2D NuGet package depends on the
+       Windows App SDK, which breaks PublishSingleFile and drags in the Windows
+       App SDK runtime. The Interop.dll is the managed CsWinRT projection (a
+       normal assembly reference); the native WinRT component is declared as a
+       native publish asset so the single-file bundle embeds it and
+       IncludeNativeLibrariesForSelfExtract extracts it under %TEMP%\.net. -->
+  <PropertyGroup>
+    <Win2DPackageDir>$(MSBuildProjectDirectory)\..\..\third_party\win2d\1.4.0</Win2DPackageDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.Graphics.Canvas.Interop">
+      <HintPath>$(Win2DPackageDir)\Microsoft.Graphics.Canvas.Interop.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ResolvedFileToPublish Include="$(Win2DPackageDir)\Microsoft.Graphics.Canvas.dll">
+      <RelativePath>Microsoft.Graphics.Canvas.dll</RelativePath>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <AssetType>native</AssetType>
+      <PostprocessAssembly>false</PostprocessAssembly>
+    </ResolvedFileToPublish>
+  </ItemGroup>
+
+  <!-- Debug/Release build output copies the native component beside the exe so
+       local runs can activate Win2D too; the publish output keeps it bundled
+       inside the single exe instead. -->
+  <Target Name="CopyWin2DNativeToBuildOutput" AfterTargets="Build">
+    <Copy SourceFiles="$(Win2DPackageDir)\Microsoft.Graphics.Canvas.dll"
+          DestinationFolder="$(OutputPath)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
   <ItemGroup>
     <InternalsVisibleTo Include="FloatingLyrics.App.Tests" />
     <InternalsVisibleTo Include="FloatingLyrics.Probe" />

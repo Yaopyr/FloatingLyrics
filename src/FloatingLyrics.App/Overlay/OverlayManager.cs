@@ -11,6 +11,7 @@ using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 using FloatingLyrics.Core.Placement;
 
 namespace FloatingLyrics.App.Overlay;
@@ -57,6 +58,7 @@ public sealed partial class OverlayManager : IDisposable
     private readonly Func<(int X, int Y)?> _cursorSource;
     private readonly FrameTimingRecorder _frameTimings = new();
     private readonly Dispatcher _dispatcher;
+    private readonly MaterialCapabilityService? _materialCapabilities;
     private VisibleLine? _previewLine;
     private CoverPalette? _coverPalette;
     private string _glyphFontFamily;
@@ -76,13 +78,19 @@ public sealed partial class OverlayManager : IDisposable
         MonitorService monitors,
         GlyphBitmapCache cache,
         ConfigService config,
-        Func<(int X, int Y)?>? cursorSource = null)
+        Func<(int X, int Y)?>? cursorSource = null,
+        MaterialCapabilityService? materialCapabilities = null)
     {
         _monitors = monitors ?? throw new ArgumentNullException(nameof(monitors));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _dispatcher = Dispatcher.CurrentDispatcher;
         _cursorSource = cursorSource ?? CursorSampler.TryGetCursor;
+        _materialCapabilities = materialCapabilities;
+        if (_materialCapabilities is not null)
+        {
+            _materialCapabilities.Changed += OnMaterialCapabilitiesChanged;
+        }
 
         _random = CreateRandom();
 
@@ -646,6 +654,11 @@ public sealed partial class OverlayManager : IDisposable
         _clock.Tick -= OnFrameTick;
         _clock.Dispose();
 
+        if (_materialCapabilities is not null)
+        {
+            _materialCapabilities.Changed -= OnMaterialCapabilitiesChanged;
+        }
+
         if (_previewLine is not null)
         {
             _previewLine.Surface.Close();
@@ -882,6 +895,19 @@ public sealed partial class OverlayManager : IDisposable
         var config = _config.Current;
         var dpiScale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
 
+        GlyphMaterialCapabilities capabilities;
+        try
+        {
+            capabilities = _materialCapabilities?.GetCapabilities(MaterialCapabilityService.IsMaterialActive(config.Appearance))
+                ?? GlyphMaterialCapabilities.Unavailable;
+        }
+        catch (Exception ex)
+        {
+            // Capability detection must never take a lyric line down.
+            AppLog.Error("Material capability detection failed; using the material fallback.", ex);
+            capabilities = GlyphMaterialCapabilities.Unavailable;
+        }
+
         var layout = LinePreparation.Plan(
             line,
             lineIndex,
@@ -892,7 +918,8 @@ public sealed partial class OverlayManager : IDisposable
             _measurer,
             _random,
             SystemParameters.ClientAreaAnimation,
-            _coverPalette);
+            _coverPalette,
+            capabilities);
 
         // The old window added a transparent border around the content; the
         // surface keeps it so exit motion and the perspective edge stay inside.
@@ -906,22 +933,16 @@ public sealed partial class OverlayManager : IDisposable
             syntheticPreview,
             maxLineScale);
 
-        var surfaceSize = LinePreparation.SurfaceSize(layout.Plan, dpiScale);
-        LineRenderSurface surface;
-        try
+        var surface = CreateSurface(
+            ref layout,
+            line,
+            lineIndex,
+            config,
+            monitor,
+            dpiScale,
+            out var surfaceSize);
+        if (surface is null)
         {
-            surface = new LineRenderSurface(
-                surfaceSize.PixelWidth,
-                surfaceSize.PixelHeight,
-                new Win32LayerPresenter(surfaceSize.PixelWidth, surfaceSize.PixelHeight));
-        }
-        catch (Win32Exception ex)
-        {
-            // A transient desktop failure (topology change, session switch) must
-            // drop this line instead of taking the process down.
-            AppLog.Error(
-                $"Layer surface creation failed for line {lineIndex} (Win32 error {ex.NativeErrorCode}); skipping the line.",
-                ex);
             return null;
         }
 
@@ -954,6 +975,94 @@ public sealed partial class OverlayManager : IDisposable
             layout.StyleOpacity,
             layout.Animation.Mode,
             parallax);
+    }
+
+    /// <summary>
+    /// Creates the line surface and its presenter. Glass lines get the
+    /// composition glass presenter; every other line keeps the layered window
+    /// presenter. When glass cannot be created for this line (window, surface,
+    /// effect graph), the line is re-planned with "glass unavailable" so it
+    /// falls back to the clean baked material, and the failure is reported once
+    /// to the capability service.
+    /// </summary>
+    private LineRenderSurface? CreateSurface(
+        ref LinePlan layout,
+        LyricLine line,
+        int lineIndex,
+        AppConfig config,
+        MonitorInfo monitor,
+        double dpiScale,
+        out LineSurfaceSize surfaceSize)
+    {
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            surfaceSize = LinePreparation.SurfaceSize(layout.Plan, dpiScale);
+            var glass = layout.Style.RenderMode == GlyphRenderMode.Glass;
+            try
+            {
+                ILayerPresenter presenter = glass
+                    ? new CompositionGlassPresenter(surfaceSize.PixelWidth, surfaceSize.PixelHeight, layout.Style.Recipe)
+                    : new Win32LayerPresenter(surfaceSize.PixelWidth, surfaceSize.PixelHeight);
+                return new LineRenderSurface(surfaceSize.PixelWidth, surfaceSize.PixelHeight, presenter);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (!glass)
+                {
+                    // A transient desktop failure (topology change, session
+                    // switch) must drop this line instead of taking the process
+                    // down.
+                    var win32 = ex as Win32Exception;
+                    AppLog.Error(
+                        $"Layer surface creation failed for line {lineIndex} (Win32 error {win32?.NativeErrorCode.ToString(CultureInfo.InvariantCulture) ?? "none"}); skipping the line.",
+                        ex);
+                    return null;
+                }
+
+                // The composition glass presenter failed: degrade the material
+                // once (logged by the service), rebuild this line's layout as
+                // the clean material fallback and create a layered surface.
+                _materialCapabilities?.ReportGlassFailure("creating the glass presenter", ex);
+                AppLog.Warn($"Glass presenter creation failed for line {lineIndex}; using the material fallback for this line.");
+                layout = LinePreparation.Plan(
+                    line,
+                    lineIndex,
+                    config,
+                    dpiScale,
+                    monitor.WorkArea,
+                    _cache,
+                    _measurer,
+                    _random,
+                    SystemParameters.ClientAreaAnimation,
+                    _coverPalette,
+                    GlyphMaterialCapabilities.Unavailable);
+            }
+        }
+
+        surfaceSize = LinePreparation.SurfaceSize(layout.Plan, dpiScale);
+        return null;
+    }
+
+    /// <summary>
+    /// Raised by the capability service when glass becomes available or
+    /// degrades. The refresh is posted so a failure reported from inside the
+    /// frame loop (or from the probe during preparation) cannot re-enter the
+    /// rebuild it is already part of.
+    /// </summary>
+    private void OnMaterialCapabilitiesChanged(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_disposed)
+            {
+                RefreshStyle();
+            }
+        }));
     }
 
     private PixelRect FitAnchor(

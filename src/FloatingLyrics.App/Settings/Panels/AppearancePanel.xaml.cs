@@ -317,13 +317,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         // Real glass is only available when the runtime capabilities allow it;
         // an active material that resolves to the clean baked fallback gets a
         // clear hint in the 材质 area (Standard and zero strength stay silent).
-        var resolution = GlyphMaterialPolicy.Resolve(
-            appearance.Material,
-            appearance.MaterialStrength,
-            _materialCapabilities);
-        MaterialFallbackHint.Visibility = resolution.RenderMode == GlyphRenderMode.MaterialFallback
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        UpdateMaterialFallbackHint(appearance);
 
         // The custom palette editor only makes sense while 调色板 = 自定义; like
         // the palette row it is disabled in single-colour mode and while cover
@@ -331,6 +325,31 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
         var customPalette = appearance.Palette == PalettePreset.Custom;
         CustomPaletteHost.Visibility = customPalette ? Visibility.Visible : Visibility.Collapsed;
         SetRowEnabled(CustomPaletteHost, customPalette && !singleColor && !coverTint);
+    }
+
+    /// <summary>
+    /// Updates the runtime capability set after detection finished or after a
+    /// glass failure degraded it. Only the fallback hint depends on it, so the
+    /// other controls and the session are left untouched.
+    /// </summary>
+    internal void SetMaterialCapabilities(GlyphMaterialCapabilities capabilities)
+    {
+        _materialCapabilities = capabilities ?? GlyphMaterialCapabilities.Unavailable;
+        if (_session is { } session)
+        {
+            UpdateMaterialFallbackHint(session.Current.Appearance);
+        }
+    }
+
+    private void UpdateMaterialFallbackHint(AppearanceConfig appearance)
+    {
+        var resolution = GlyphMaterialPolicy.Resolve(
+            appearance.Material,
+            appearance.MaterialStrength,
+            _materialCapabilities);
+        MaterialFallbackHint.Visibility = resolution.RenderMode == GlyphRenderMode.MaterialFallback
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     /// <summary>

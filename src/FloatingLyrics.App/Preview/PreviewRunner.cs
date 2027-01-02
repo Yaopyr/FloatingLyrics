@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Threading;
 using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
 
@@ -28,6 +29,7 @@ public sealed class PreviewRunner : IDisposable
     private readonly ConfigService _config;
     private readonly MonitorService _monitors;
     private readonly GlyphBitmapCache _cache;
+    private readonly MaterialCapabilityService _materialCapabilities;
     private readonly OverlayManager _overlay;
     private readonly DispatcherTimer _lineTimer;
     private readonly DispatcherTimer _exitTimer;
@@ -49,7 +51,10 @@ public sealed class PreviewRunner : IDisposable
 
         _monitors = new MonitorService();
         _cache = new GlyphBitmapCache();
-        _overlay = new OverlayManager(_monitors, _cache, _config);
+        // Preview runs with real desktop capabilities, so a preview config with
+        // an active material exercises the same real glass path as the overlay.
+        _materialCapabilities = new MaterialCapabilityService();
+        _overlay = new OverlayManager(_monitors, _cache, _config, materialCapabilities: _materialCapabilities);
 
         // Preview mode has no real track or cover: while 封面取色 is on, the
         // lines and preview use the built-in 演示封面调色板.
@@ -82,6 +87,7 @@ public sealed class PreviewRunner : IDisposable
         _lineTimer.Tick -= OnLineTick;
         _exitTimer.Tick -= OnExitTick;
         _overlay.Dispose();
+        _materialCapabilities.Dispose();
         _monitors.Dispose();
         _config.Dispose();
     }

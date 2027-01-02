@@ -10,11 +10,13 @@ using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Infrastructure.NeteaseMemory;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Settings.Theme;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 using FloatingLyrics.Core.Lyrics.Arbitration;
 using FloatingLyrics.Core.Lyrics.Providers.Netease;
 using FloatingLyrics.Core.Lyrics.Providers.Qq;
@@ -42,6 +44,40 @@ public class SettingsWindowTests
         Assert.Equal("浮动歌词设置", window.Title);
         Assert.NotNull(window.Session);
         Assert.Same(fixture.Config.Current, window.Session.Current);
+    });
+
+    [StaFact]
+    public void MaterialFallbackHint_FollowsTheInjectedCapabilityService() => WpfTestHost.Run(() =>
+    {
+        var readyEnvironment = new MaterialEnvironment(
+            Windows11: true,
+            TransparencyEffectsEnabled: true,
+            HighContrastEnabled: false,
+            PowerSaverEnabled: false,
+            SelfExtractReady: true);
+        var readyProbe = new MaterialRuntimeProbe(
+            Win2DActivationReady: true,
+            CanvasDeviceReady: true,
+            GlassCompositorAvailable: true);
+        using var capabilities = new MaterialCapabilityService(() => readyEnvironment, () => readyProbe, (_, _) => { });
+        Assert.True(capabilities.GetCapabilities(materialActive: true).CanUseRealGlass);
+
+        using var fixture = new WindowFixture(capabilities);
+        fixture.Config.Update(config =>
+        {
+            config.Appearance.Material = GlyphMaterial.Acrylic;
+            config.Appearance.MaterialStrength = 0.7;
+        });
+        using var window = fixture.CreateWindow();
+
+        // The settings window receives the real capability service: with glass
+        // available an active material shows no fallback hint, and a runtime
+        // failure reported by the service immediately reveals it.
+        Assert.Equal(Visibility.Collapsed, window.AppearanceSection.MaterialFallbackHint.Visibility);
+
+        capabilities.ReportGlassFailure("creating the glass presenter", new InvalidOperationException("boom"));
+
+        Assert.Equal(Visibility.Visible, window.AppearanceSection.MaterialFallbackHint.Visibility);
     });
 
     [StaFact]
@@ -546,9 +582,11 @@ public class SettingsWindowTests
     {
         private readonly TempWorkspace _workspace = new();
         private readonly SmtcSessionHub _hub = new();
+        private readonly MaterialCapabilityService? _materialCapabilities;
 
-        public WindowFixture()
+        public WindowFixture(MaterialCapabilityService? materialCapabilities = null)
         {
+            _materialCapabilities = materialCapabilities;
             EnsureApplication();
             Config = new ConfigService(new ConfigStore(_workspace.ConfigPath), Dispatcher.CurrentDispatcher);
             Monitors = new MonitorService();
@@ -590,7 +628,8 @@ public class SettingsWindowTests
                 () => Task.FromResult(new UpdateCheckResult(
                     UpdateCheckStatus.UpToDate,
                     null,
-                    null)));
+                    null)),
+                _materialCapabilities);
 
         public void Dispose()
         {

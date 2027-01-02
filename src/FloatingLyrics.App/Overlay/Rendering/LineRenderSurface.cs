@@ -89,6 +89,14 @@ public sealed class LineRenderSurface : IDisposable
 
     public int PixelHeight { get; }
 
+    /// <summary>
+    /// The real-glass presenter behind this surface, or <c>null</c> for the
+    /// standard and material-fallback layered presenter. Glass lines render
+    /// through <see cref="LineCompositor.RenderGlass"/> into
+    /// <see cref="IGlassLayerPresenter.MaskBuffer"/> and <see cref="FrameBuffer"/>.
+    /// </summary>
+    public IGlassLayerPresenter? Glass => _presenter as IGlassLayerPresenter;
+
     /// <summary>Pixels the compositor/dust renderer draws into.</summary>
     public Span<byte> FrameBuffer
     {

@@ -13,6 +13,7 @@ using FloatingLyrics.App.Configuration;
 using FloatingLyrics.App.Engine;
 using FloatingLyrics.App.Infrastructure;
 using FloatingLyrics.App.Overlay;
+using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.App.Playback;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.App.Settings.Panels;
@@ -50,6 +51,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
     private readonly MonitorService _monitors;
     private readonly LyricEngine _engine;
     private readonly HotkeyManager _hotkeys;
+    private readonly MaterialCapabilityService? _materialCapabilities;
     private readonly SettingsSession _session;
     private readonly SystemThemeController _theme = new();
     private readonly DispatcherTimer _notificationTimer;
@@ -69,7 +71,8 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         MonitorService monitors,
         LyricEngine engine,
         HotkeyManager hotkeys,
-        Func<Task<UpdateCheckResult>> checkUpdates)
+        Func<Task<UpdateCheckResult>> checkUpdates,
+        MaterialCapabilityService? materialCapabilities = null)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
@@ -77,6 +80,7 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _hotkeys = hotkeys ?? throw new ArgumentNullException(nameof(hotkeys));
         ArgumentNullException.ThrowIfNull(checkUpdates);
+        _materialCapabilities = materialCapabilities;
 
         InitializeComponent();
 
@@ -96,10 +100,20 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         LayoutBar.Initialize(_session);
         LayoutBar.ResetRequested += OnLayoutResetRequested;
 
-        // Real glass capability detection lands with the composition presenter;
-        // until then the panel gets the safe "glass unavailable" placeholder so
-        // an active material shows the material fallback hint.
-        AppearanceSection.Initialize(_session, _engine.CoverPaletteSource, GlyphMaterialCapabilities.Unavailable);
+        // Real glass capabilities come from the app's capability service; null
+        // (tests, unsupported hosts) keeps the safe "glass unavailable" set so
+        // an active material shows the material fallback hint. The panel also
+        // follows later capability changes, for example after a glass failure
+        // degraded the material.
+        AppearanceSection.Initialize(
+            _session,
+            _engine.CoverPaletteSource,
+            _materialCapabilities?.Current ?? GlyphMaterialCapabilities.Unavailable);
+        if (_materialCapabilities is not null)
+        {
+            _materialCapabilities.Changed += OnMaterialCapabilitiesChanged;
+        }
+
         AppearanceSection.ResetRequested += OnAppearanceResetRequested;
         AnimationSection.Initialize(_session);
         AnimationSection.ResetRequested += OnAnimationResetRequested;
@@ -473,6 +487,11 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         Stage.Dispose();
         LayoutBar.ResetRequested -= OnLayoutResetRequested;
         LayoutBar.Dispose();
+        if (_materialCapabilities is not null)
+        {
+            _materialCapabilities.Changed -= OnMaterialCapabilitiesChanged;
+        }
+
         AppearanceSection.ResetRequested -= OnAppearanceResetRequested;
         AppearanceSection.Dispose();
         AnimationSection.ResetRequested -= OnAnimationResetRequested;
@@ -483,6 +502,16 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         _overlay.ClearIdleGlyphCache();
         _overlay.RequestMemoryReclaim("settings-closed");
         StopPreview();
+    }
+
+    private void OnMaterialCapabilitiesChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || _materialCapabilities is null)
+        {
+            return;
+        }
+
+        AppearanceSection.SetMaterialCapabilities(_materialCapabilities.Current);
     }
 
     private void OnSessionChanged(AppConfig config)

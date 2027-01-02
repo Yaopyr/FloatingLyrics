@@ -34,16 +34,39 @@ public sealed partial class OverlayManager
             planeToWindow = line.Parallax.PlaneToWindow;
         }
 
-        line.Compositor.Render(
-            line.Surface.FrameBuffer,
-            line.Surface.PixelWidth * 4,
-            line.Plan,
-            sample,
-            line.DpiScale,
-            1,
-            line.OffsetX,
-            line.OffsetY,
-            planeToWindow);
+        var stride = line.Surface.PixelWidth * 4;
+        if (line.Surface.Glass is { } glass && line.Plan.HasGlassLayers)
+        {
+            // Real glass lines render the two registered software layers of the
+            // frame (white fill mask + shell overlay) and present them through
+            // the composition presenter.
+            line.Compositor.RenderGlass(
+                glass.MaskBuffer,
+                stride,
+                line.Surface.FrameBuffer,
+                stride,
+                line.Plan,
+                sample,
+                line.DpiScale,
+                1,
+                line.OffsetX,
+                line.OffsetY,
+                planeToWindow);
+        }
+        else
+        {
+            line.Compositor.Render(
+                line.Surface.FrameBuffer,
+                stride,
+                line.Plan,
+                sample,
+                line.DpiScale,
+                1,
+                line.OffsetX,
+                line.OffsetY,
+                planeToWindow);
+        }
+
         line.Surface.Present(
             line.StyleOpacity * exitOpacity,
             line.Timeline.FrameVersion);
@@ -68,6 +91,14 @@ public sealed partial class OverlayManager
             AppLog.Error(
                 $"Line rendering failed (Win32 error {win32?.NativeErrorCode.ToString(CultureInfo.InvariantCulture) ?? "none"}); closing the surface.",
                 ex);
+            if (line.Surface.Glass is not null)
+            {
+                // A failing glass path (surface upload, compositor) degrades the
+                // whole material once; the changed notification rebuilds the
+                // remaining lines with the clean material fallback.
+                _materialCapabilities?.ReportGlassFailure("updating a glass line", ex);
+            }
+
             line.Surface.Close();
             return false;
         }

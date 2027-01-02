@@ -32,6 +32,16 @@ public sealed partial class OverlayManager
 
         var effect = NextExitEffect();
 
+        // Real glass lines have no opaque software frame to dissolve: their
+        // software layers are the white fill mask and the transparent shell
+        // overlay, while the fill itself is the live host backdrop. Dust exits
+        // therefore fall back to the animated fade for glass lines, keeping the
+        // exit motion and the glass presentation aligned until the line closes.
+        if (effect == ExitEffect.Dust && line.Surface.Glass is not null)
+        {
+            effect = ExitEffect.Fade;
+        }
+
         // Only one dust dissolve can run at a time; each exit builds its own
         // ink-cropped snapshot inside DustExit.Create.
         if (effect == ExitEffect.Dust

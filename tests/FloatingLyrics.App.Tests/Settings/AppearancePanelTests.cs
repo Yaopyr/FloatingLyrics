@@ -374,6 +374,28 @@ public class AppearancePanelTests
     });
 
     [StaFact]
+    public void MaterialFallbackHint_FollowsRuntimeCapabilityChanges() => WpfTestHost.Run(() =>
+    {
+        // The panel starts with glass available, so an active material shows no
+        // hint; when a runtime failure degrades the capabilities the hint
+        // appears without reloading the session or touching the controls.
+        using var fixture = new PanelFixture(materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Acrylic;
+        Assert.Equal(GlyphMaterial.Acrylic, fixture.Config.Current.Appearance.Material);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        fixture.Panel.SetMaterialCapabilities(GlyphMaterialCapabilities.Unavailable);
+
+        Assert.Equal(Visibility.Visible, fixture.Panel.MaterialFallbackHint.Visibility);
+        Assert.Equal(GlyphMaterial.Acrylic, fixture.Panel.MaterialBox.SelectedValue);
+        Assert.Equal(50, fixture.Panel.MaterialStrengthSlider.Value, 6);
+
+        // Recovery hides the hint again for the same active material.
+        fixture.Panel.SetMaterialCapabilities(GlyphMaterialCapabilities.GlassReady);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
+    });
+
+    [StaFact]
     public void MaterialFallbackHint_FollowsExternalReloadAndResetToDefaults() => WpfTestHost.Run(() =>
     {
         using var fixture = new PanelFixture();
