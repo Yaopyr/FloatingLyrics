@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Materials;
 using Color = System.Windows.Media.Color;
 using Pen = System.Windows.Media.Pen;
 using Point = System.Windows.Point;
@@ -17,18 +18,19 @@ namespace FloatingLyrics.App.Overlay;
 /// hot rim and a wide soft halo — are accumulated additively underneath the
 /// outline and fill. The white-hot core is a narrow inner-edge band that fades
 /// back to the original fill colour toward the glyph centre.
-/// Baked glyph materials (ADR-0013) only rewrite the fill layer, while the
+/// Baked material modes (ADR-0014) only rewrite the fill layer, while the
 /// outer stroke and the glow halo keep the standard result. Inside the fill
 /// the material result is blended over the standard (post-glow) pixel in
 /// proportion to the material strength, so the glow's inner white-hot band
 /// gives way to the material smoothly instead of jumping the moment the
 /// strength leaves zero: 1% is only a slight tint and 100% is the full
-/// material fill. Acrylic turns the fill into a translucent tinted fill
-/// carrying fine deterministic frost grain, a soft inner-edge highlight and a
-/// darkened outer rim; frosted clears the fill centre to a higher
-/// translucency, keeps a crisp (relatively dense) contour, and adds finer
-/// frost grain with a soft interior haze instead of a highlight band and dark
-/// rim.
+/// material fill. This ticket bakes the <see cref="GlyphRenderMode.MaterialFallback"/>
+/// look and routes <see cref="GlyphRenderMode.Glass"/> through the same clean
+/// fallback until the glass layers land: a smooth tinted/matte translucent
+/// fill (alpha follows coverage times the recipe opacity only — no per-pixel
+/// alpha noise and no pinholes), a directional top/left micro-highlight from
+/// the coverage gradient (no 360° rim, no dirty inner rim darkening) and very
+/// light deterministic grain that only perturbs the colour channels.
 /// </summary>
 public sealed class GlyphBitmapCache
 {
@@ -59,43 +61,33 @@ public sealed class GlyphBitmapCache
     // radius maps to 3 sigma and the kernel truncates there.
     private const double SigmaExtent = 3.0;
 
-    // ---- Baked acrylic material (ADR-0013) ----
-    // Core fill opacity at 100% strength. There is deliberately no readability
-    // floor: 100% may be highly transparent and the user balances legibility
-    // with outline, glow or a lower strength.
-    private const double MaterialMinCoreAlpha = 0.12;
+    // ---- Clean baked material fallback (ADR-0014) ----
+    // The fallback fill is a smooth translucent tinted/matte layer: alpha
+    // follows coverage times the recipe opacity only (no alpha noise, no
+    // pinholes), the top/left micro-highlight comes from the coverage
+    // gradient (no 360° rim, no dirty inner rim darkening) and the grain only
+    // perturbs the straight colour at a very low amplitude.
 
-    // Zero-mean alpha grain amplitude at full strength (scaled by strength).
-    private const double MaterialGrainAmplitude = 0.16;
+    // Sigma of the coverage gradient that drives the directional highlight, as
+    // a fraction of the font size (over the 3-sigma kernel extent).
+    private const double FallbackHighlightSigmaFraction = 0.03;
 
-    // Soft inner highlight band width as a fraction of the font size.
-    private const double MaterialEdgeBandFraction = 0.05;
+    // Share of the left edge relative to the top edge: the light comes mostly
+    // from above, with a weaker share from the left.
+    private const double FallbackLeftLightShare = 0.55;
 
-    // White mix at the highlight peak and darkening at the outer rim, at full strength.
-    private const double MaterialHighlightMix = 0.38;
-    private const double MaterialRimDarken = 0.45;
+    // The positive coverage gradient maps onto the 0..1 highlight through this
+    // smoothstep window; only top/left facing edges clear the start.
+    private const double FallbackHighlightStart = 0.08;
+    private const double FallbackHighlightFull = 0.55;
 
-    // ---- Baked frosted material (ADR-0013) ----
-    // Centre fill opacity at full strength: more translucent than the acrylic
-    // core so the glyph reads as clear frosted glass instead of a matte slab.
-    // There is no readability floor here either.
-    private const double FrostedMinCoreAlpha = 0.06;
+    // White mix scales for the haze/luminosity layer and the clear-coat sheen.
+    private const double FallbackHazeWhiteMix = 0.45;
+    private const double FallbackSheenWhiteMix = 0.55;
 
-    // Contour fill opacity at full strength: the fill stays comparatively dense
-    // at the glyph contour so the silhouette stays crisp while only the
-    // interior clears out.
-    private const double FrostedContourAlpha = 0.78;
-
-    // Soft interior transition from the crisp contour to the clear centre, as
-    // a fraction of the font size (wider and softer than acrylic's band).
-    private const double FrostedTransitionFraction = 0.06;
-
-    // Fine frost grain amplitude at full strength; finer than the acrylic grain.
-    private const double FrostedGrainAmplitude = 0.08;
-
-    // Soft white mist mixed into the fill at full strength; it thickens toward
-    // the contour (no narrow highlight peak and no dark outer rim).
-    private const double FrostedHazeMix = 0.12;
+    // Straight-colour amplitude scale for the light grain (multiplied by the
+    // recipe noise opacity); grain never touches alpha.
+    private const double FallbackGrainScale = 0.6;
 
     // Salt folded into the grain seed so frosted grain differs from acrylic
     // grain for the same text and style.
@@ -146,7 +138,7 @@ public sealed class GlyphBitmapCache
         return t * t * (3 - 2 * t);
     }
 
-    private static double MaterialStrengthOf(GlyphStyle style) => AppearanceConfig.ClampMaterialStrength(style.MaterialStrength);
+    private static double MaterialStrengthOf(GlyphStyle style) => GlyphMaterialPolicy.NormalizeStrength(style.MaterialStrength);
 
     private readonly TextMeasurer _measurer = new();
     private readonly Dictionary<Key, LinkedListNode<Entry>> _map = new();
@@ -170,11 +162,19 @@ public sealed class GlyphBitmapCache
     /// </summary>
     public long EstimatedBytes { get; private set; }
 
-    public GlyphBitmap Get(string text, GlyphStyle style)
+    public GlyphBitmap Get(string text, GlyphStyle style) => Get(text, style, GlyphBitmapLayer.Composite);
+
+    /// <summary>
+    /// Gets the baked bitmap for one layer of a glyph. Only
+    /// <see cref="GlyphBitmapLayer.Composite"/> is baked today; the reserved
+    /// glass layers throw <see cref="NotSupportedException"/> instead of ever
+    /// returning the composite bake, so their cache entries stay isolated.
+    /// </summary>
+    public GlyphBitmap Get(string text, GlyphStyle style, GlyphBitmapLayer layer)
     {
         ArgumentNullException.ThrowIfNull(style);
 
-        var key = new Key(text ?? string.Empty, style);
+        var key = new Key(text ?? string.Empty, style, layer);
         if (_map.TryGetValue(key, out var existing))
         {
             _order.Remove(existing);
@@ -182,7 +182,7 @@ public sealed class GlyphBitmapCache
             return existing.Value.Bitmap;
         }
 
-        var bitmap = Render(key.Text, style);
+        var bitmap = Render(key.Text, style, layer);
         var entry = new Entry(key, bitmap, EntryBytes(bitmap));
         var node = _order.AddFirst(entry);
         _map[key] = node;
@@ -226,8 +226,14 @@ public sealed class GlyphBitmapCache
 
     private static long EntryBytes(GlyphBitmap bitmap) => bitmap.Pixels.Length;
 
-    private GlyphBitmap Render(string text, GlyphStyle style)
+    private GlyphBitmap Render(string text, GlyphStyle style, GlyphBitmapLayer layer)
     {
+        if (layer != GlyphBitmapLayer.Composite)
+        {
+            throw new NotSupportedException(
+                $"Glyph layer {layer} is reserved for the glass layers and is not baked yet.");
+        }
+
         var metrics = _measurer.Measure(text, style);
         var padding = ComputePadding(style);
         var widthDip = Math.Max(1, metrics.Width + padding * 2);
@@ -256,12 +262,17 @@ public sealed class GlyphBitmapCache
         }
 
         // Standard, or any material at zero strength, keeps the baseline bake
-        // byte for byte: the material pass is skipped entirely. A positive
-        // strength blends the material fill over the standard result, so the
-        // glow band and outline fade into the material smoothly rather than
-        // being overwritten the moment the strength leaves zero.
+        // byte for byte: the material pass is skipped entirely. In a material
+        // render mode (Glass or MaterialFallback) a positive strength blends
+        // the clean fallback fill over the standard result, so the glow band
+        // and outline fade into the material smoothly rather than being
+        // overwritten the moment the strength leaves zero. Glass is routed
+        // through the same clean fallback until the real glass layers land.
         var material = style.Material;
-        if ((material == GlyphMaterial.Acrylic || material == GlyphMaterial.Frosted) && MaterialStrengthOf(style) > 0)
+        var materialStrength = MaterialStrengthOf(style);
+        if (style.RenderMode != GlyphRenderMode.Standard
+            && (material == GlyphMaterial.Acrylic || material == GlyphMaterial.Frosted)
+            && materialStrength > 0)
         {
             fillCoverage ??= ExtractCoverage(
                 RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: true, includeStroke: false),
@@ -271,9 +282,24 @@ public sealed class GlyphBitmapCache
                 RenderLayer(text, style, pixelWidth, pixelHeight, padding, mask: false, includeStroke: true, includeFill: false),
                 pixelWidth,
                 pixelHeight);
-            pixels = material == GlyphMaterial.Acrylic
-                ? ApplyAcrylic(pixels, fillCoverage, strokeOnly, style, text, pixelWidth, dpi)
-                : ApplyFrosted(pixels, fillCoverage, strokeOnly, style, text, pixelWidth, dpi);
+            var recipe = style.Recipe;
+            if (recipe == GlyphMaterialRecipe.None)
+            {
+                // Defensive: a bare GlyphStyle built outside the style factory
+                // still gets the policy recipe for its material and strength.
+                recipe = GlyphMaterialPolicy.BuildRecipe(material, materialStrength);
+            }
+
+            pixels = ApplyMaterialFallback(
+                pixels,
+                fillCoverage,
+                strokeOnly,
+                style,
+                text,
+                recipe,
+                pixelWidth,
+                pixelHeight,
+                dpi);
         }
 
         return new GlyphBitmap(pixels, pixelWidth, pixelHeight, pixelWidth / dpi, pixelHeight / dpi);
@@ -403,126 +429,94 @@ public sealed class GlyphBitmapCache
     }
 
     /// <summary>
-    /// Bakes the acrylic fill layer over the standard result. Only pixels the
-    /// fill covers are rewritten: the outer stroke ring and the glow halo keep
-    /// the standard pixels, so the halo is never clipped at the fill edge.
-    /// Inside the fill the result is the translucent tinted material fill
+    /// Bakes the clean material fallback fill layer (ADR-0014) over the
+    /// standard result. Only pixels the fill covers are rewritten: the outer
+    /// stroke ring and the glow halo keep the standard pixels, so the halo is
+    /// never clipped at the fill edge. Inside the fill the fallback fill is
     /// composited over the outer share of the outline
     /// (<c>stroke × (1 − fillCoverage)</c>), so the inner half of the outline
     /// can never show through the translucent fill, and then blended over the
     /// standard (post-glow) pixel in proportion to the strength: the glow's
-    /// inner white-hot band gives way to the material gradually instead of
-    /// jumping the moment the strength leaves zero. All channels stay
-    /// premultiplied because every channel is bounded by the output alpha.
+    /// inner white-hot band gives way gradually instead of jumping the moment
+    /// the strength leaves zero. The fallback look is deliberately clean:
+    /// <list type="bullet">
+    /// <item>Fill alpha is <c>coverage × (1 − recipe.Translucency)</c> only:
+    /// a smooth opacity curve with no per-pixel noise and no pinholes.</item>
+    /// <item>The haze layer lifts the tint toward white by
+    /// <c>recipe.LuminosityOpacity</c> (more for frosted, less for acrylic).</item>
+    /// <item>The clear-coat sheen lifts only top/left facing edges, driven by
+    /// the positive coverage gradient (<c>recipe.SpecularHighlight</c>);
+    /// bottom/right edges stay at the deep tint — there is no 360° rim and no
+    /// dirty inner-rim darkening.</item>
+    /// <item>Very light deterministic grain from <c>recipe.NoiseOpacity</c>
+    /// perturbs only the colour channels, never the alpha.</item>
+    /// </list>
+    /// All channels stay premultiplied because every straight tint channel is
+    /// clamped to 0–1 before being multiplied by the fill alpha.
     /// </summary>
-    private static byte[] ApplyAcrylic(
+    private static byte[] ApplyMaterialFallback(
         byte[] pixels,
         float[] fillCoverage,
         byte[] strokePixels,
         GlyphStyle style,
         string text,
+        GlyphMaterialRecipe recipe,
         int width,
+        int height,
         double dpi)
     {
         var strength = MaterialStrengthOf(style);
 
-        // Higher strength means a more transparent core, stronger grain and a
-        // stronger edge treatment; all three scale monotonically with strength,
-        // and CompositeMaterialFill blends the result over the standard pixel
-        // by the same strength so the takeover stays monotonic too.
-        var coreAlpha = 1 - (1 - MaterialMinCoreAlpha) * strength;
-        var grainAmplitude = MaterialGrainAmplitude * strength;
-        var highlightMix = MaterialHighlightMix * strength;
-        var rimDarken = MaterialRimDarken * strength;
-
-        var bandSigma = Math.Max(0.5, style.FontSize * MaterialEdgeBandFraction / SigmaExtent * dpi);
-        var smoothed = GaussianBlur(fillCoverage, width, fillCoverage.Length / width, bandSigma);
+        var sigma = Math.Max(0.6, style.FontSize * FallbackHighlightSigmaFraction / SigmaExtent * dpi);
+        var smoothed = GaussianBlur(fillCoverage, width, height, sigma);
 
         var seed = MaterialSeed(text, style);
+        if (style.Material == GlyphMaterial.Frosted)
+        {
+            seed ^= FrostedSeedSalt;
+        }
+
         var color = style.Color;
+        var baseR = color.R / 255.0;
+        var baseG = color.G / 255.0;
+        var baseB = color.B / 255.0;
+
+        var hazeMix = Math.Clamp(recipe.LuminosityOpacity * FallbackHazeWhiteMix, 0, 1);
+        var sheenMix = Math.Clamp(recipe.SpecularHighlight * FallbackSheenWhiteMix, 0, 1);
+        var grainAmplitude = recipe.NoiseOpacity * FallbackGrainScale;
+        var fillOpacity = Math.Clamp(1 - recipe.Translucency, 0, 1);
 
         return CompositeMaterialFill(pixels, fillCoverage, strokePixels, strength, index =>
         {
             var coverage = fillCoverage[index];
-            var band = smoothed[index];
+            var x = index % width;
+            var y = index / width;
 
-            // Soft highlight peaks a little inside the fill edge; the outer rim
-            // right at the contour is darkened for the matte slab feel.
-            var highlight = SmoothStep(0.60, 0.80, band) * (1 - SmoothStep(0.88, 0.97, band));
-            var rim = (1 - SmoothStep(0.70, 1.0, band)) * rimDarken;
-            var lift = highlight * highlightMix;
+            // Directional light from above (plus a weaker share from the
+            // left): coverage rising downward marks a top-facing edge and
+            // coverage rising to the right marks a left-facing edge. Bottom
+            // and right edges and the interior yield a non-positive change and
+            // therefore no highlight.
+            var above = smoothed[Math.Max(0, y - 1) * width + x];
+            var below = smoothed[Math.Min(height - 1, y + 1) * width + x];
+            var leftward = smoothed[y * width + Math.Max(0, x - 1)];
+            var rightward = smoothed[y * width + Math.Min(width - 1, x + 1)];
+            var light = Math.Max(0, below - above)
+                        + FallbackLeftLightShare * Math.Max(0, rightward - leftward);
+            var highlight = SmoothStep(FallbackHighlightStart, FallbackHighlightFull, light);
 
-            // Deterministic zero-mean frost grain modulates only alpha, so the
-            // hue stays owned by the fill colour.
-            var grain = HashToUnit(seed, index % width, index / width) * 2 - 1;
-            var alpha = Math.Clamp((coreAlpha + grain * grainAmplitude) * coverage, 0, 1);
+            // Smooth opacity curve only: coverage times the recipe opacity.
+            var alpha = Math.Clamp(fillOpacity * coverage, 0, 1);
+
+            // Haze first, then the directional sheen on top of it.
+            var whiteMix = hazeMix + (1 - hazeMix) * highlight * sheenMix;
+            var grain = (HashToUnit(seed, x, y) * 2 - 1) * grainAmplitude;
 
             return new MaterialFill(
                 alpha,
-                (color.R / 255.0 * (1 - lift) + lift) * (1 - rim),
-                (color.G / 255.0 * (1 - lift) + lift) * (1 - rim),
-                (color.B / 255.0 * (1 - lift) + lift) * (1 - rim));
-        });
-    }
-
-    /// <summary>
-    /// Bakes the frosted fill layer over the standard result. Like acrylic,
-    /// only pixels the fill covers are rewritten, the outer stroke ring and
-    /// glow halo keep the standard pixels, and the fill is composited over the
-    /// outer share of the outline only (<c>stroke × (1 − fillCoverage)</c>),
-    /// so the inner half of the outline never shows through; the result is then
-    /// blended over the standard pixel in proportion to the strength. The
-    /// frosted look is a clear centre (higher translucency than acrylic), a
-    /// comparatively dense contour that holds the glyph silhouette crisp, fine
-    /// deterministic frost grain, and a soft white mist that thickens toward the
-    /// contour instead of acrylic's narrow highlight band and dark outer rim.
-    /// </summary>
-    private static byte[] ApplyFrosted(
-        byte[] pixels,
-        float[] fillCoverage,
-        byte[] strokePixels,
-        GlyphStyle style,
-        string text,
-        int width,
-        double dpi)
-    {
-        var strength = MaterialStrengthOf(style);
-
-        // Higher strength clears the centre further, lowers the contour
-        // density, and raises grain and mist amplitude; all scale monotonically.
-        var coreAlpha = 1 - (1 - FrostedMinCoreAlpha) * strength;
-        var contourAlpha = 1 - (1 - FrostedContourAlpha) * strength;
-        var grainAmplitude = FrostedGrainAmplitude * strength;
-        var haze = FrostedHazeMix * strength;
-
-        var bandSigma = Math.Max(0.5, style.FontSize * FrostedTransitionFraction / SigmaExtent * dpi);
-        var smoothed = GaussianBlur(fillCoverage, width, fillCoverage.Length / width, bandSigma);
-
-        var seed = MaterialSeed(text, style) ^ FrostedSeedSalt;
-        var color = style.Color;
-
-        return CompositeMaterialFill(pixels, fillCoverage, strokePixels, strength, index =>
-        {
-            var coverage = fillCoverage[index];
-            var band = smoothed[index];
-
-            // Dense at the contour, fading softly to the clear centre.
-            var contour = 1 - SmoothStep(0.55, 0.90, band);
-            var baseAlpha = coreAlpha + (contourAlpha - coreAlpha) * contour;
-
-            // Deterministic zero-mean frost grain modulates only alpha, so the
-            // hue stays owned by the fill colour.
-            var grain = HashToUnit(seed, index % width, index / width) * 2 - 1;
-            var alpha = Math.Clamp((baseAlpha + grain * grainAmplitude) * coverage, 0, 1);
-
-            // Soft white mist, slightly thicker toward the contour; far milder
-            // than acrylic's edge highlight and with no rim darkening.
-            var mist = haze * (0.5 + 0.5 * contour);
-            return new MaterialFill(
-                alpha,
-                color.R / 255.0 * (1 - mist) + mist,
-                color.G / 255.0 * (1 - mist) + mist,
-                color.B / 255.0 * (1 - mist) + mist);
+                Math.Clamp(baseR + (1 - baseR) * whiteMix + grain, 0, 1),
+                Math.Clamp(baseG + (1 - baseG) * whiteMix + grain, 0, 1),
+                Math.Clamp(baseB + (1 - baseB) * whiteMix + grain, 0, 1));
         });
     }
 
@@ -533,7 +527,7 @@ public sealed class GlyphBitmapCache
     private readonly record struct MaterialFill(double Alpha, double TintR, double TintG, double TintB);
 
     /// <summary>
-    /// Shared per-pixel compositor for both baked materials. Pixels outside the
+    /// Shared per-pixel compositor for the baked material fallback. Pixels outside the
     /// fill (<c>coverage &lt;= 0</c>) are left byte-identical to the standard
     /// result, so the outer stroke ring and the glow halo are untouched. For a
     /// covered pixel the material fill is composited over the share of the
@@ -736,7 +730,7 @@ public sealed class GlyphBitmapCache
         return output;
     }
 
-    private readonly record struct Key(string Text, GlyphStyle Style);
+    private readonly record struct Key(string Text, GlyphStyle Style, GlyphBitmapLayer Layer);
 
     private sealed record Entry(Key Key, GlyphBitmap Bitmap, long Bytes);
 }

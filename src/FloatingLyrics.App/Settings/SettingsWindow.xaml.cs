@@ -19,6 +19,7 @@ using FloatingLyrics.App.Settings.Panels;
 using FloatingLyrics.App.Settings.Stage;
 using FloatingLyrics.App.Settings.Theme;
 using FloatingLyrics.Core.Config;
+using FloatingLyrics.Core.Materials;
 using WpfButton = System.Windows.Controls.Button;
 using WpfButtonBase = System.Windows.Controls.Primitives.ButtonBase;
 using WpfComboBox = System.Windows.Controls.ComboBox;
@@ -95,7 +96,10 @@ internal sealed partial class SettingsWindow : HandyControl.Controls.Window, IDi
         LayoutBar.Initialize(_session);
         LayoutBar.ResetRequested += OnLayoutResetRequested;
 
-        AppearanceSection.Initialize(_session, _engine.CoverPaletteSource);
+        // Real glass capability detection lands with the composition presenter;
+        // until then the panel gets the safe "glass unavailable" placeholder so
+        // an active material shows the material fallback hint.
+        AppearanceSection.Initialize(_session, _engine.CoverPaletteSource, GlyphMaterialCapabilities.Unavailable);
         AppearanceSection.ResetRequested += OnAppearanceResetRequested;
         AnimationSection.Initialize(_session);
         AnimationSection.ResetRequested += OnAnimationResetRequested;

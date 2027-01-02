@@ -3,6 +3,7 @@ using System.Windows.Media;
 using FloatingLyrics.App.Cover;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
+using FloatingLyrics.Core.Materials;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
 
@@ -36,6 +37,20 @@ public sealed record LineStyle(
 
     /// <summary>Material strength 0–1; 0 equals Standard and is ignored there.</summary>
     public double MaterialStrength { get; init; } = AppearanceConfig.DefaultMaterialStrength;
+
+    /// <summary>
+    /// Resolved render mode from the material policy: Standard, real glass or
+    /// the clean baked material fallback (ADR-0014).
+    /// </summary>
+    public GlyphRenderMode RenderMode { get; init; } = GlyphRenderMode.Standard;
+
+    /// <summary>
+    /// Resolved material recipe for the active material and strength; the
+    /// zero recipe for Standard. In Glass and MaterialFallback modes the
+    /// existing <see cref="BaseColor"/> / <see cref="Palette"/> /
+    /// <see cref="RandomColor"/> fields carry the glass tint colours.
+    /// </summary>
+    public GlyphMaterialRecipe Recipe { get; init; } = GlyphMaterialRecipe.None;
 }
 
 public sealed record TranslationStyle(double Scale, double Opacity);
@@ -84,15 +99,20 @@ public sealed class LineStyleFactory
     /// single colour uses the palette primary as the base fill, random colour
     /// replaces the preset/custom palette with the five cover colours. When
     /// cover tinting is off or the palette is null the manual colour path runs
-    /// unchanged. Outline colour and glow/material fields are never touched by
-    /// cover tinting.
+    /// unchanged. Outline colour is never touched by cover tinting; the
+    /// resolved material fields (render mode, recipe) never touch cover
+    /// tinting either.
+    /// <paramref name="materialCapabilities"/> is the runtime capability set
+    /// for real glass; null means "glass unavailable", which resolves any
+    /// active material to the clean material fallback.
     /// </summary>
     public LineStyle Create(
         AppConfig config,
         int lineIndex,
         double dpiScale,
         Random random,
-        CoverPalette? coverPalette = null)
+        CoverPalette? coverPalette = null,
+        GlyphMaterialCapabilities? materialCapabilities = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(random);
@@ -134,6 +154,11 @@ public sealed class LineStyleFactory
                 ? coverPalette!.Value.Primary.ToWpfColor()
                 : ParseColor(appearance.SingleColor, Colors.White);
 
+        var resolution = GlyphMaterialPolicy.Resolve(
+            appearance.Material,
+            appearance.MaterialStrength,
+            materialCapabilities);
+
         return new LineStyle(
             appearance.FontFamily,
             fontSize,
@@ -150,8 +175,10 @@ public sealed class LineStyleFactory
         {
             DpiScale = dpiScale > 0 ? dpiScale : 1.0,
             GlyphSizeVariation = glyphSizeVariation,
-            Material = appearance.Material,
-            MaterialStrength = AppearanceConfig.ClampMaterialStrength(appearance.MaterialStrength),
+            Material = resolution.Material,
+            MaterialStrength = resolution.Strength,
+            RenderMode = resolution.RenderMode,
+            Recipe = resolution.Recipe,
         };
     }
 

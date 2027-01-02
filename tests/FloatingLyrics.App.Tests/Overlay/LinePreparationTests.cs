@@ -5,6 +5,7 @@ using FloatingLyrics.App.Overlay.Rendering;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 using FloatingLyrics.Core.Placement;
 using Color = System.Windows.Media.Color;
 
@@ -130,6 +131,94 @@ public class LinePreparationTests
     }
 
     [StaFact]
+    public void Plan_CarriesResolvedMaterialResolutionIntoTheStyle()
+    {
+        var config = CreateConfig();
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.6;
+        var line = CreateLine("让歌词漂浮在屏幕之上");
+
+        var fallback = LinePreparation.Plan(
+            line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7), motionAllowed: false);
+
+        Assert.Equal(GlyphRenderMode.MaterialFallback, fallback.Style.RenderMode);
+        Assert.Equal(GlyphMaterial.Acrylic, fallback.Style.Material);
+        Assert.Equal(0.6, fallback.Style.MaterialStrength, 6);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.6), fallback.Style.Recipe);
+
+        var glass = LinePreparation.Plan(
+            line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+            motionAllowed: false, materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Glass, glass.Style.RenderMode);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.6), glass.Style.Recipe);
+    }
+
+    [StaFact]
+    public void Plan_StandardOrZeroStrength_LeavesRenderModeStandardWithNoRecipe()
+    {
+        var line = CreateLine("让歌词漂浮在屏幕之上");
+
+        var standardConfig = CreateConfig();
+        standardConfig.Appearance.Material = GlyphMaterial.Standard;
+        standardConfig.Appearance.MaterialStrength = 0.8;
+        var standard = LinePreparation.Plan(
+            line, 0, standardConfig, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+            motionAllowed: false, materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Standard, standard.Style.RenderMode);
+        Assert.Equal(GlyphMaterialRecipe.None, standard.Style.Recipe);
+
+        var zeroConfig = CreateConfig();
+        zeroConfig.Appearance.Material = GlyphMaterial.Frosted;
+        zeroConfig.Appearance.MaterialStrength = 0;
+        var zero = LinePreparation.Plan(
+            line, 0, zeroConfig, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+            motionAllowed: false, materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Standard, zero.Style.RenderMode);
+        Assert.Equal(GlyphMaterialRecipe.None, zero.Style.Recipe);
+    }
+
+    [StaFact]
+    public void Plan_GlassMode_CoverTint_KeepsCoverTintColoursOutlineAndRecipe()
+    {
+        var config = CreateConfig();
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.7;
+        config.Appearance.CoverTint = true;
+        config.Appearance.ColorMode = ColorMode.RandomColor;
+        config.Appearance.Palette = PalettePreset.Neon;
+        config.Appearance.OutlineColor = "#112233";
+        config.Lyrics.ShowTranslation = true;
+        var line = CreateLine("你好", "译文");
+
+        var plan = LinePreparation.Plan(
+            line, 0, config, 1.0, WorkArea, new GlyphBitmapCache(), new TextMeasurer(), new Random(7),
+            motionAllowed: false,
+            coverPalette: CoverPalette,
+            materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Glass, plan.Style.RenderMode);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.7), plan.Style.Recipe);
+        Assert.True(plan.Style.RandomColor);
+        Assert.Equal(
+            CoverPalette.Colors.Select(color => color.ToHex()),
+            plan.Style.Palette.Select(color => $"#{color.R:X2}{color.G:X2}{color.B:X2}"));
+        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), plan.Style.OutlineColor);
+
+        // The fill carries the cover tint (unit 0 gets the warm cover primary),
+        // and stays translucent instead of the opaque standard fill.
+        var pixels = plan.Plan.Glyphs[0].Bitmap.Pixels;
+        Assert.True(ContainsRedDominantPixel(pixels), "Expected the cover primary tint in the baked fill.");
+        Assert.False(ContainsOpaqueColor(pixels, CoverPalette.Primary));
+
+        Assert.NotNull(plan.Plan.Translation);
+        Assert.Contains(plan.Plan.Translation!.Pixels, value => value != 0);
+        Assert.True(plan.Plan.Translation.Height > 0);
+    }
+
+    [StaFact]
     public void Plan_CoverTintSingleColor_BakesMainAndTranslationGlyphsWithTheCoverPrimary()
     {
         var config = CreateConfig();
@@ -236,6 +325,8 @@ public class LinePreparationTests
 
         Assert.NotNull(standard.Plan.Translation);
         Assert.NotNull(baked.Plan.Translation);
+        Assert.Equal(GlyphRenderMode.Standard, standard.Style.RenderMode);
+        Assert.Equal(GlyphRenderMode.MaterialFallback, baked.Style.RenderMode);
         Assert.NotEqual(standard.Plan.Translation!.Pixels, baked.Plan.Translation!.Pixels);
         Assert.NotEqual(standard.Plan.Glyphs[0].Bitmap.Pixels, baked.Plan.Glyphs[0].Bitmap.Pixels);
     }
@@ -506,6 +597,26 @@ public class LinePreparationTests
                 && pixels[index] == color.Blue
                 && pixels[index + 1] == color.Green
                 && pixels[index + 2] == color.Red)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True when any premultiplied pixel is visibility-bearing and red-dominant,
+    /// which the warm cover primary keeps even after the fallback haze lifts it
+    /// toward white and the grain perturbs it slightly.
+    /// </summary>
+    private static bool ContainsRedDominantPixel(byte[] pixels)
+    {
+        for (var index = 0; index + 3 < pixels.Length; index += 4)
+        {
+            if (pixels[index + 3] >= 24
+                && pixels[index + 2] > pixels[index + 1]
+                && pixels[index + 2] > pixels[index])
             {
                 return true;
             }

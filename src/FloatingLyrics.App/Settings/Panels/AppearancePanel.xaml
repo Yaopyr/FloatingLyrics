@@ -390,6 +390,14 @@
                                 <TextBlock Grid.Column="3" Text="%" Style="{StaticResource UnitStyle}" />
                             </Grid>
                         </StackPanel>
+
+                        <!-- Shown while a non-standard material resolves to the
+                             clean baked fallback because real glass is unavailable
+                             in this environment (ADR-0014). -->
+                        <TextBlock x:Name="MaterialFallbackHint"
+                                   Text="当前环境不支持真实玻璃效果，已使用简化材质"
+                                   Style="{StaticResource HintStyle}"
+                                   HorizontalAlignment="Left" />
                     </StackPanel>
                 </Border>
 

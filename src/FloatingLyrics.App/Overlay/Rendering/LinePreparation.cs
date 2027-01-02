@@ -2,6 +2,7 @@ using FloatingLyrics.App.Overlay;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
 using FloatingLyrics.Core.Lyrics;
+using FloatingLyrics.Core.Materials;
 using FloatingLyrics.Core.Placement;
 
 namespace FloatingLyrics.App.Overlay.Rendering;
@@ -86,6 +87,11 @@ internal static class LinePreparation
     /// Optional current 封面调色板; only used while 封面取色 is on, otherwise
     /// the manual colour path runs unchanged.
     /// </param>
+    /// <param name="materialCapabilities">
+    /// Optional runtime capabilities for real host-backdrop glass; null means
+    /// "glass unavailable" so any active material resolves to the clean
+    /// material fallback until the app wires real capability detection.
+    /// </param>
     internal static LinePlan Plan(
         LyricLine line,
         int lineIndex,
@@ -96,7 +102,8 @@ internal static class LinePreparation
         TextMeasurer measurer,
         Random random,
         bool motionAllowed,
-        CoverPalette? coverPalette = null)
+        CoverPalette? coverPalette = null,
+        GlyphMaterialCapabilities? materialCapabilities = null)
     {
         // The configured maximum applies to the visible lyric, not to the
         // transparent window padding that exists for exit motion. It is also
@@ -112,7 +119,7 @@ internal static class LinePreparation
             ? new TranslationStyle(TranslationScale, TranslationOpacity)
             : null;
 
-        var style = StyleFactory.Create(config, lineIndex, dpiScale, random, coverPalette);
+        var style = StyleFactory.Create(config, lineIndex, dpiScale, random, coverPalette, materialCapabilities);
 
         // The per-unit size pattern is keyed on the line, so relayouts (style
         // refresh, width fit) keep the same glyph sizes for the same line.

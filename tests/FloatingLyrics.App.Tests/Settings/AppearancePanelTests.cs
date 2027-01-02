@@ -14,6 +14,7 @@ using FloatingLyrics.App.Settings;
 using FloatingLyrics.App.Settings.Panels;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
+using FloatingLyrics.Core.Materials;
 using TextBox = System.Windows.Controls.TextBox;
 
 namespace FloatingLyrics.App.Tests.Settings;
@@ -322,6 +323,74 @@ public class AppearancePanelTests
 
         fixture.Panel.MaterialStrengthBox.Value = -50;
         Assert.Equal(0, fixture.Config.Current.Appearance.MaterialStrength, 6);
+    });
+
+    [StaFact]
+    public void MaterialFallbackHint_IsShownOnlyForActiveMaterialWhenGlassIsUnavailable() => WpfTestHost.Run(() =>
+    {
+        // Default capabilities mean "glass unavailable": the panel shows the
+        // fallback hint in the 材质 area as soon as a material is active.
+        using var fixture = new PanelFixture();
+
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
+        Assert.Contains("不支持真实玻璃", fixture.Panel.MaterialFallbackHint.Text);
+
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Acrylic;
+        Assert.Equal(Visibility.Visible, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Frosted;
+        Assert.Equal(Visibility.Visible, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        // Zero strength resolves to Standard, so nothing falls back.
+        fixture.Panel.MaterialStrengthSlider.Value = 0;
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        fixture.Panel.MaterialStrengthSlider.Value = 50;
+        Assert.Equal(Visibility.Visible, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        // Back to Standard: the hint disappears, the existing controls stay intact.
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Standard;
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
+        Assert.True(fixture.Panel.MaterialBox.IsEnabled);
+        Assert.False(fixture.Panel.MaterialStrengthRow.IsEnabled);
+    });
+
+    [StaFact]
+    public void MaterialFallbackHint_IsHiddenWhenRealGlassIsAvailable() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture(materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Acrylic;
+        Assert.Equal(GlyphMaterial.Acrylic, fixture.Config.Current.Appearance.Material);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        fixture.Panel.MaterialBox.SelectedValue = GlyphMaterial.Frosted;
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        // Strength, reset and swatch behaviour are unchanged by the glass path.
+        Assert.True(fixture.Panel.MaterialStrengthRow.IsEnabled);
+        fixture.Panel.MaterialStrengthSlider.Value = 80;
+        Assert.Equal(0.8, fixture.Config.Current.Appearance.MaterialStrength, 6);
+    });
+
+    [StaFact]
+    public void MaterialFallbackHint_FollowsExternalReloadAndResetToDefaults() => WpfTestHost.Run(() =>
+    {
+        using var fixture = new PanelFixture();
+
+        fixture.Config.Update(config =>
+        {
+            config.Appearance.Material = GlyphMaterial.Frosted;
+            config.Appearance.MaterialStrength = 0.7;
+        });
+
+        Assert.Equal(Visibility.Visible, fixture.Panel.MaterialFallbackHint.Visibility);
+
+        fixture.Config.Update(config => SettingsScopes.Reset(SettingsScope.Appearance, config));
+
+        Assert.Equal(GlyphMaterial.Standard, fixture.Panel.MaterialBox.SelectedValue);
+        Assert.Equal(50, fixture.Panel.MaterialStrengthSlider.Value, 6);
+        Assert.Equal(Visibility.Collapsed, fixture.Panel.MaterialFallbackHint.Visibility);
     });
 
     [StaFact]
@@ -643,7 +712,9 @@ public class AppearancePanelTests
     {
         private readonly TempWorkspace _workspace;
 
-        public PanelFixture(ICoverPaletteSource? paletteSource = null)
+        public PanelFixture(
+            ICoverPaletteSource? paletteSource = null,
+            GlyphMaterialCapabilities? materialCapabilities = null)
         {
             _workspace = new TempWorkspace();
             Config = new ConfigService(
@@ -651,7 +722,7 @@ public class AppearancePanelTests
                 Dispatcher.CurrentDispatcher);
             Session = new SettingsSession(Config);
             Panel = new AppearancePanel();
-            Panel.Initialize(Session, paletteSource);
+            Panel.Initialize(Session, paletteSource, materialCapabilities);
         }
 
         public ConfigService Config { get; }

@@ -3,6 +3,7 @@ using System.Windows.Media;
 using FloatingLyrics.App.Overlay;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
+using FloatingLyrics.Core.Materials;
 using Color = System.Windows.Media.Color;
 
 namespace FloatingLyrics.App.Tests.Overlay;
@@ -169,6 +170,159 @@ public class LineStyleFactoryTests
         var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1));
 
         Assert.Equal(clamped, style.MaterialStrength, 6);
+    }
+
+    [Fact]
+    public void MaterialResolution_WithoutCapabilities_ResolvesToMaterialFallbackWithTheRecipe()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.7;
+
+        // No capabilities supplied: the default is "glass unavailable", so the
+        // active material resolves to the clean baked fallback.
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1));
+
+        Assert.Equal(GlyphRenderMode.MaterialFallback, style.RenderMode);
+        Assert.Equal(GlyphMaterial.Acrylic, style.Material);
+        Assert.Equal(0.7, style.MaterialStrength, 6);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.7), style.Recipe);
+        Assert.NotEqual(GlyphMaterialRecipe.None, style.Recipe);
+    }
+
+    [Fact]
+    public void MaterialResolution_WithGlassCapabilities_ResolvesToGlassWithTheRecipe()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.Material = GlyphMaterial.Frosted;
+        config.Appearance.MaterialStrength = 0.6;
+
+        var style = new LineStyleFactory().Create(
+            config,
+            0,
+            1.0,
+            new Random(1),
+            materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Glass, style.RenderMode);
+        Assert.Equal(GlyphMaterial.Frosted, style.Material);
+        Assert.Equal(0.6, style.MaterialStrength, 6);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Frosted, 0.6), style.Recipe);
+    }
+
+    [Theory]
+    [InlineData(GlyphMaterial.Standard, 0.8)]
+    [InlineData(GlyphMaterial.Acrylic, 0)]
+    [InlineData(GlyphMaterial.Frosted, 0)]
+    public void MaterialResolution_StandardOrZeroStrength_StaysStandardWithNoRecipe(GlyphMaterial material, double strength)
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.Material = material;
+        config.Appearance.MaterialStrength = strength;
+
+        var style = new LineStyleFactory().Create(
+            config,
+            0,
+            1.0,
+            new Random(1),
+            materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Standard, style.RenderMode);
+        Assert.Equal(GlyphMaterialRecipe.None, style.Recipe);
+        Assert.Equal(material, style.Material);
+        Assert.Equal(strength, style.MaterialStrength, 6);
+    }
+
+    [Fact]
+    public void MaterialResolution_NaNStrength_FallsBackToTheHalfStrengthDefault()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = double.NaN;
+
+        var style = new LineStyleFactory().Create(
+            config,
+            0,
+            1.0,
+            new Random(1),
+            materialCapabilities: GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Glass, style.RenderMode);
+        Assert.Equal(0.5, style.MaterialStrength, 6);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.5), style.Recipe);
+    }
+
+    [Fact]
+    public void MaterialFallback_CoverTint_SuppliesTheTintPaletteAndKeepsOutlineAndRecipe()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.ColorMode = ColorMode.RandomColor;
+        config.Appearance.Palette = PalettePreset.Neon;
+        config.Appearance.CoverTint = true;
+        config.Appearance.OutlineColor = "#112233";
+        config.Appearance.Material = GlyphMaterial.Acrylic;
+        config.Appearance.MaterialStrength = 0.6;
+
+        var style = new LineStyleFactory().Create(config, 0, 1.0, new Random(1), CoverPalette);
+
+        Assert.Equal(GlyphRenderMode.MaterialFallback, style.RenderMode);
+        Assert.True(style.RandomColor);
+        Assert.Equal(CoverColors, style.Palette.ToArray());
+        Assert.Contains(style.BaseColor, CoverColors);
+        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), style.OutlineColor);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Acrylic, 0.6), style.Recipe);
+    }
+
+    [Fact]
+    public void GlassMode_SingleColorCoverTint_UsesTheCoverPrimaryAsTintAndKeepsManualOutline()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.ColorMode = ColorMode.SingleColor;
+        config.Appearance.SingleColor = "#123456";
+        config.Appearance.CoverTint = true;
+        config.Appearance.OutlineColor = "#112233";
+        config.Appearance.Material = GlyphMaterial.Frosted;
+        config.Appearance.MaterialStrength = 0.8;
+
+        var style = new LineStyleFactory().Create(
+            config,
+            0,
+            1.0,
+            new Random(1),
+            CoverPalette,
+            GlyphMaterialCapabilities.GlassReady);
+
+        Assert.Equal(GlyphRenderMode.Glass, style.RenderMode);
+        Assert.False(style.RandomColor);
+        Assert.Equal(CoverColors[0], style.BaseColor);
+        Assert.Equal(Color.FromRgb(0x11, 0x22, 0x33), style.OutlineColor);
+        Assert.Equal(GlyphMaterialPolicy.BuildRecipe(GlyphMaterial.Frosted, 0.8), style.Recipe);
+    }
+
+    [Fact]
+    public void StandardMaterial_IgnoresGlassCapabilitiesAndKeepsTheManualColourPath()
+    {
+        var config = CreateConfig(FontSizeVariationMode.Off, 0);
+        config.Appearance.ColorMode = ColorMode.SingleColor;
+        config.Appearance.SingleColor = "#123456";
+        config.Appearance.CoverTint = true;
+        config.Appearance.Material = GlyphMaterial.Standard;
+        config.Appearance.MaterialStrength = 0.9;
+
+        var style = new LineStyleFactory().Create(
+            config,
+            0,
+            1.0,
+            new Random(1),
+            CoverPalette,
+            GlyphMaterialCapabilities.GlassReady);
+
+        // Standard keeps the standard render mode and zero recipe; cover tint
+        // still resolves the base colour exactly as before.
+        Assert.Equal(GlyphRenderMode.Standard, style.RenderMode);
+        Assert.Equal(GlyphMaterialRecipe.None, style.Recipe);
+        Assert.Equal(CoverColors[0], style.BaseColor);
+        Assert.Equal(0.9, style.MaterialStrength, 6);
     }
 
     [Fact]

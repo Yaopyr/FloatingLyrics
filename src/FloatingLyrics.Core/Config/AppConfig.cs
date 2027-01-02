@@ -61,12 +61,14 @@ public enum GlitchPersistentEffect
 }
 
 /// <summary>
-/// Baked glyph fill material (ADR-0013). Only the glyph fill layer changes;
-/// outline, glow and the rest of the appearance settings are unaffected.
-/// Standard keeps the plain opaque fill; Acrylic adds translucent tinted fill,
-/// fine frost grain and an inner-edge highlight with an outer-edge dark rim;
-/// Frosted clears the fill centre, keeps a crisp contour, and adds fine frost
-/// grain with a soft interior haze.
+/// Glyph fill material (ADR-0014). Only the glyph fill layer changes; outline,
+/// glow and the rest of the appearance settings are unaffected. Standard keeps
+/// the plain opaque fill. Acrylic and Frosted turn the fill into real
+/// host-backdrop glass when the runtime can composite it, and otherwise use
+/// the clean baked material fallback (soft tinted/matte translucent fill,
+/// directional top/left micro-highlight and light grain). Acrylic is the
+/// clearer glass with a visible clear-coat sheen; Frosted has a heavier blur,
+/// more matte haze/tint and almost no specular highlight.
 /// </summary>
 public enum GlyphMaterial
 {

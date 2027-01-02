@@ -505,7 +505,11 @@ public static class LineLayoutBuilder
             style.GlowStrength,
             dpi,
             style.Material,
-            style.MaterialStrength);
+            style.MaterialStrength)
+    {
+        RenderMode = style.RenderMode,
+        Recipe = style.Recipe,
+    };
 
     private static Color GetUnitColor(LineStyle style, int index) =>
         style.RandomColor && style.Palette.Count > 0

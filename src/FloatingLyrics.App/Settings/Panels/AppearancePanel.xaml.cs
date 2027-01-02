@@ -10,6 +10,7 @@ using FloatingLyrics.App.Cover;
 using FloatingLyrics.App.Settings.Controls;
 using FloatingLyrics.Core.Config;
 using FloatingLyrics.Core.Cover;
+using FloatingLyrics.Core.Materials;
 using Color = System.Windows.Media.Color;
 using ComboBox = System.Windows.Controls.ComboBox;
 using UserControl = System.Windows.Controls.UserControl;
@@ -87,6 +88,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     private SettingsSession? _session;
     private ICoverPaletteSource? _paletteSource;
     private CoverPalette? _swatchPalette;
+    private GlyphMaterialCapabilities _materialCapabilities = GlyphMaterialCapabilities.Unavailable;
     private bool _syncing;
     private bool _disposed;
 
@@ -152,8 +154,16 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
     /// <paramref name="paletteSource"/> supplies the 封面调色板 shown by the
     /// read-only swatches while 封面取色 is on; null or a null current palette
     /// shows the 演示封面调色板.
+    /// <paramref name="materialCapabilities"/> is the runtime capability set
+    /// for real host-backdrop glass; null means "glass unavailable", so an
+    /// active material resolves to the clean material fallback and the 材质
+    /// area shows the fallback hint. The app passes its detected capabilities
+    /// here once real glass capability detection lands.
     /// </summary>
-    internal void Initialize(SettingsSession session, ICoverPaletteSource? paletteSource = null)
+    internal void Initialize(
+        SettingsSession session,
+        ICoverPaletteSource? paletteSource = null,
+        GlyphMaterialCapabilities? materialCapabilities = null)
     {
         ArgumentNullException.ThrowIfNull(session);
 
@@ -164,6 +174,7 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         _session = session;
         _paletteSource = paletteSource;
+        _materialCapabilities = materialCapabilities ?? GlyphMaterialCapabilities.Unavailable;
         if (_paletteSource is not null)
         {
             _paletteSource.Changed += OnPaletteSourceChanged;
@@ -302,6 +313,17 @@ public sealed partial class AppearancePanel : UserControl, IDisposable
 
         // The strength slider only applies to a material other than Standard.
         SetRowEnabled(MaterialStrengthRow, appearance.Material != GlyphMaterial.Standard);
+
+        // Real glass is only available when the runtime capabilities allow it;
+        // an active material that resolves to the clean baked fallback gets a
+        // clear hint in the 材质 area (Standard and zero strength stay silent).
+        var resolution = GlyphMaterialPolicy.Resolve(
+            appearance.Material,
+            appearance.MaterialStrength,
+            _materialCapabilities);
+        MaterialFallbackHint.Visibility = resolution.RenderMode == GlyphRenderMode.MaterialFallback
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         // The custom palette editor only makes sense while 调色板 = 自定义; like
         // the palette row it is disabled in single-colour mode and while cover
