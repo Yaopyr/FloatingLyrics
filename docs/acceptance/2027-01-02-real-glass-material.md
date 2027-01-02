@@ -155,14 +155,14 @@ dotnet publish src\FloatingLyrics.App\FloatingLyrics.App.csproj -c Release -r wi
 - **软件层与回退**（`GlyphBitmapCache` + `LineCompositor`）：`GlyphBitmapLayer` = `Composite`/`FillMask`/`Shell`；Standard 逐字节回归；`MaterialFallback` 干净烘焙（alpha 仅覆盖率×配方不透明度，无噪点/针孔；顶/左方向性微高光；无 360° 暗边；RGB-only 轻颗粒；亚克力/磨砂仍可区分）；`FillMask` 只含白色预乘覆盖率；`Shell` = 外半描边 + 光晕 + 染色/雾感 + 清漆高光 + 内缘折光 + 轻色散 + RGB-only 颗粒、不含不透明填充。`LineCompositor.RenderGlass` 同趟写两层，共享逐字弹出、3D、视差、抖动、透明度/淡出、故障后处理与退场；遮罩保持纯白预乘；叠加层与同计划 `Render` 逐字节一致。
 - **光学切分**：真实 Win2D 图 = `HostBackdrop → GaussianBlur → ColorMatrix`（中性、不含颜色）：`out = (1−L)·(k·(S·in) + 0.5·(1−k)) + L`（`s=1−0.65·Matte`，`k=1−0.55·Matte`，`L=0.30·LuminosityOpacity`，alpha 直通）。染色/雾感/方向性高光/折光/色散/颗粒全部在 Shell 叠加层近似（不是 `DisplacementMapEffect` 物理位移），因此染色只出现一次。
 - **能力检测与回退**（`MaterialCapabilityService`）：构造与 `Refresh` 做廉价环境检查（`IsWindowsVersionAtLeast(10,0,22000)`、`EnableTransparency` 注册表（缺省视为开启）、`SystemParameters.HighContrast`、`GetSystemPowerStatus` 省电、`%TEMP%\.net` 可写探针）；运行时探针（`GlassCompositionHost.EnsureCreated`）只在首次活动材质准备时懒跑一次；失败只记一条 `AppLog.Error` 并降级，`Changed` → 延迟 `RefreshStyle()` 重建；材质关回标准（或重启）后清除降级可重试；`OverlayManager.CreateSurface` 单行创建失败也会上报并以 `Unavailable` 重规划该行为回退。运行中系统透明效果变化在下一次配置/样式刷新触发的 `Refresh` 被重检（切换材质或任意外观设置即触发）。
-- **设置页舞台**（`StageRenderer` + `StageBackdrop`）：内置合成动态背景（四角渐变 + 3 个缓动色块 + 24px 棋盘格，纯时间函数可循环）；锐利背景 1/2 评估，柔化背景 1/4 评估 + 可分离高斯（`σ = 2.0 + 3.0 × BlurAmount` 虚拟像素，封顶 28px，2.0 代表 DWM 宿主模糊）；填充复用 `GlassFillEffectPlan` 同一中性转移；逐字光学层复用桌面同一份 Shell 与 `RenderGlass`；仅当有玻璃预览槽位时逐帧推进。舞台始终以 `GlassReady` 解析，可在桌面回退时预览玻璃配方。
+- **设置页舞台**（`StageRenderer` + `StageBackdrop`）：内置合成动态壁纸「极光」（紫/玫红/青/琥珀四角渐变 + 3 个大色团 + 6 枚散景光斑 + 2 条柔光带 + 约 117 颗闪烁星尘，纯时间函数可循环，无棋盘格/硬边/暗块；旧 24px 棋盘格测试背景已按验收反馈替换，见 §10.5）；锐利背景 1/2 评估 + 最近邻 2× 放大，柔化背景 1/4 评估 + 三趟滑动窗口盒式模糊（`GlassBlurSigma(recipe) = sqrt(30² + BlurAmount²)` 虚拟像素，`DwmBackdropBlurSigma = 30` 代表 DWM 宿主模糊基线）；填充复用 `GlassEffectParameters.FromRecipe(recipe).CreateTransfer()`（`GlassFillTransfer`）同一中性转移；逐字光学层复用桌面同一份 Shell 与 `RenderGlass`；仅当有玻璃预览槽位时逐帧推进。舞台始终以 `GlassReady` 解析，可在桌面回退时预览玻璃配方。
 - **设置面板提示**：`AppearancePanel` 沿用「材质」下拉（标准/亚克力/磨砂）、材质强度滑杆+数值框（0–100，默认 50，标准下禁用）、封面取色开关与只读色块；`MaterialFallbackHint` 文案「当前环境不支持真实玻璃效果，已使用简化材质」，仅在材质活动且解析为 `MaterialFallback` 时可见。
 - **封面取色**：单色取主色、随机彩色取 5 色封面调色板；玻璃下为染色层与光晕色，描边色不变；无封面回退手动颜色；舞台/色块/`--preview` 无真实封面时用 `DemoCoverPalette.Default`；`--preview` 用隔离临时配置 `%TEMP%\FloatingLyrics\preview-config.json` 并走真实 `MaterialCapabilityService`。
 
 ### 5.3 测试锁定（本轮新增/改写，最终树全绿）
 
 - Core：`GlyphMaterialPolicyTests`（Standard/0% → Standard、默认能力不可玻璃、7 门逐一缺失 → MaterialFallback、亚克力/磨砂配方明确不同、强度单调、100% 允许高透明无下限、默认 50% 为满配方一半、确定性与文化无关）、`GlassEffectParametersTests`（全维映射、`Matte` 映射/钳制、单调、差异）。
-- App：`GlyphMaterialCacheTests`（Standard/0% 与旧基线逐字节一致；Fallback 无噪点/针孔、仅顶/左高光无暗边、RGB-only 颗粒、预乘、确定性、填充外不变、内侧描边不透出、亚克力/磨砂差异；`FillMask` 纯白覆盖、`Shell` 保外描边/光晕/染色/高光且无不透明填充、折光/色散分离测量、光晕跟随字色）、`LineCompositorTests`（`RenderGlass` 遮罩/叠加层在变换、淡出、切片/雪花、色差下同形变、遮罩保持纯白、叠加层内部无不透明填充、拒绝非法计划/缓冲）、`GlassFillEffectTests`（中性填充矩阵：模糊/提白/Matte 对比与饱和、精确转移公式、alpha 直通、钳制）、`MaterialCapabilityServiceTests`（门控、懒探针、只探一次、失败只记一次且不抛、降级后材质关回可恢复、环境切换触发 Changed）、`StageRendererTests`（合成背景仅在活动材质显示、随渲染时间动画、材质/强度/封面取色差异、棋盘格模糊、磨砂乳白哑光 vs 亚克力鲜明、重建保留进度）、`AppearancePanelTests`（回退提示仅在活动材质且玻璃不可用时显示、随能力/外部重载/重置刷新；材质控件与强度联动、封面取色禁用规则）。
+- App：`GlyphMaterialCacheTests`（Standard/0% 与旧基线逐字节一致；Fallback 无噪点/针孔、仅顶/左高光无暗边、RGB-only 颗粒、预乘、确定性、填充外不变、内侧描边不透出、亚克力/磨砂差异；`FillMask` 纯白覆盖、`Shell` 保外描边/光晕/染色/高光且无不透明填充、折光/色散分离测量、光晕跟随字色）、`LineCompositorTests`（`RenderGlass` 遮罩/叠加层在变换、淡出、切片/雪花、色差下同形变、遮罩保持纯白、叠加层内部无不透明填充、拒绝非法计划/缓冲）、`GlassFillEffectTests`（中性填充矩阵：模糊/提白/Matte 对比与饱和、精确转移公式、alpha 直通、钳制）、`MaterialCapabilityServiceTests`（门控、懒探针、只探一次、失败只记一次且不抛、降级后材质关回可恢复、环境切换触发 Changed）、`StageRendererTests`（合成壁纸仅在活动材质显示、随渲染时间动画、材质/强度/封面取色差异、壁纸细节（星尘/散景局部对比）被 σ30 模糊基线压平、磨砂乳白哑光 vs 亚克力鲜明、重建保留进度）、`AppearancePanelTests`（回退提示仅在活动材质且玻璃不可用时显示、随能力/外部重载/重置刷新；材质控件与强度联动、封面取色禁用规则）。
 - 真实 HostBackdrop/Win2D 合成器与单文件自解压不依赖 xunit 桌面会话，由 §4 的 Session 1 冒烟与实机验收覆盖。
 
 ## 6. `tools/measure-memory.ps1` 口径/阈值更新
@@ -241,7 +241,7 @@ dotnet publish src\FloatingLyrics.App\FloatingLyrics.App.csproj -c Release -r wi
 
 ### 7.5 设置舞台、不可用提示与强制回退
 
-1. 设置 → 外观：舞台在选中亚克力/磨砂时应显示内置合成动态背景（渐变 + 流动色块 + 棋盘格）与玻璃预览，随材质/强度/封面取色实时变化；标准材质下舞台与旧版一致（无合成背景）。确认舞台预览为合成背景近似，不采样真实桌面。
+1. 设置 → 外观：舞台在选中亚克力/磨砂时应显示内置合成动态壁纸（极光：四角渐变 + 流动色团 + 柔光带 + 散景光斑 + 星尘微光，不含棋盘格或暗块）与玻璃预览，随材质/强度/封面取色实时变化；标准材质下舞台与旧版一致（无合成背景）。确认舞台预览为合成背景近似，不采样真实桌面。
 2. 强制回退（任选其一，验证完整应用）：
    - 在 Windows「设置 → 个性化 → 颜色」关闭「透明效果」，然后切换一次材质或任意外观设置触发重检：桌面歌词应切换为干净的烘焙半透字形（无改变透明度的噪点/针孔与脏暗边，仅柔和染色、顶/左微高光与轻噪点），设置 → 外观「材质」下出现提示「当前环境不支持真实玻璃效果，已使用简化材质」；重新开启透明效果并再次切换设置后应恢复真实玻璃。
    - 或在开启省电模式 / 高对比度后触发重检，同样应回退并显示提示。
@@ -328,4 +328,14 @@ dotnet publish src\FloatingLyrics.App\FloatingLyrics.App.csproj -c Release -r wi
 - **真实设备丢失 / 真实 RDP 会话**未实机触发：设备丢失路径（释放共享宿主 + `Invalidated` 主动降级）由 `IGlassHostLifetime` 替身单测锁定，真实 `CanvasDevice.DeviceLost` 与远程会话检测（`GetSystemMetrics(SM_REMOTESESSION)`）仅编译与逻辑验证。
 - **玻璃尘埃快照**是软件近似：快照不含真实模糊桌面，用半透明字形色填充替代（50% 亚克力总 alpha ≈ 0.7×覆盖率）；未在实机目视 0.4–0.6s 的尘埃过程，仅单测锁定合成与 `DustExit` 输入。
 - **50% 承托**带来上述细微亮度/细节偏移（§10.3），默认观感仍以 50% 为基准；若用户偏好更贴近旧 50% 数值可调低 `ShellFillCarryPower` 的常数（当前 4）。
-- **舞台模糊**为 σ 匹配的三盒近似，绝对核形状与 Win2D 高斯略有差异；24px 棋盘格在 σ30 下被压平属与桌面一致的预期。
+- **舞台模糊**为 σ 匹配的三盒近似，绝对核形状与 Win2D 高斯略有差异；壁纸的星尘/散景细节在 σ30 下被压平属与桌面一致的预期（§10.5 起背景已由 24px 棋盘格换为极光壁纸）。
+
+### 10.5 验收反馈修订：舞台合成背景由棋盘格改为极光壁纸（`fix/stage-backdrop`，基线 `7acd653`）
+
+验收反馈：设置 → 外观的亚克力/磨砂舞台预览出现「密密麻麻的黑色方块」。#44/#46 为让模糊有可见的高频纹理，在合成背景上叠了一层 24px 硬棋盘格（暗格 ×0.45、覆盖整个 1280×720 舞台）。它是有意的测试背景，但观感被读作渲染缺陷，故整体替换（不改变任何桌面合成/玻璃光学逻辑，不改变舞台模糊模型）：
+
+- **背景**（`StageBackdrop`，重写）：合成「极光壁纸」——紫/玫红/青/琥珀四角渐变（缓慢漂移）+ 3 个大色团 + 6 枚柔边散景光斑 + 2 条丝状柔光带（薰衣草白横扫下半、天蓝弧过左上，随时间缓移）+ 约 117 颗按 64px 单元哈希散布的闪烁星尘（暖白/浅金/浅青，半径 4–8.5px，缓慢明灭）。无棋盘格、无平铺网格、无硬边；输出通道钳制在 `[MinimumChannel = 0.14, 1]`，不再有暗块（实测整幅平均亮度约 0.45–0.51、最低像素亮度约 56–75，色调以饱和紫/玫红/青/琥珀为主，色度均值约 75–100/255，远高于旧棋盘格的 ~15）。光斑与光带多分布在四角与上下，初始 0–6 s 的歌词带保持中间调，文字更易读，也让磨砂的乳白提亮在默认 50% 下仍可辨（`MaterialPreview_FrostedIsMilkyAndMatteWhileAcrylicStaysVivid`：磨砂 50% 亮度 180.6 vs 亚克力 167.7、100% 210.5 vs 185.0；彩度 21.2 vs 49.6、4.5 vs 39.2）。仍为纯时间函数（`Create(seconds)` / `Evaluate(frame, x, y)`），逐像素无三角函数、无除法、无分配；`StageRenderer` 仅更新注释（锐利背景 1/2 评估 + 最近邻 2×，柔化背景 1/4 评估 + `GlassBlurSigma(recipe) = sqrt(30² + BlurAmount²)` 三趟盒式模糊，玻璃合成未动）。
+- **测试**（`StageRendererTests`）：`MaterialPreview_CheckerBackdrop_IsFlattenedByTheDesktopBlurBaseline` + `MeasureCheckerContrast`（依赖棋盘格亮/暗格亮度分组：亮格 ≥130、暗格 ≤90）改写为 `MaterialPreview_BackdropDetail_IsFlattenedByTheDesktopBlurBaseline` + `MeasureBackdropDetail`：按**裸背景**自身的局部高通（中心亮度 − 轴向 2px 处四邻域均值；背景处处锐利故分类唯一）把玻璃填充内部像素（3×3 全为玻璃）分成「细节峰」（`detail ≥ 2.5` luma，来自星尘与散景边缘）与「平缓」（`|detail| ≤ 0.6`）两组，比较玻璃帧与裸背景两组均值的亮度反差。实测（fontSize 96，Acrylic/Frosted × 0.5/1.0）：裸背景反差 47.62 / 47.61 / 46.97 / 46.91 luma（填充内部约 7850px，其中细节峰 52–54、平缓约 7600），玻璃帧反差 1.87 / 1.37 / 1.22 / −0.23 luma，即 ≥96% 的壁纸细节被 σ30 基线压平（断言：反差 < 背景反差 25% 且绝对值 < 8 luma；背景反差 > 20、细节峰 ≥ 12、平缓 ≥ 200、内部 > 500）。其余舞台测试未改阈值全部通过；测试总数不变。
+- **验证**（`gm-stage` Windows worktree，提交 `fix(stage): replace checkerboard stage backdrop with aurora demo wallpaper`，Refs #42）：`dotnet test FloatingLyrics.sln -c Debug --nologo` → Core 515 / App 804，共 1319，0 失败、0 跳过；`dotnet build FloatingLyrics.sln -c Release --nologo` → 0 错误、2 条既有 `WFO0003` 警告。
+- **文档**：`README.md`、`CLAUDE.md`、本记录 §5.2/§5.3/§7.5/§10.4 的舞台背景描述改为极光壁纸；ADR-0014 为决策记录未改（其中「渐变/棋盘/动态图案」是当时的举例）。
+- **遗留**：新壁纸的 `Evaluate` 比旧 3 色块版重（9 个光斑 + 2 条光带 + 1 次星尘格查询）；同机临时基准（已移除，Release、Windows VM）：1280×720 玻璃预览帧约 13.7 ms（亚克力首帧含 JIT 约 22 ms），其中 `StageBackdrop.Evaluate` 两趟共 288k 像素约 11 ms；旧版估计约 8.5 ms/帧。玻璃预览在旧版已超过舞台 8 ms 单帧预算（降级策略只减少槽位重绘、背景仍每帧重建），本次约增 +5 ms/帧，仅存在于设置页活动材质预览；未在低配机/真实用户桌面机实测帧时间。

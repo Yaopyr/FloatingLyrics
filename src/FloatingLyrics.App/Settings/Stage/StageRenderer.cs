@@ -51,7 +51,8 @@ internal sealed class StageRenderer : IDisposable
     // the same optical split the desktop glass presenter uses, over a built-in
     // synthetic backdrop instead of the real desktop:
     //  * the sharp backdrop is evaluated at half resolution and
-    //    nearest-upscaled 2x (the checker keeps hard edges);
+    //    nearest-upscaled 2x (the aurora wallpaper's glow, ribbon, bokeh-orb
+    //    and sparkle detail stays crisp behind and around the glass);
     //  * the blurred backdrop is evaluated at quarter resolution and blurred
     //    with a three-pass sliding-window box blur whose sigma is the desktop
     //    blur model: the DWM host-backdrop baseline the desktop fill sits on
@@ -1067,9 +1068,10 @@ internal sealed class StageRenderer : IDisposable
     /// <summary>
     /// Builds the two synthetic backdrop caches for the current frame: the
     /// sharp stage backdrop (half resolution, nearest-upscaled when painted)
-    /// and the quarter-resolution backdrop blurred with the recipe's blur
-    /// amount for the glass fill. Both are rebuilt from the backdrop function
-    /// every composed frame, so the glass always sees the current backdrop.
+    /// and the quarter-resolution backdrop blurred with the desktop blur model
+    /// (DWM baseline plus the recipe's blur amount) for the glass fill. Both
+    /// are rebuilt from the backdrop function every composed frame, so the
+    /// glass always sees the current wallpaper.
     /// </summary>
     private void PrepareBackdrops()
     {
@@ -1078,8 +1080,8 @@ internal sealed class StageRenderer : IDisposable
         var sharp = _sharpBackdrop;
 
         // Sharp backdrop: evaluated at half resolution at each 2x2 block
-        // centre; nearest upscaling keeps the checker cells (24 px, 12 samples
-        // per cell) perfectly hard.
+        // centre and nearest-upscaled when painted, so the bokeh orbs and the
+        // little light sparkles stay crisp around the glass.
         for (var hy = 0; hy < SharpHeight; hy++)
         {
             var y = hy * SharpBackdropScale + 0.5;
@@ -1095,10 +1097,11 @@ internal sealed class StageRenderer : IDisposable
             }
         }
 
-        // Blurred backdrop: sampled at quarter resolution. The 24 px checker
-        // covers exactly six samples per cell, so the low-resolution sample
-        // itself does not alias; the Gaussian then removes the cells as the
-        // recipe blur amount grows.
+        // Blurred backdrop: sampled at quarter resolution. The wallpaper's
+        // gradient, glows, ribbons and bokeh orbs are far wider than the 4 px
+        // sample spacing and survive it unchanged; the tiny light sparkles
+        // (radius 4–8.5 px) are only one or two samples wide at that spacing,
+        // exactly the kind of glint the σ30 desktop blur baseline melts away.
         _softBackdrop ??= new byte[SoftWidth * SoftHeight * 4];
         var soft = _softBackdrop;
         for (var ly = 0; ly < SoftHeight; ly++)

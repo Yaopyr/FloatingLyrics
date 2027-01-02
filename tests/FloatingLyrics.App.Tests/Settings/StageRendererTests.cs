@@ -929,12 +929,12 @@ public class StageRendererTests
     }
 
     [StaFact]
-    public void MaterialPreview_CheckerBackdrop_IsFlattenedByTheDesktopBlurBaseline()
+    public void MaterialPreview_BackdropDetail_IsFlattenedByTheDesktopBlurBaseline()
     {
-        // Opacity 0 gives the bare, sharp checker backdrop at the same layout
-        // and instant as the glass frame, so the glass pixels are exactly the
-        // pixels that differ from it.
-        var backdropConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, fontSize: 72);
+        // Opacity 0 gives the bare, sharp synthetic wallpaper at the same
+        // layout and instant as the glass frame, so the glass pixels are
+        // exactly the pixels that differ from it.
+        var backdropConfig = CreateGlassConfig(GlyphMaterial.Acrylic, 0.5, fontSize: 96);
         backdropConfig.Appearance.Opacity = 0;
 
         using var backdropRenderer = CreateFullRenderer();
@@ -947,34 +947,42 @@ public class StageRendererTests
             foreach (var strength in new[] { 0.5, 1.0 })
             {
                 using var renderer = CreateFullRenderer();
-                var frame = RenderHoldFrame(renderer, CreateGlassConfig(material, strength, fontSize: 72));
+                var frame = RenderHoldFrame(renderer, CreateGlassConfig(material, strength, fontSize: 96));
                 var region = SlotRegion(renderer, pad: 4);
                 Assert.Equal(backdropRegion, region);
 
-                var (glassContrast, backdropContrast, changed, bright, dark) = MeasureCheckerContrast(frame, backdrop, region);
-                _output.WriteLine($"{material} @ {strength:P0}: glass contrast {glassContrast:F1}, backdrop contrast {backdropContrast:F1}, glass pixels {changed} (bright {bright}, dark {dark})");
+                var (glassContrast, backdropContrast, interior, peaks, calm) = MeasureBackdropDetail(frame, backdrop, region);
+                _output.WriteLine(
+                    $"{material} @ {strength:P0}: glass detail contrast {glassContrast:F2}, backdrop detail contrast {backdropContrast:F2}, fill interior {interior} px (detail peaks {peaks}, calm {calm})");
 
-                Assert.True(changed > 1000, $"{material} @ {strength:P0}: expected glass fill pixels, found {changed}.");
-                Assert.True(bright > 100 && dark > 100, $"{material} @ {strength:P0}: expected the fill interior to cover both checker tones, got bright {bright}, dark {dark}.");
-                Assert.True(backdropContrast > 40, $"Expected a high-contrast checker backdrop, got {backdropContrast:F1}.");
+                // The wallpaper must carry real local detail behind the glass
+                // (the light sparkles and the bokeh-orb edges), and enough of
+                // that detail must land inside the glyph fill for the
+                // comparison to mean something.
+                Assert.True(interior > 500, $"{material} @ {strength:P0}: expected enough glass fill interior pixels, found {interior}.");
+                Assert.True(peaks >= 12, $"{material} @ {strength:P0}: expected wallpaper detail inside the fill, found only {peaks} peak pixels.");
+                Assert.True(calm >= 200, $"{material} @ {strength:P0}: expected calm wallpaper pixels inside the fill, found only {calm}.");
+                Assert.True(backdropContrast > 20, $"Expected a wallpaper with visible local detail, got {backdropContrast:F2} luma.");
 
-                // The 24 px checker is far below the desktop blur baseline
-                // (σ ≈ 30 px): the glass fill flattens it almost completely,
-                // exactly like the DWM host backdrop behind the real glyph. The
-                // glass fill still changes the pixels (tint, lift, fill).
+                // The sparkles and bokeh edges are far finer than the desktop
+                // blur baseline (σ ≈ 30 px): the glass fill flattens them almost
+                // completely, exactly like the DWM host backdrop behind the
+                // real glyph. The glass fill still changes the pixels (tint,
+                // lift, fill, shell), it just no longer shows the detail.
                 Assert.True(
-                    glassContrast < backdropContrast * 0.05,
-                    $"{material} @ {strength:P0}: the checker is not flattened by the desktop blur baseline ({glassContrast:F1} vs {backdropContrast:F1}).");
-                contrasts[$"{material}-{strength}"] = glassContrast;
+                    Math.Abs(glassContrast) < backdropContrast * 0.25,
+                    $"{material} @ {strength:P0}: the wallpaper detail is not flattened by the desktop blur baseline ({glassContrast:F2} vs {backdropContrast:F2}).");
+                contrasts[$"{material}-{strength}"] = Math.Abs(glassContrast);
             }
         }
 
-        // The shared σ30 baseline crushes the 24 px checker in every case: the
-        // residual contrast is sub-luma rounding noise (well under 2 of the
-        // backdrop's ~116), so no exaggerated acrylic > frosted × 2 ratio
-        // remains at this scale. The blur ordering itself is locked by
+        // The shared σ30 baseline flattens the sparkles and bokeh edges in
+        // every case: what is left is residual tint/sheen/grain weighting, a
+        // few luma levels at most out of the wallpaper's tens, so no
+        // exaggerated acrylic > frosted × 2 detail ratio remains at this
+        // scale. The blur ordering itself is locked by
         // GlassBlurModel_IsTheDwmBackdropBaselinePlusTheRecipeSupplement.
-        Assert.All(contrasts.Values, value => Assert.InRange(value, 0, 2.0));
+        Assert.All(contrasts.Values, value => Assert.InRange(value, 0, 8.0));
     }
 
     [StaFact]
@@ -1323,16 +1331,30 @@ public class StageRendererTests
         0.114 * buffer[index] + 0.587 * buffer[index + 1] + 0.299 * buffer[index + 2];
 
     /// <summary>
-    /// Measures the checker contrast seen in the glass pixels: the pixels that
-    /// differ from the bare backdrop are the fill; within them the backdrop's
-    /// bright and dark checker cells are separated by luma in the glass frame
-    /// and in the backdrop itself.
+    /// Measures how much of the wallpaper's local detail survives inside the
+    /// glass fill. Every fill interior pixel (a glass pixel whose whole 3×3
+    /// neighbourhood is glass, i.e. the pixels that differ from the bare
+    /// backdrop) is classified by the bare backdrop's own local high-pass at
+    /// the same spot: its luma minus the mean of the four neighbours two
+    /// pixels away along the axes. Positive peaks (the light sparkles and the
+    /// steeper bokeh-orb edges) and calm pixels (the smooth gradient in
+    /// between) form two groups; the contrast is the mean luma of the peaks
+    /// minus the mean luma of the calm pixels, measured once on the bare
+    /// backdrop and once on the glass frame. The backdrop is sharp everywhere,
+    /// so both groups are classified identically and no pixel outside the
+    /// glyph fill is ever read from the glass frame.
     /// </summary>
-    private static (double GlassContrast, double BackdropContrast, int Changed, int Bright, int Dark) MeasureCheckerContrast(
+    private static (double GlassContrast, double BackdropContrast, int Interior, int Peaks, int Calm) MeasureBackdropDetail(
         byte[] frame,
         byte[] backdrop,
         (int Left, int Top, int Right, int Bottom) region)
     {
+        const int Reach = 2;
+        const double PeakThreshold = 2.5;
+        const double CalmThreshold = 0.6;
+        const int ReachBytes = Reach * 4;
+        const int ReachRowBytes = Reach * StageRenderer.VirtualWidth * 4;
+
         bool Changed(int x, int y)
         {
             var index = (y * StageRenderer.VirtualWidth + x) * 4;
@@ -1341,57 +1363,61 @@ public class StageRendererTests
                 || frame[index + 2] != backdrop[index + 2];
         }
 
-        double brightGlass = 0, darkGlass = 0, brightBackdrop = 0, darkBackdrop = 0;
-        int bright = 0, dark = 0, changedPixels = 0;
-        for (var y = region.Top + 1; y < region.Bottom - 1; y++)
+        double glassPeak = 0, glassCalm = 0, backdropPeak = 0, backdropCalm = 0;
+        int interior = 0, peaks = 0, calm = 0;
+        for (var y = region.Top + Reach; y < region.Bottom - Reach; y++)
         {
-            for (var x = region.Left + 1; x < region.Right - 1; x++)
+            for (var x = region.Left + Reach; x < region.Right - Reach; x++)
             {
                 if (!Changed(x, y))
                 {
                     continue;
                 }
 
-                changedPixels++;
-
                 // Only the fill interior counts: pixels whose whole 3x3
                 // neighbourhood is covered by glass. The anti-aliased rim of a
-                // stroke blends with the sharp stage backdrop, which would
+                // stroke blends with the sharp stage wallpaper, which would
                 // otherwise dominate the smaller the glyph is.
                 if (!Changed(x - 1, y) || !Changed(x + 1, y) || !Changed(x, y - 1) || !Changed(x, y + 1))
                 {
                     continue;
                 }
 
+                interior++;
                 var index = (y * StageRenderer.VirtualWidth + x) * 4;
                 var backgroundLuma = Luma(backdrop, index);
+                var detail = backgroundLuma
+                             - (0.25 * (Luma(backdrop, index - ReachBytes)
+                                        + Luma(backdrop, index + ReachBytes)
+                                        + Luma(backdrop, index - ReachRowBytes)
+                                        + Luma(backdrop, index + ReachRowBytes)));
                 var glassLuma = Luma(frame, index);
-                if (backgroundLuma >= 130)
+                if (detail >= PeakThreshold)
                 {
-                    bright++;
-                    brightBackdrop += backgroundLuma;
-                    brightGlass += glassLuma;
+                    peaks++;
+                    backdropPeak += backgroundLuma;
+                    glassPeak += glassLuma;
                 }
-                else if (backgroundLuma <= 90)
+                else if (Math.Abs(detail) <= CalmThreshold)
                 {
-                    dark++;
-                    darkBackdrop += backgroundLuma;
-                    darkGlass += glassLuma;
+                    calm++;
+                    backdropCalm += backgroundLuma;
+                    glassCalm += glassLuma;
                 }
             }
         }
 
-        if (bright == 0 || dark == 0)
+        if (peaks == 0 || calm == 0)
         {
-            return (0, 0, changedPixels, bright, dark);
+            return (0, 0, interior, peaks, calm);
         }
 
         return (
-            brightGlass / bright - darkGlass / dark,
-            brightBackdrop / bright - darkBackdrop / dark,
-            changedPixels,
-            bright,
-            dark);
+            (glassPeak / peaks) - (glassCalm / calm),
+            (backdropPeak / peaks) - (backdropCalm / calm),
+            interior,
+            peaks,
+            calm);
     }
 
     /// <summary>
